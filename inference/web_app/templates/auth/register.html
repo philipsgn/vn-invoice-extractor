@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đăng ký thành viên · VNExtract</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/design_system.css">
+    <style>
+        :root {
+            --bg-warm: #FAF8F5;
+            --surface-card: #FFFFFF;
+            --text-main: #18181B;
+            --text-muted: #71717A;
+            --border-subtle: #E4E4E7;
+            --mint-primary: #0D9488;
+            --mint-hover: #0F766E;
+            --mint-soft: #E6F4F1;
+            --danger-bg: #FEF2F2;
+            --danger-text: #B91C1C;
+            --danger-border: #FCA5A5;
+            --success-bg: #F0FDF4;
+            --success-text: #166534;
+            --success-border: #BBF7D0;
+        }
+        body {
+            background-color: var(--bg-warm);
+            color: var(--text-main);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .auth-container {
+            width: 100%;
+            max-width: 480px;
+            padding: 24px;
+            box-sizing: border-box;
+        }
+        .auth-card {
+            background: var(--surface-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 18px;
+            padding: 36px 32px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.04), 0 8px 10px -6px rgba(0, 0, 0, 0.02);
+        }
+        .auth-header {
+            text-align: center;
+            margin-bottom: 24px;
+        }
+        .brand-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            border-radius: 20px;
+            background: var(--mint-soft);
+            color: var(--mint-primary);
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 14px;
+        }
+        .auth-title {
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--text-main);
+            margin: 0 0 8px 0;
+            letter-spacing: -0.02em;
+        }
+        .auth-subtitle {
+            font-size: 14px;
+            color: var(--text-muted);
+            margin: 0;
+            line-height: 1.4;
+        }
+        .form-group {
+            margin-bottom: 16px;
+        }
+        .form-label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-main);
+            margin-bottom: 6px;
+        }
+        .input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+        .form-input {
+            width: 100%;
+            height: 42px;
+            padding: 0 14px;
+            border-radius: 10px;
+            border: 1px solid var(--border-subtle);
+            background: #FAFAFA;
+            font-size: 14px;
+            color: var(--text-main);
+            transition: all 0.2s ease;
+            box-sizing: border-box;
+            outline: none;
+        }
+        .form-input:focus {
+            background: #FFFFFF;
+            border-color: var(--mint-primary);
+            box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+        }
+        .form-input.code-mono {
+            font-family: 'JetBrains Mono', monospace;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            font-weight: 600;
+            color: var(--mint-primary);
+        }
+        .password-toggle {
+            position: absolute;
+            right: 12px;
+            background: none;
+            border: none;
+            padding: 4px;
+            cursor: pointer;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .password-toggle:hover {
+            color: var(--text-main);
+        }
+        .hint-text {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 5px;
+            line-height: 1.4;
+        }
+        .btn-submit {
+            width: 100%;
+            height: 44px;
+            border-radius: 10px;
+            background: var(--mint-primary);
+            color: #FFFFFF;
+            border: none;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: background 0.2s;
+            margin-top: 20px;
+        }
+        .btn-submit:hover {
+            background: var(--mint-hover);
+        }
+        .btn-submit:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .auth-footer {
+            margin-top: 20px;
+            padding-top: 18px;
+            border-top: 1px solid var(--border-subtle);
+            text-align: center;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+        .auth-footer a {
+            color: var(--mint-primary);
+            font-weight: 600;
+            text-decoration: none;
+        }
+        .auth-footer a:hover {
+            text-decoration: underline;
+        }
+        .error-alert {
+            display: none;
+            padding: 12px 14px;
+            border-radius: 10px;
+            background: var(--danger-bg);
+            border: 1px solid var(--danger-border);
+            color: var(--danger-text);
+            font-size: 13px;
+            margin-bottom: 18px;
+            line-height: 1.4;
+        }
+        .success-alert {
+            display: none;
+            padding: 12px 14px;
+            border-radius: 10px;
+            background: var(--success-bg);
+            border: 1px solid var(--success-border);
+            color: var(--success-text);
+            font-size: 13px;
+            margin-bottom: 18px;
+            line-height: 1.4;
+        }
+        .icon-svg {
+            width: 18px;
+            height: 18px;
+            stroke-width: 1.75;
+            stroke: currentColor;
+            fill: none;
+        }
+        .footer-note {
+            text-align: center;
+            font-size: 12px;
+            color: #A1A1AA;
+            margin-top: 18px;
+        }
+    </style>
+</head>
+<body>
+    <div class="auth-container">
+        <div class="auth-card">
+            <div class="auth-header">
+                <div class="brand-badge">
+                    <svg class="icon-svg" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
+                    <span>Thành viên Doanh nghiệp</span>
+                </div>
+                <h1 class="auth-title">Đăng ký tham gia</h1>
+                <p class="auth-subtitle">Nhập Mã mời do Quản trị viên cấp để tham gia Không gian làm việc</p>
+            </div>
+
+            <div id="error-box" class="error-alert"></div>
+            <div id="success-box" class="success-alert"></div>
+
+            <form id="register-form">
+                <div class="form-group">
+                    <label class="form-label" for="full_name">Họ và tên</label>
+                    <div class="input-wrapper">
+                        <input type="text" id="full_name" class="form-input" placeholder="Nguyễn Văn A" required autofocus>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="email">Email công việc</label>
+                    <div class="input-wrapper">
+                        <input type="email" id="email" class="form-input" placeholder="nguyenvana@doanhnghiep.vn" required>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="invite_code">Mã mời doanh nghiệp (Invite Code)</label>
+                    <div class="input-wrapper">
+                        <input type="text" id="invite_code" class="form-input code-mono" value="{{ invite_code or '' }}" placeholder="INVITE-XXXXXXXX" required>
+                    </div>
+                    <div class="hint-text">Mã mời dạng `INVITE-XXXX` được cung cấp trong phần Cài đặt Workspace.</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="password">Mật khẩu</label>
+                    <div class="input-wrapper">
+                        <input type="password" id="password" class="form-input" placeholder="••••••••" required>
+                        <button type="button" class="password-toggle" id="toggle-pw" title="Hiện/ẩn mật khẩu">
+                            <svg class="icon-svg" id="eye-icon" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                        </button>
+                    </div>
+                    <div class="hint-text">Tối thiểu 8 ký tự, gồm chữ cái và số hoặc ký tự đặc biệt.</div>
+                </div>
+
+                <button type="submit" class="btn-submit" id="submit-btn">
+                    <svg class="icon-svg" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    <span>Xác thực mã & Tham gia</span>
+                </button>
+            </form>
+
+            <div class="auth-footer">
+                Đã có tài khoản? <a href="/login">Đăng nhập ngay</a>
+            </div>
+        </div>
+        <div class="footer-note">
+            Bảo mật nội bộ · Phân tách dữ liệu đa doanh nghiệp (Tenant Isolation)
+        </div>
+    </div>
+
+    <script>
+        const form = document.getElementById('register-form');
+        const nameInput = document.getElementById('full_name');
+        const emailInput = document.getElementById('email');
+        const inviteInput = document.getElementById('invite_code');
+        const pwInput = document.getElementById('password');
+        const togglePwBtn = document.getElementById('toggle-pw');
+        const eyeIcon = document.getElementById('eye-icon');
+        const submitBtn = document.getElementById('submit-btn');
+        const errorBox = document.getElementById('error-box');
+        const successBox = document.getElementById('success-box');
+
+        // Toggle password visibility
+        togglePwBtn.addEventListener('click', () => {
+            if (pwInput.type === 'password') {
+                pwInput.type = 'text';
+                eyeIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"/>';
+            } else {
+                pwInput.type = 'password';
+                eyeIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>';
+            }
+        });
+
+        // Auto uppercase for invite code
+        inviteInput.addEventListener('input', () => {
+            inviteInput.value = inviteInput.value.toUpperCase();
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorBox.style.display = 'none';
+            successBox.style.display = 'none';
+            submitBtn.disabled = true;
+            submitBtn.querySelector('span').textContent = 'Đang xác thực mã mời...';
+
+            const full_name = nameInput.value.trim();
+            const email = emailInput.value.trim();
+            const invite_code = inviteInput.value.trim().toUpperCase();
+            const password = pwInput.value;
+
+            try {
+                const res = await fetch('/api/v1/auth/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ full_name, email, invite_code, password })
+                });
+
+                const data = await res.json();
+
+                if (!res.ok) {
+                    errorBox.textContent = data.message || 'Đăng ký không thành công.';
+                    errorBox.style.display = 'block';
+                    submitBtn.disabled = false;
+                    submitBtn.querySelector('span').textContent = 'Xác thực mã & Tham gia';
+                    return;
+                }
+
+                successBox.textContent = data.message || 'Đăng ký thành công! Đang chuyển hướng...';
+                successBox.style.display = 'block';
+                setTimeout(() => {
+                    window.location.href = '/workspaces';
+                }, 1200);
+            } catch (err) {
+                errorBox.textContent = 'Lỗi kết nối máy chủ. Vui lòng thử lại sau.';
+                errorBox.style.display = 'block';
+                submitBtn.disabled = false;
+                submitBtn.querySelector('span').textContent = 'Xác thực mã & Tham gia';
+            }
+        });
+    </script>
+</body>
+</html>

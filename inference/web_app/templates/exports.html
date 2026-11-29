@@ -1,0 +1,393 @@
+{% extends "base.html" %}
+
+{% block title %}Xuất Dữ liệu Kế toán MISA &amp; Báo cáo Thuế · {{ workspace.name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+  .exports-grid {
+    display: grid;
+    grid-template-columns: 400px 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 1024px) {
+    .exports-grid { grid-template-columns: 1fr; }
+  }
+  .template-card {
+    border: 1.5px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    background: var(--bg-surface);
+    margin-bottom: 10px;
+  }
+  .template-card:hover {
+    border-color: var(--primary-color);
+    background: var(--bg-canvas);
+  }
+  .template-card.active {
+    border-color: var(--primary-color);
+    background: var(--primary-subtle);
+  }
+  .template-card h4 {
+    font-size: 0.85rem;
+    font-weight: 700;
+    margin: 0 0 4px 0;
+    color: var(--text-primary);
+  }
+  .template-card p {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin: 0;
+    line-height: 1.45;
+  }
+  .precheck-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .stat-pill {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 10px 8px;
+    text-align: center;
+  }
+  .stat-num {
+    display: block;
+    font-size: 1.15rem;
+    font-weight: 800;
+    font-family: var(--font-mono);
+  }
+  .stat-label {
+    display: block;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+</style>
+{% endblock %}
+
+{% block breadcrumb_extra %}
+<span class="breadcrumb-sep">/</span>
+<span class="breadcrumb-item-active">Xuất MISA &amp; Thuế</span>
+{% endblock %}
+
+{% block content %}
+<div class="content-container">
+
+  <!-- Page Header -->
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:22px; flex-wrap:wrap; gap:12px;">
+    <div>
+      <h1 style="font-size:1.35rem; font-weight:700; margin:0 0 4px 0; color:var(--text-primary); letter-spacing:-0.02em;">
+        Trung tâm Xuất dữ liệu Kế toán &amp; Bảng kê Thuế
+      </h1>
+      <p style="font-size:0.82rem; color:var(--text-secondary); margin:0;">
+        Xuất dữ liệu hóa đơn đã được kiểm duyệt sang chuẩn phần mềm kế toán MISA SME.NET 2024 hoặc Bảng kê GTGT.
+      </p>
+    </div>
+
+    <div style="display:flex; align-items:center; gap:10px;">
+      <button class="btn" onclick="loadExportHistory()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="23 4 23 10 17 10"></polyline>
+          <polyline points="1 20 1 14 7 14"></polyline>
+          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+        </svg>
+        <span>Làm mới</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 2-Column Bento Layout -->
+  <div class="exports-grid">
+
+    <!-- LEFT: CONFIGURATION PANEL -->
+    <section class="bento-card" style="display:flex; flex-direction:column; gap:16px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; padding-bottom:12px; border-bottom:1px solid var(--border-subtle);">
+        <span style="font-weight:700; font-size:0.94rem; color:var(--text-primary);">Cấu hình Xuất Dữ liệu</span>
+        <span class="badge badge-mint">Chuẩn Kế toán VN</span>
+      </div>
+
+      <div>
+        <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-secondary); margin-bottom:8px;">
+          1. Chọn định dạng tệp xuất
+        </label>
+
+        <div class="template-card active" onclick="selectTemplate('misa_sme_2024')">
+          <input type="radio" name="batch_type" id="tpl-misa" value="misa_sme_2024" checked style="accent-color:var(--primary-color); margin-top:3px;" />
+          <div>
+            <h4>MISA SME.NET 2024 (13 Cột Chuẩn)</h4>
+            <p>Mẫu chứng từ mua hàng hóa, dịch vụ chuẩn 13 cột: Ngày CT, Số CT, NCC, Mã hàng, ĐVT, SL, Đơn giá, Tiền hàng, Thuế suất, Tiền thuế, TK hạch toán.</p>
+          </div>
+        </div>
+
+        <div class="template-card" onclick="selectTemplate('vat_report')">
+          <input type="radio" name="batch_type" id="tpl-vat" value="vat_report" style="accent-color:var(--primary-color); margin-top:3px;" />
+          <div>
+            <h4>Bảng kê hóa đơn, chứng từ hàng hóa, dịch vụ mua vào nội bộ</h4>
+            <p>Tổng hợp đầy đủ thông tin hóa đơn đầu vào phục vụ kê khai khấu trừ thuế GTGT theo quy định hiện hành.</p>
+          </div>
+        </div>
+
+        <div class="template-card" onclick="selectTemplate('raw_csv')">
+          <input type="radio" name="batch_type" id="tpl-csv" value="raw_csv" style="accent-color:var(--primary-color); margin-top:3px;" />
+          <div>
+            <h4>Bảng dữ liệu Chi tiết (CSV UTF-8)</h4>
+            <p>Bảng phẳng chi tiết từng dòng hàng hóa, địa chỉ, thông tin người mua/bán, mở trực tiếp trên Microsoft Excel không lỗi font.</p>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
+          2. Phạm vi chứng từ
+        </label>
+        <select id="scope-select" class="form-control" style="width:100%; height:36px;" onchange="runPrecheck()">
+          <option value="approved_only" selected>Chỉ các hóa đơn đã phê duyệt (Approved)</option>
+          <option value="all_candidates">Toàn bộ hóa đơn trong không gian làm việc</option>
+        </select>
+      </div>
+
+      <!-- Precheck Box -->
+      <div style="background:var(--bg-canvas); border:1px solid var(--border-color); border-radius:var(--radius-md); padding:14px;">
+        <div style="display:flex; align-items:center; justify-content:space-between;">
+          <span style="font-size:0.8rem; font-weight:700; color:var(--text-primary);">Kiểm tra Điều kiện Xuất sổ</span>
+          <button class="btn btn-sm" onclick="runPrecheck()">Quét lại</button>
+        </div>
+
+        <div class="precheck-stats">
+          <div class="stat-pill">
+            <span class="stat-num" id="stat-total" style="color:var(--primary-color);">--</span>
+            <span class="stat-label">Tổng ứng viên</span>
+          </div>
+          <div class="stat-pill">
+            <span class="stat-num" id="stat-approved" style="color:var(--color-success);">--</span>
+            <span class="stat-label">Đã phê duyệt</span>
+          </div>
+          <div class="stat-pill">
+            <span class="stat-num" id="stat-warn" style="color:var(--color-warning);">--</span>
+            <span class="stat-label">Chưa đủ ĐK</span>
+          </div>
+        </div>
+
+        <div id="precheck-warnings-container" style="display:none; margin-top:12px;">
+          <span style="font-size:0.74rem; font-weight:700; color:var(--color-warning);">Lưu ý trước khi xuất dữ liệu:</span>
+          <div id="warning-list" style="margin-top:6px; display:flex; flex-direction:column; gap:4px; font-size:0.75rem; color:var(--text-secondary);"></div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="btn-export-exec" style="width:100%; height:38px; font-size:0.85rem;" onclick="executeExport()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span>Xuất Dữ liệu &amp; Tải xuống</span>
+      </button>
+    </section>
+
+    <!-- RIGHT: EXPORT HISTORY -->
+    <section class="bento-card" style="padding:0; overflow:hidden;">
+      <div style="padding:16px 20px; border-bottom:1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between;">
+        <span style="font-weight:700; font-size:0.94rem; color:var(--text-primary);">Lịch sử Các Đợt Xuất Dữ liệu</span>
+        <span class="badge" id="history-count">0 đợt xuất</span>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table class="data-table" style="width:100%; border-collapse:collapse; font-size:0.8rem;">
+          <thead>
+            <tr>
+              <th style="padding:11px 14px;">Thời gian</th>
+              <th style="padding:11px 14px;">Loại báo cáo</th>
+              <th style="padding:11px 14px;">Tên tệp tin</th>
+              <th style="padding:11px 14px; text-align:center;">Số HĐ</th>
+              <th style="padding:11px 14px;">Dung lượng</th>
+              <th style="padding:11px 14px;">Kiểm định</th>
+              <th style="padding:11px 14px; text-align:right;">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody">
+            <tr>
+              <td colspan="7" style="text-align:center; padding:36px; color:var(--text-muted);">
+                Đang tải lịch sử xuất dữ liệu...
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const WORKSPACE_ID = "{{ workspace.id }}";
+function escapeExportHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+let currentPrecheck = null;
+
+function selectTemplate(type) {
+  document.querySelectorAll(".template-card").forEach(c => c.classList.remove("active"));
+  const radio = document.querySelector(`input[name="batch_type"][value="${type}"]`);
+  if (radio) {
+    radio.checked = true;
+    radio.closest(".template-card").classList.add("active");
+  }
+}
+
+async function runPrecheck() {
+  const scope = document.getElementById("scope-select").value;
+  const statusParam = (scope === "approved_only") ? "approved" : "";
+
+  try {
+    const url = `/api/v1/workspaces/${WORKSPACE_ID}/exports/precheck` + (statusParam ? `?status=${statusParam}` : "");
+    const res = await fetch(url);
+    const json = await res.json();
+    if (!json.success) {
+      showToast(json.error?.message || "Lỗi khi kiểm tra dữ liệu.", "danger");
+      return;
+    }
+
+    currentPrecheck = json.data;
+    document.getElementById("stat-total").innerText = currentPrecheck.total_candidates;
+    document.getElementById("stat-approved").innerText = currentPrecheck.approved_count;
+    document.getElementById("stat-warn").innerText = currentPrecheck.unapproved_count + currentPrecheck.failed_validation_count;
+
+    const warnWrap = document.getElementById("precheck-warnings-container");
+    const warnList = document.getElementById("warning-list");
+
+    if (currentPrecheck.warnings && currentPrecheck.warnings.length > 0) {
+      warnWrap.style.display = "block";
+      warnList.innerHTML = currentPrecheck.warnings.map(w => `
+        <div style="display:flex; align-items:flex-start; gap:6px;">
+          <span style="width:6px; height:6px; border-radius:50%; background:var(--color-warning); margin-top:5px; flex-shrink:0;"></span>
+          <span>${escapeExportHtml(w.message)}</span>
+        </div>
+      `).join("");
+    } else {
+      warnWrap.style.display = "none";
+    }
+  } catch (err) {
+    console.error("Precheck error:", err);
+  }
+}
+
+async function executeExport() {
+  const selectedRadio = document.querySelector('input[name="batch_type"]:checked');
+  const batchType = selectedRadio ? selectedRadio.value : "misa_sme_2024";
+
+  if (currentPrecheck && !currentPrecheck.can_export) {
+    showToast("Chỉ có thể xuất các hóa đơn đã được Kế toán trưởng hoặc Quản trị viên phê duyệt.", "danger");
+    return;
+  }
+
+  const btn = document.getElementById("btn-export-exec");
+  btn.disabled = true;
+  btn.innerHTML = "<span>Đang khởi tạo tệp...</span>";
+
+  try {
+    const payload = {
+      batch_type: batchType,
+      document_ids: (currentPrecheck && currentPrecheck.candidate_ids) ? currentPrecheck.candidate_ids : null
+    };
+
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/exports`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json();
+
+    if (json.success) {
+      showToast(`Đã xuất thành công ${json.data.document_count} hóa đơn!`);
+      window.location.href = json.data.download_url;
+      await loadExportHistory();
+      await runPrecheck();
+    } else {
+      showToast(json.error?.message || "Xuất dữ liệu thất bại.", "danger");
+    }
+  } catch (err) {
+    showToast("Lỗi kết nối máy chủ.", "danger");
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="7 10 12 15 17 10"></polyline>
+        <line x1="12" y1="15" x2="12" y2="3"></line>
+      </svg>
+      <span>Xuất Dữ liệu &amp; Tải xuống</span>
+    `;
+  }
+}
+
+async function loadExportHistory() {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/exports?limit=50`);
+    const json = await res.json();
+    if (!json.success) return;
+
+    const items = json.data.items || [];
+    document.getElementById("history-count").innerText = `${items.length} đợt xuất`;
+    const tbody = document.getElementById("history-tbody");
+
+    if (items.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" style="text-align:center; padding:40px; color:var(--text-muted);">
+            Chưa có đợt xuất dữ liệu nào trong doanh nghiệp này.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = items.map(b => {
+      let badgeClass = "badge-mint";
+      let badgeLabel = "MISA SME 2024";
+      if (b.batch_type === "vat_report") {
+        badgeClass = "badge-success";
+        badgeLabel = "Bảng kê Mua vào Nội bộ";
+      } else if (b.batch_type === "raw_csv") {
+        badgeClass = "badge-warning";
+        badgeLabel = "CSV Chi tiết";
+      }
+
+      const sizeKb = (b.file_size / 1024).toFixed(1) + " KB";
+
+      return `
+        <tr class="table-row-hover">
+          <td class="font-mono" style="white-space:nowrap;">${escapeExportHtml(b.created_at)}</td>
+          <td><span class="badge ${badgeClass}">${badgeLabel}</span></td>
+          <td style="font-weight:600;">${escapeExportHtml(b.filename)}</td>
+          <td class="font-mono" style="text-align:center;">${Number(b.document_count || 0)}</td>
+          <td class="font-mono">${sizeKb}</td>
+          <td><span class="badge badge-success">Đã khóa sổ</span></td>
+          <td style="text-align:right;">
+            <a href="/api/v1/workspaces/${encodeURIComponent(WORKSPACE_ID)}/exports/${encodeURIComponent(b.id)}/download" class="btn btn-sm btn-primary">Tải về</a>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  } catch (err) {
+    console.error("Load history error:", err);
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  runPrecheck();
+  loadExportHistory();
+});
+</script>
+{% endblock %}

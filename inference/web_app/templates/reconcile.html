@@ -1,0 +1,865 @@
+{% extends "base.html" %}
+
+{% block title %}Đối soát Chứng từ &amp; Sao kê · {{ workspace.name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+  .segmented-control {
+    display: inline-flex;
+    background: var(--bg-secondary);
+    padding: 4px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .segmented-btn {
+    border: none;
+    background: transparent;
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-family: var(--font-sans);
+    transition: all 0.15s ease;
+  }
+  .segmented-btn.active {
+    background: var(--bg-surface);
+    color: var(--primary-color);
+    box-shadow: var(--shadow-sm);
+  }
+  .accounting-box {
+    margin-top: 8px;
+    padding: 10px 12px;
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .acct-input {
+    width: 56px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    border-radius: var(--radius-sm);
+    padding: 3px 6px;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-align: center;
+    color: var(--text-primary);
+    outline: none;
+  }
+  .acct-input:focus {
+    border-color: var(--primary-color);
+  }
+</style>
+{% endblock %}
+
+{% block breadcrumb_extra %}
+<span class="breadcrumb-sep">/</span>
+<span class="breadcrumb-item-active">Đối soát Hóa đơn</span>
+{% endblock %}
+
+{% block content %}
+<div class="content-container">
+
+  <!-- Page Header -->
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
+    <div>
+      <h1 style="font-size:1.35rem; font-weight:700; margin:0 0 4px 0; color:var(--text-primary); letter-spacing:-0.02em;">
+        Đối soát Chứng từ &amp; Sao kê Ngân hàng
+      </h1>
+      <p style="font-size:0.82rem; color:var(--text-secondary); margin:0;">
+        Tự động kiểm tra số học, phát hiện hóa đơn trùng lặp và đối chiếu chứng từ chuyển khoản theo Luật Thuế GTGT 2024 &amp; TT 69/2025.
+      </p>
+    </div>
+
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div class="segmented-control" aria-label="Chế độ đối soát">
+        <button class="segmented-btn active" id="mode-btn-classic" onclick="switchReconcileMode('classic', this)">Đối soát Sao kê (1-1)</button>
+        <button class="segmented-btn" id="mode-btn-threeway" onclick="switchReconcileMode('threeway', this)">Đối soát 3 Bên (PO ↔ HĐ ↔ TT)</button>
+      </div>
+      <button class="btn" onclick="openImportModal()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <span>Tải Sao kê (.xlsx / .csv)</span>
+      </button>
+      <button class="btn btn-primary" onclick="runAllReconciliation()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="23 4 23 10 17 10"></polyline>
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+        </svg>
+        <span>Chạy Đối soát Toàn bộ</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="panel-classic">
+  <!-- Filter Tabs -->
+  <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:12px;">
+    <div class="segmented-control">
+      <button class="segmented-btn active" onclick="setFilter('all', this)">Tất cả (<span id="count-all">0</span>)</button>
+      <button class="segmented-btn" onclick="setFilter('matched', this)">Đã khớp (<span id="count-matched">0</span>)</button>
+      <button class="segmented-btn" onclick="setFilter('suggested', this)">Gợi ý khớp (<span id="count-suggested">0</span>)</button>
+      <button class="segmented-btn" onclick="setFilter('unmatched', this)">Chưa khớp (<span id="count-unmatched">0</span>)</button>
+      <button class="segmented-btn" onclick="setFilter('duplicate_flagged', this)">Nghi trùng lặp (<span id="count-dup">0</span>)</button>
+    </div>
+  </div>
+
+  <!-- Batch Action Bar -->
+  <div id="batch-bar" class="bento-card" style="display:none; padding:10px 16px; margin-bottom:14px; background:var(--primary-subtle); border-color:var(--primary-border); align-items:center; justify-content:space-between;">
+    <div style="font-size:0.82rem; font-weight:600; color:var(--primary-color);">
+      Đã chọn <span id="selected-count">0</span> hóa đơn
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button class="btn btn-sm" onclick="batchAcceptSuggested()">Chấp nhận gợi ý đã chọn</button>
+      <button class="btn btn-sm btn-primary" onclick="batchReconcileSelected()">Đối soát lại mục đã chọn</button>
+    </div>
+  </div>
+
+  <!-- 3-Column Reconciliation Table -->
+  <div class="bento-card" style="padding:0; overflow:hidden;">
+    <div style="overflow-x:auto;">
+      <table class="data-table" style="width:100%; border-collapse:collapse; font-size:0.82rem;">
+        <thead>
+          <tr>
+            <th style="width:40px; text-align:center;">
+              <input type="checkbox" id="select-all" onclick="toggleSelectAll(this.checked)" style="accent-color:var(--primary-color);" />
+            </th>
+            <th style="width:34%;">1. Hóa đơn Đầu vào</th>
+            <th style="width:34%;">2. Chứng từ Ngân hàng</th>
+            <th style="width:32%;">3. Kiểm tra Quy định &amp; Định khoản</th>
+          </tr>
+        </thead>
+        <tbody id="reconcile-tbody">
+          <tr>
+            <td colspan="4" style="text-align:center; padding:40px; color:var(--text-muted);">
+              Đang tải dữ liệu đối soát...
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  </div> <!-- end #panel-classic -->
+
+  <!-- 3-Way Match Panel (PO <-> Invoice <-> Payment Allocations) -->
+  <div id="panel-three-way" style="display:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+      <div style="font-size:0.8rem; color:var(--text-secondary);">
+        Hỗ trợ ghép nhiều hóa đơn trên một PO/hợp đồng, thanh toán từng phần nhiều đợt hoặc trả gộp một giao dịch sao kê/UNC cho nhiều hóa đơn. Chỉ liên kết đã xác nhận mới chuyển vào Rule Pack 2026.
+      </div>
+      <button class="btn btn-primary" onclick="runThreeWayMatch()">Chạy Đối soát 3 Bên</button>
+    </div>
+    <div class="bento-card" style="padding:0; overflow:hidden;">
+      <div style="overflow-x:auto;">
+        <table class="data-table" style="width:100%; border-collapse:collapse; font-size:0.82rem;">
+          <thead>
+            <tr>
+              <th style="width:24%;">1. Hóa đơn &amp; Số dư</th>
+              <th style="width:24%;">2. Hợp đồng / PO</th>
+              <th style="width:30%;">3. Phân bổ Thanh toán (Sao kê &amp; UNC)</th>
+              <th style="width:22%;">4. Trạng thái &amp; Rule Pack 2026</th>
+            </tr>
+          </thead>
+          <tbody id="threeway-tbody">
+            <tr>
+              <td colspan="4" style="text-align:center; padding:40px; color:var(--text-muted);">
+                Chuyển sang tab này để tải dữ liệu đối soát 3 bên...
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- MODAL 1: IMPORT BANK STATEMENT -->
+<div class="modal-overlay" id="import-modal">
+  <div class="modal-card" style="padding:24px;">
+    <div style="font-weight:700; font-size:1.05rem; color:var(--text-primary);">Nhập Sao kê Ngân hàng (XLSX / CSV)</div>
+    <div style="font-size:0.82rem; color:var(--text-secondary);">
+      Tải lên tệp sao kê ngân hàng để tự động đối chiếu số tiền, ngày giao dịch và nội dung chuyển khoản với hóa đơn đầu vào.
+    </div>
+
+    <input type="file" id="statement-file-input" accept=".xlsx,.xls,.csv" style="padding:12px; border:1.5px dashed var(--border-strong); border-radius:var(--radius-md); background:var(--bg-canvas); font-size:0.8rem;" />
+
+    <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted);">
+      Ánh xạ tên cột (Tự động nhận diện nếu để trống)
+    </div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:0.78rem;">
+      <div>
+        <label style="display:block; margin-bottom:4px; color:var(--text-secondary);">Cột Ngày giao dịch</label>
+        <input id="map-date" class="form-control" style="width:100%;" placeholder="VD: Ngày GD, Date" />
+      </div>
+      <div>
+        <label style="display:block; margin-bottom:4px; color:var(--text-secondary);">Cột Số tiền</label>
+        <input id="map-amount" class="form-control" style="width:100%;" placeholder="VD: Số tiền, Debit" />
+      </div>
+      <div>
+        <label style="display:block; margin-bottom:4px; color:var(--text-secondary);">Cột Nội dung</label>
+        <input id="map-desc" class="form-control" style="width:100%;" placeholder="VD: Diễn giải, Nội dung" />
+      </div>
+      <div>
+        <label style="display:block; margin-bottom:4px; color:var(--text-secondary);">Cột Mã giao dịch</label>
+        <input id="map-ref" class="form-control" style="width:100%;" placeholder="VD: Mã GD, Số bút toán" />
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px;">
+      <button class="btn" onclick="closeImportModal()">Hủy</button>
+      <button class="btn btn-primary" onclick="submitImportStatement()">Nạp &amp; Khớp Tự động</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 2: MANUAL MATCH PICKER -->
+<div class="modal-overlay" id="manual-modal">
+  <div class="modal-card" style="max-width:680px; padding:24px;">
+    <div style="font-weight:700; font-size:1.05rem; color:var(--text-primary);">Ghép thủ công Giao dịch Ngân hàng</div>
+    <div style="font-size:0.82rem; color:var(--text-secondary);">
+      Chọn giao dịch ngân hàng từ sao kê để ghép với hóa đơn đang chọn:
+    </div>
+
+    <div style="max-height:280px; overflow-y:auto; border:1px solid var(--border-color); border-radius:var(--radius-md);">
+      <table class="data-table" style="width:100%; border-collapse:collapse; font-size:0.78rem;">
+        <tbody id="bank-tx-list"></tbody>
+      </table>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button class="btn" onclick="closeManualModal()">Đóng</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 3: 3-WAY PO LINK PICKER -->
+<div class="modal-overlay" id="threeway-po-modal">
+  <div class="modal-card" style="max-width:640px; padding:24px;">
+    <div style="font-weight:700; font-size:1.05rem; color:var(--text-primary);">Gắn Hợp đồng / Đơn đặt hàng (PO)</div>
+    <div style="font-size:0.8rem; color:var(--text-secondary);">Chọn Hợp đồng/PO để gắn với hóa đơn đang chọn:</div>
+    <div style="max-height:260px; overflow-y:auto; border:1px solid var(--border-color); border-radius:var(--radius-md); margin:10px 0;">
+      <table class="data-table" style="width:100%; border-collapse:collapse; font-size:0.78rem;">
+        <tbody id="threeway-po-list"></tbody>
+      </table>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button class="btn" onclick="closeThreeWayModals()">Đóng</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 4: 3-WAY PAYMENT ALLOCATION PICKER -->
+<div class="modal-overlay" id="threeway-alloc-modal">
+  <div class="modal-card" style="max-width:720px; padding:24px;">
+    <div style="font-weight:700; font-size:1.05rem; color:var(--text-primary);">Phân bổ Thanh toán (Trả từng phần / Trả gộp)</div>
+    <div id="threeway-alloc-summary" style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:8px;"></div>
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+      <label for="threeway-alloc-amount" style="font-size:0.78rem; font-weight:600;">Số tiền phân bổ (VNĐ):</label>
+      <input id="threeway-alloc-amount" type="number" min="1" step="1000" class="form-control" style="width:180px;" />
+      <label style="font-size:0.76rem; color:var(--text-secondary);">
+        <input type="checkbox" id="threeway-alloc-confirm" checked /> Xác nhận ngay cho Rule Pack 2026
+      </label>
+    </div>
+    <div style="max-height:260px; overflow-y:auto; border:1px solid var(--border-color); border-radius:var(--radius-md); margin-bottom:10px;">
+      <table class="data-table" style="width:100%; border-collapse:collapse; font-size:0.78rem;">
+        <tbody id="threeway-pay-list"></tbody>
+      </table>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button class="btn" onclick="closeThreeWayModals()">Đóng</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const WORKSPACE_ID = {{ workspace.id | tojson }};
+let allReconciliations = [];
+let currentFilter = 'all';
+let selectedDocIds = new Set();
+let manualTargetDocId = null;
+
+document.addEventListener('DOMContentLoaded', async () => {
+  await loadReconciliations();
+});
+
+function cleanStr(v) {
+  return String(v || '').replace(/~/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function loadReconciliations() {
+  try {
+    const url = `/api/v1/workspaces/${WORKSPACE_ID}/reconcile${currentFilter !== 'all' ? '?status=' + currentFilter : ''}`;
+    const res = await fetch(url);
+    const json = await res.json();
+    if (json.success) {
+      allReconciliations = json.data.items;
+      updateCounts();
+      renderTable();
+    }
+  } catch (e) {
+    console.error('Lỗi nạp dữ liệu đối soát:', e);
+  }
+}
+
+function updateCounts() {
+  let matched = 0, suggested = 0, unmatched = 0, dup = 0;
+  allReconciliations.forEach(r => {
+    if (r.reconcile_status === 'matched' || r.reconcile_status === 'manual_matched') matched++;
+    else if (r.reconcile_status === 'suggested') suggested++;
+    else if (r.reconcile_status === 'duplicate_flagged') dup++;
+    else unmatched++;
+  });
+  document.getElementById('count-all').textContent = allReconciliations.length;
+  document.getElementById('count-matched').textContent = matched;
+  document.getElementById('count-suggested').textContent = suggested;
+  document.getElementById('count-unmatched').textContent = unmatched;
+  document.getElementById('count-dup').textContent = dup;
+}
+
+function setFilter(filter, btn) {
+  currentFilter = filter;
+  document.querySelectorAll('.segmented-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  loadReconciliations();
+}
+
+function renderTable() {
+  const tbody = document.getElementById('reconcile-tbody');
+  if (!tbody) return;
+
+  if (allReconciliations.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="4" style="text-align:center; padding:48px; color:var(--text-muted);">
+          Chưa có hóa đơn nào trong danh sách đối soát. Hãy tải hóa đơn lên hoặc nhấn "Chạy Đối soát Toàn bộ".
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = allReconciliations.map(item => {
+    const isSelected = selectedDocIds.has(item.document_id);
+    const totalAmt = Number(item.total_amount || 0);
+    const requiresNonCash = Boolean(item.requires_non_cash);
+    const nonCashVerified = item.non_cash_verified === true;
+    const ruleStatus = item.rule_status || 'NEEDS_REVIEW';
+    const thresholdMillion = item.rule_threshold_vnd ? Math.round(Number(item.rule_threshold_vnd) / 1000000) : null;
+
+    const col1 = `
+      <div style="font-weight:700; font-size:0.86rem; color:var(--text-primary); margin-bottom:4px;">
+        ${escapeHtml(cleanStr(item.vendor_name) || 'Đơn vị bán hàng (Cần đối chiếu)')}
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; font-size:0.75rem; color:var(--text-secondary); margin-bottom:6px; flex-wrap:wrap;">
+        <span class="font-mono" style="font-weight:700;">#${escapeHtml(cleanStr(item.invoice_number) || '---')}</span>
+        <span>•</span>
+        <span class="font-mono">MST: ${escapeHtml(cleanStr(item.vendor_tax_id) || '---')}</span>
+        <span>•</span>
+        <span class="font-mono">${escapeHtml(cleanStr(item.invoice_date) || '---')}</span>
+      </div>
+      <div style="display:flex; align-items:baseline; gap:8px;">
+        <span style="font-size:0.74rem; color:var(--text-muted);">Tổng thanh toán:</span>
+        <span class="font-mono" style="font-size:1rem; font-weight:800; color:var(--primary-color);">
+          ${totalAmt.toLocaleString('vi-VN')} đ
+        </span>
+      </div>
+      <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">
+        Tiền hàng: ${Number(item.net_amount || 0).toLocaleString('vi-VN')} đ · VAT (${escapeHtml(item.vat_rate || '—')}): ${Number(item.vat_amount || 0).toLocaleString('vi-VN')} đ
+      </div>
+    `;
+
+    let col2 = '';
+    if (item.reconcile_status === 'matched' || item.reconcile_status === 'manual_matched') {
+      const isManual = item.reconcile_status === 'manual_matched';
+      col2 = `
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+          <span class="badge badge-success">${isManual ? 'Đã ghép thủ công' : 'Khớp chính xác (100%)'}</span>
+          <button class="btn btn-sm" onclick="unmatchInvoice('${item.document_id}')">Hủy ghép</button>
+        </div>
+        <div style="font-size:0.82rem; font-weight:700; font-family:var(--font-mono);">
+          ${Number(item.bank_amount || totalAmt).toLocaleString('vi-VN')} đ
+        </div>
+        <div style="font-size:0.74rem; color:var(--text-secondary); margin-top:2px;">
+          Mã GD: <span class="font-mono">${escapeHtml(item.bank_ref || 'N/A')}</span> · Ngày: <span class="font-mono">${escapeHtml(String(item.bank_date || '').slice(0, 10))}</span>
+        </div>
+      `;
+    } else if (item.reconcile_status === 'suggested') {
+      col2 = `
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+          <span class="badge badge-warning">Gợi ý khớp (${Math.round((item.match_score || 0.8) * 100)}%)</span>
+          <button class="btn btn-sm btn-primary" onclick="matchManualPrompt('${item.document_id}')">Xác nhận</button>
+        </div>
+        <div style="font-size:0.82rem; font-weight:700; font-family:var(--font-mono);">
+          ${Number(item.bank_amount || totalAmt).toLocaleString('vi-VN')} đ
+        </div>
+        <div style="font-size:0.74rem; color:var(--text-secondary); margin-top:2px;">
+          Mã GD: <span class="font-mono">${escapeHtml(item.bank_ref || 'N/A')}</span> · Ngày: <span class="font-mono">${escapeHtml(String(item.bank_date || '').slice(0, 10))}</span>
+        </div>
+      `;
+    } else {
+      col2 = `
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+          <span class="badge">Chưa tìm thấy sao kê</span>
+          <button class="btn btn-sm" onclick="matchManualPrompt('${item.document_id}')">+ Ghép thủ công</button>
+        </div>
+        <div style="font-size:0.75rem; color:var(--text-muted); line-height:1.45;">
+          Chưa phát hiện giao dịch chuyển khoản ngân hàng tương ứng với số tiền và hóa đơn này.
+        </div>
+      `;
+    }
+
+    let legalBadge = '';
+    if (ruleStatus === 'NEEDS_REVIEW') {
+      legalBadge = `<span class="badge badge-warning">Cần rà soát ngày hoặc dữ liệu chứng từ</span>`;
+    } else if (requiresNonCash) {
+      if (nonCashVerified) {
+        const threshDesc = thresholdMillion ? ` (Ngưỡng ${thresholdMillion}tr)` : '';
+        legalBadge = `<span class="badge badge-success">Hợp lệ${threshDesc}: Đã đối chiếu thanh toán không dùng tiền mặt</span>`;
+      } else {
+        const sameDayNote = item.rule_trigger === 'SAME_DAY_AGGREGATE' ? ' (Cộng dồn cùng ngày)' : '';
+        const threshDesc = thresholdMillion ? `≥ ${thresholdMillion} triệu${sameDayNote}` : 'Đạt ngưỡng quy định';
+        legalBadge = `<span class="badge badge-warning">HĐ ${threshDesc}: Cần chứng từ thanh toán không dùng tiền mặt</span>`;
+      }
+    } else {
+      const threshDesc = thresholdMillion ? `Dưới ${thresholdMillion} triệu` : 'Dưới ngưỡng';
+      legalBadge = `<span class="badge badge-success">${threshDesc}: Không bắt buộc chuyển khoản</span>`;
+    }
+
+    const col3 = `
+      <div>${legalBadge}</div>
+      <div class="accounting-box">
+        <div style="font-size:0.7rem; font-weight:700; text-transform:uppercase; color:var(--text-muted);">
+          Gợi ý định khoản (Có thể chỉnh sửa):
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; font-size:0.78rem;">
+          <span>Nợ TK:</span>
+          <input class="acct-input" value="${escapeHtml(item.accounting_debit || '642')}" id="deb-${item.document_id}" onchange="saveAccounting('${item.document_id}')" />
+          <span style="margin-left:6px;">Có TK:</span>
+          <input class="acct-input" value="${escapeHtml(item.accounting_credit || '112')}" id="cre-${item.document_id}" onchange="saveAccounting('${item.document_id}')" />
+        </div>
+      </div>
+    `;
+
+    return `
+      <tr class="table-row-hover ${isSelected ? 'selected' : ''}">
+        <td style="text-align:center;">
+          <input type="checkbox" ${isSelected ? 'checked' : ''} onclick="toggleSelect('${item.document_id}')" style="accent-color:var(--primary-color);" />
+        </td>
+        <td>${col1}</td>
+        <td>${col2}</td>
+        <td>${col3}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function toggleSelect(docId) {
+  if (selectedDocIds.has(docId)) selectedDocIds.delete(docId);
+  else selectedDocIds.add(docId);
+  updateBatchBar();
+}
+
+function toggleSelectAll(checked) {
+  if (checked) {
+    allReconciliations.forEach(d => selectedDocIds.add(d.document_id));
+  } else {
+    selectedDocIds.clear();
+  }
+  updateBatchBar();
+  renderTable();
+}
+
+function updateBatchBar() {
+  const bar = document.getElementById('batch-bar');
+  const count = document.getElementById('selected-count');
+  if (!bar || !count) return;
+  count.textContent = selectedDocIds.size;
+  bar.style.display = selectedDocIds.size > 0 ? 'flex' : 'none';
+}
+
+async function saveAccounting(docId) {
+  const debit = document.getElementById(`deb-${docId}`).value;
+  const credit = document.getElementById(`cre-${docId}`).value;
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/${docId}/accounting`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ debit: debit, credit: credit })
+    });
+    const json = await res.json();
+    if (json.success) showToast('Đã lưu định khoản!');
+    else showToast("Lỗi lưu định khoản: " + json.error.message);
+  } catch (e) {
+    showToast("Lỗi kết nối: " + e.message);
+  }
+}
+
+async function unmatchInvoice(docId) {
+  if (!confirm("Bạn có chắc chắn muốn hủy ghép chứng từ ngân hàng này?")) return;
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/unmatch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_id: docId })
+    });
+    const json = await res.json();
+    if (json.success) {
+      showToast('Đã hủy ghép chứng từ.');
+      await loadReconciliations();
+    }
+  } catch (e) {
+    showToast("Lỗi: " + e.message);
+  }
+}
+
+async function runAllReconciliation() {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const json = await res.json();
+    if (json.success) {
+      showToast(`Đã hoàn tất đối soát cho ${json.data.processed_count} hóa đơn.`);
+      await loadReconciliations();
+    }
+  } catch (e) {
+    showToast("Lỗi chạy đối soát: " + e.message);
+  }
+}
+
+function openImportModal() { document.getElementById('import-modal').style.display = 'flex'; }
+function closeImportModal() { document.getElementById('import-modal').style.display = 'none'; }
+
+async function submitImportStatement() {
+  const input = document.getElementById('statement-file-input');
+  if (!input.files || input.files.length === 0) {
+    showToast("Vui lòng chọn tệp sao kê ngân hàng (.xlsx hoặc .csv).");
+    return;
+  }
+  const file = input.files[0];
+  const mapping = {
+    date_col: document.getElementById('map-date').value.trim() || undefined,
+    amount_col: document.getElementById('map-amount').value.trim() || undefined,
+    desc_col: document.getElementById('map-desc').value.trim() || undefined,
+    ref_col: document.getElementById('map-ref').value.trim() || undefined
+  };
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('column_mapping', JSON.stringify(mapping));
+
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/import-bank-statement`, {
+      method: 'POST',
+      body: formData
+    });
+    const json = await res.json();
+    if (json.success) {
+      showToast(`Đã nhập ${json.data.transactions_imported} giao dịch sao kê và tự động đối soát!`);
+      closeImportModal();
+      await loadReconciliations();
+    } else {
+      showToast("Lỗi: " + json.error.message);
+    }
+  } catch (e) {
+    showToast("Lỗi tải tệp sao kê: " + e.message);
+  }
+}
+
+async function matchManualPrompt(docId) {
+  manualTargetDocId = docId;
+  document.getElementById('manual-modal').style.display = 'flex';
+
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/bank-transactions`);
+    const json = await res.json();
+    const list = document.getElementById('bank-tx-list');
+    if (json.success && json.data.items.length > 0) {
+      list.innerHTML = json.data.items.map(tx => `
+        <tr class="table-row-hover" style="cursor:pointer;" onclick="executeManualMatch('${tx.id}')">
+          <td style="padding:10px;" class="font-mono">${escapeHtml(String(tx.transaction_date || '').slice(0, 10))}</td>
+          <td style="padding:10px; font-weight:700;" class="font-mono">${Number(tx.amount).toLocaleString('vi-VN')} đ</td>
+          <td style="padding:10px;">${escapeHtml(tx.description)}</td>
+          <td style="padding:10px; text-align:right;">
+            <button class="btn btn-sm btn-primary">Chọn</button>
+          </td>
+        </tr>
+      `).join('');
+    } else {
+      list.innerHTML = `<tr><td style="padding:24px; text-align:center; color:var(--text-muted);">Chưa có giao dịch sao kê nào. Hãy nạp sao kê trước.</td></tr>`;
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function closeManualModal() {
+  document.getElementById('manual-modal').style.display = 'none';
+  manualTargetDocId = null;
+}
+
+async function executeManualMatch(txId) {
+  if (!manualTargetDocId) return;
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/match-manual`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_id: manualTargetDocId, bank_transaction_id: txId })
+    });
+    const json = await res.json();
+    if (json.success) {
+      closeManualModal();
+      showToast('Đã ghép giao dịch thành công!');
+      await loadReconciliations();
+    } else {
+      showToast("Lỗi ghép: " + json.error.message);
+    }
+  } catch (e) {
+    showToast("Lỗi: " + e.message);
+  }
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ==================== MVP 3: 3-WAY MATCH UI ====================
+let threeWayState = { items: [], po_documents: [], payment_sources: [] };
+let threeWayTargetInvId = null;
+
+function switchReconcileMode(mode, btn) {
+  document.getElementById('panel-classic').style.display = mode === 'classic' ? 'block' : 'none';
+  document.getElementById('panel-three-way').style.display = mode === 'threeway' ? 'block' : 'none';
+  document.getElementById('mode-btn-classic').classList.toggle('active', mode === 'classic');
+  document.getElementById('mode-btn-threeway').classList.toggle('active', mode === 'threeway');
+  if (btn) btn.classList.add('active');
+  if (mode === 'threeway') {
+    loadThreeWayData();
+  }
+}
+
+async function loadThreeWayData() {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/three-way`);
+    const json = await res.json();
+    if (json.success) {
+      threeWayState = json.data || { items: [], po_documents: [], payment_sources: [] };
+      renderThreeWayTable();
+    } else if (json.error) {
+      showToast('Lỗi tải 3-Way Match: ' + json.error.message);
+    }
+  } catch (e) {
+    console.error('Lỗi tải 3-Way Match:', e);
+  }
+}
+
+async function runThreeWayMatch() {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/three-way/runs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    const json = await res.json();
+    if (json.success) {
+      const s = json.data.summary || {};
+      showToast(`Đã tìm ứng viên 3-Way Match: ${s.po_links_created || 0} PO, ${s.payment_links_created || 0} thanh toán, ${s.conflicts_detected || 0} xung đột.`);
+      await loadThreeWayData();
+    } else if (json.error) {
+      showToast('Lỗi chạy 3-Way Match: ' + json.error.message);
+    }
+  } catch (e) {
+    showToast('Lỗi kết nối: ' + e.message);
+  }
+}
+
+function renderThreeWayTable() {
+  const tbody = document.getElementById('threeway-tbody');
+  if (!tbody) return;
+  const items = threeWayState.items || [];
+  if (items.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:40px; color:var(--text-muted);">Chưa có hóa đơn để đối soát 3 bên.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = items.map(item => {
+    const invTotal = Number(item.total_amount_vnd || 0);
+    const paidConf = Number(item.confirmed_paid_vnd || 0);
+    const remDue = Number(item.remaining_due_vnd || 0);
+    const col1 = `
+      <div style="font-weight:700;">${escapeHtml(cleanStr(item.vendor_name) || 'Hóa đơn đầu vào')}</div>
+      <div class="font-mono" style="font-size:0.74rem; color:var(--text-secondary);">#${escapeHtml(item.invoice_number || '---')} · ${escapeHtml(item.invoice_date || '---')} · v${Number(item.source_version || 1)}</div>
+      <div class="font-mono" style="margin-top:4px; font-weight:700; color:var(--primary-color);">${invTotal.toLocaleString('vi-VN')} đ</div>
+      <div style="font-size:0.72rem; color:var(--text-muted);">Đã xác nhận: ${paidConf.toLocaleString('vi-VN')} đ · Còn thiếu: ${remDue.toLocaleString('vi-VN')} đ</div>
+    `;
+
+    const poHtml = (item.po_links || []).map(l => `
+      <div style="padding:6px 8px; margin-bottom:6px; border:1px solid var(--border-color); border-radius:var(--radius-sm); background:var(--bg-canvas);">
+        <div style="display:flex; justify-content:space-between; gap:6px; align-items:center;">
+          <span class="badge ${l.status === 'conflict' ? 'badge-danger' : (l.status === 'reviewed' ? 'badge-success' : 'badge-warning')}">${escapeHtml(l.status)}</span>
+          <div style="display:flex; gap:4px;">
+            ${!['reviewed', 'conflict'].includes(l.status) ? `<button class="btn btn-sm btn-primary" data-three-way="confirm" data-id="${escapeHtml(l.id)}" data-conflict="${l.status === 'conflict'}">Xác nhận</button>` : ''}
+            <button class="btn btn-sm" data-three-way="void" data-id="${escapeHtml(l.id)}">Đảo</button>
+          </div>
+        </div>
+        <div style="font-size:0.74rem; margin-top:4px;">PO #${escapeHtml(l.po_number || l.po_filename || l.po_document_id)} (v${Number(l.po_source_version || 1)})</div>
+      </div>
+    `).join('');
+    const col2 = `${poHtml}<button class="btn btn-sm" data-three-way="open-po" data-id="${escapeHtml(item.document_id)}">+ Gắn Hợp đồng / PO</button>`;
+
+    const payHtml = (item.payment_links || []).map(l => `
+      <div style="padding:6px 8px; margin-bottom:6px; border:1px solid var(--border-color); border-radius:var(--radius-sm); background:var(--bg-canvas);">
+        <div style="display:flex; justify-content:space-between; gap:6px; align-items:center;">
+          <span class="badge ${l.status === 'conflict' ? 'badge-danger' : (l.status === 'reviewed' ? 'badge-success' : 'badge-warning')}">${escapeHtml(l.status)} · ${Number(l.allocated_amount_vnd || 0).toLocaleString('vi-VN')} đ</span>
+          <div style="display:flex; gap:4px;">
+            ${l.status !== 'reviewed' ? `<button class="btn btn-sm btn-primary" data-three-way="confirm" data-id="${escapeHtml(l.id)}" data-conflict="${l.status === 'conflict'}">Xác nhận</button>` : ''}
+            <button class="btn btn-sm" data-three-way="void" data-id="${escapeHtml(l.id)}">Đảo</button>
+          </div>
+        </div>
+        <div style="font-size:0.73rem; color:var(--text-secondary); margin-top:3px;">${escapeHtml(l.payment_label || l.payment_kind)} (${escapeHtml(String(l.payment_date || '').slice(0, 10))})</div>
+        ${l.is_cash_deposit_excluded ? '<div style="font-size:0.7rem; color:#b45309;">Cảnh báo: Nộp tiền mặt trực tiếp vào TK bên bán (không hợp lệ TT không dùng tiền mặt)</div>' : ''}
+      </div>
+    `).join('');
+    const col3 = `${payHtml}<button class="btn btn-sm" data-three-way="open-allocation" data-id="${escapeHtml(item.document_id)}" data-amount="${remDue}">+ Phân bổ thanh toán</button>`;
+
+    const rp = item.rule_evaluation || {};
+    const col4 = `
+      <div style="margin-bottom:6px;">
+        <span class="badge ${item.three_way_status === 'reviewed' ? 'badge-success' : (item.three_way_status === 'conflict' ? 'badge-danger' : 'badge-warning')}">3-Way: ${escapeHtml(item.three_way_status)}</span>
+        <span class="badge" style="margin-left:4px;">Hồ sơ: ${escapeHtml(item.doc_status)}</span>
+      </div>
+      <div style="font-size:0.74rem; color:var(--text-secondary);">Rule Pack: <strong>${escapeHtml(rp.status || 'NEEDS_REVIEW')}</strong> · ${escapeHtml(rp.legal_basis || '')}</div>
+    `;
+    return `<tr><td>${col1}</td><td>${col2}</td><td>${col3}</td><td>${col4}</td></tr>`;
+  }).join('');
+}
+
+function openThreeWayPoModal(invDocId) {
+  threeWayTargetInvId = invDocId;
+  const list = document.getElementById('threeway-po-list');
+  const pos = threeWayState.po_documents || [];
+  list.innerHTML = pos.length ? pos.map(po => `
+    <tr class="table-row-hover">
+      <td style="padding:8px;">PO #${escapeHtml(po.po_number || po.filename)}</td>
+      <td style="padding:8px;" class="font-mono">${Number(po.total_amount_vnd || 0).toLocaleString('vi-VN')} đ</td>
+      <td style="padding:8px; text-align:right;"><button class="btn btn-sm btn-primary" data-three-way="link-po" data-id="${escapeHtml(po.document_id)}">Chọn</button></td>
+    </tr>
+  `).join('') : '<tr><td style="padding:20px; text-align:center; color:var(--text-muted);">Chưa có tài liệu Hợp đồng/PO trong workspace.</td></tr>';
+  document.getElementById('threeway-po-modal').style.display = 'flex';
+}
+
+function openThreeWayAllocModal(invDocId, remDue) {
+  threeWayTargetInvId = invDocId;
+  document.getElementById('threeway-alloc-summary').textContent = `Số tiền còn thiếu trên hóa đơn: ${Number(remDue || 0).toLocaleString('vi-VN')} đ`;
+  document.getElementById('threeway-alloc-amount').value = remDue > 0 ? Math.round(remDue) : '';
+  const list = document.getElementById('threeway-pay-list');
+  const srcs = (threeWayState.payment_sources || []).filter(s => Number(s.remaining_vnd || 0) > 0);
+  list.innerHTML = srcs.length ? srcs.map(s => `
+    <tr class="table-row-hover">
+      <td style="padding:8px;">${escapeHtml(s.label)} <span style="color:var(--text-muted);">(${escapeHtml(s.payment_kind)})</span><div style="font-size:0.72rem; color:var(--text-secondary);">${escapeHtml(s.description)}</div></td>
+      <td style="padding:8px;" class="font-mono">Còn ${Number(s.remaining_vnd || 0).toLocaleString('vi-VN')} đ</td>
+      <td style="padding:8px; text-align:right;"><button class="btn btn-sm btn-primary" data-three-way="allocate" data-kind="${escapeHtml(s.payment_kind)}" data-bank-id="${escapeHtml(s.bank_transaction_id || '')}" data-document-id="${escapeHtml(s.payment_document_id || '')}" data-amount="${Number(s.remaining_vnd || 0)}">Phân bổ</button></td>
+    </tr>
+  `).join('') : '<tr><td style="padding:20px; text-align:center; color:var(--text-muted);">Không còn chứng từ sao kê/UNC có số dư khả dụng.</td></tr>';
+  document.getElementById('threeway-alloc-modal').style.display = 'flex';
+}
+
+function closeThreeWayModals() {
+  document.getElementById('threeway-po-modal').style.display = 'none';
+  document.getElementById('threeway-alloc-modal').style.display = 'none';
+  threeWayTargetInvId = null;
+}
+
+async function linkPoToInvoice(poDocId) {
+  if (!threeWayTargetInvId) return;
+  const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/three-way/links`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ link_type: 'po_invoice', invoice_document_id: threeWayTargetInvId, po_document_id: poDocId, confirm: true })
+  });
+  const json = await res.json();
+  if (json.success) { closeThreeWayModals(); showToast('Đã gắn PO vào hóa đơn!'); await loadThreeWayData(); }
+  else showToast('Lỗi: ' + (json.error ? json.error.message : 'Không thể gắn PO'));
+}
+
+async function allocatePaymentToInvoice(paymentKind, bankTxId, payDocId, maxSrc) {
+  if (!threeWayTargetInvId) return;
+  const inputVal = Number(document.getElementById('threeway-alloc-amount').value || 0);
+  const amount = inputVal > 0 ? inputVal : maxSrc;
+  const confirmNow = Boolean(document.getElementById('threeway-alloc-confirm').checked);
+  const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/three-way/links`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      link_type: 'invoice_payment',
+      invoice_document_id: threeWayTargetInvId,
+      payment_kind: paymentKind,
+      bank_transaction_id: bankTxId || null,
+      payment_document_id: payDocId || null,
+      allocated_amount_vnd: amount,
+      confirm: confirmNow
+    })
+  });
+  const json = await res.json();
+  if (json.success) { closeThreeWayModals(); showToast('Đã phân bổ thanh toán!'); await loadThreeWayData(); }
+  else showToast('Lỗi: ' + (json.error ? json.error.message : 'Không thể phân bổ'));
+}
+
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-three-way]');
+  if (!button) return;
+  const action = button.dataset;
+  switch (action.threeWay) {
+    case 'confirm': confirmThreeWayLink(action.id, action.conflict === 'true'); break;
+    case 'void': voidThreeWayLink(action.id); break;
+    case 'open-po': openThreeWayPoModal(action.id); break;
+    case 'open-allocation': openThreeWayAllocModal(action.id, Number(action.amount)); break;
+    case 'link-po': linkPoToInvoice(action.id); break;
+    case 'allocate': allocatePaymentToInvoice(action.kind, action.bankId, action.documentId, Number(action.amount)); break;
+  }
+});
+
+async function confirmThreeWayLink(linkId, conflict = false) {
+  const payload = {};
+  if (conflict) {
+    const amount = window.prompt('Nhập số tiền phân bổ đã đối chiếu (VNĐ)');
+    if (!amount || !amount.trim()) return;
+    payload.allocated_amount_vnd = amount.trim();
+  }
+  const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/three-way/links/${encodeURIComponent(linkId)}/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const json = await res.json();
+  if (json.success) { showToast('Đã xác nhận liên kết & cập nhật Rule Pack!'); await loadThreeWayData(); }
+  else showToast('Lỗi: ' + (json.error ? json.error.message : 'Không thể xác nhận'));
+}
+
+async function voidThreeWayLink(linkId) {
+  const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/three-way/links/${encodeURIComponent(linkId)}/void`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'Đảo liên kết bởi người kiểm tra' })
+  });
+  const json = await res.json();
+  if (json.success) { showToast('Đã đảo liên kết & tính lại Rule Pack!'); await loadThreeWayData(); }
+  else showToast('Lỗi: ' + (json.error ? json.error.message : 'Không thể đảo liên kết'));
+}
+</script>
+{% endblock %}

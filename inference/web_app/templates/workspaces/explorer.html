@@ -1,0 +1,1346 @@
+{% extends "base.html" %}
+
+{% block title %}{{ workspace.name }} · VNExtract{% endblock %}
+
+{% block breadcrumb_extra %}
+<span class="breadcrumb-sep">/</span>
+<span id="breadcrumb-folder-trail" style="display:inline-flex; align-items:center; gap:6px; overflow:hidden;">
+  <span class="breadcrumb-item-active">Trung tâm Chứng từ</span>
+</span>
+{% endblock %}
+
+{% block sidebar_extra %}
+<div id="custom-folders-list"></div>
+{% endblock %}
+
+{% block content %}
+<div class="content-container">
+
+  <!-- Top Toolbar (Clean & Concise — upload & folder creation live cleanly below) -->
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:12px;">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <h1 style="font-size:1.35rem; font-weight:700; margin:0; color:var(--text-primary); letter-spacing:-0.02em;" id="explorer-view-title">
+        Chứng từ &amp; Kế toán Doanh nghiệp
+      </h1>
+      <span id="root-docs-pill" style="display:none; font-size:0.72rem; font-weight:600; color:var(--text-secondary); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:999px; padding:3px 10px;"></span>
+    </div>
+    <input type="file" id="file-input-multi" multiple accept=".pdf,.png,.jpg,.jpeg,.xml,.docx,.xlsx,.xls,.csv" style="display:none;" onchange="handleFileSelect(event)" />
+  </div>
+
+  <!-- 1. TOP 4 KPI CARDS (Count-only per enterprise document type support) -->
+  <div class="kpi-strip">
+    <div class="kpi-card">
+      <div class="kpi-icon-box success">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
+          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+          <polyline points="22 4 12 14.01 9 11.01"></polyline>
+        </svg>
+      </div>
+      <div>
+        <div class="kpi-label">Đã phê duyệt</div>
+        <div class="kpi-value" id="kpi-approved-count">0</div>
+        <div class="kpi-sub">Chứng từ hợp lệ</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-icon-box warn">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polyline points="12 6 12 12 16 14"></polyline>
+        </svg>
+      </div>
+      <div>
+        <div class="kpi-label">Chờ kiểm duyệt</div>
+        <div class="kpi-value" id="kpi-pending-count">0</div>
+        <div class="kpi-sub">Chứng từ chờ soát xét</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-icon-box">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
+          <polyline points="23 4 23 10 17 10"></polyline>
+          <polyline points="1 20 1 14 7 14"></polyline>
+          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+        </svg>
+      </div>
+      <div>
+        <div class="kpi-label">Đang xử lý</div>
+        <div class="kpi-value" id="kpi-processing-count">0</div>
+        <div class="kpi-sub">Chứng từ đang phân tích</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-icon-box danger">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+      </div>
+      <div>
+        <div class="kpi-label">Cần lưu ý / Rủi ro</div>
+        <div class="kpi-value" id="kpi-alert-count">0</div>
+        <div class="kpi-sub">Cảnh báo cần kiểm tra</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Minimalist Upload Bar (Zero Action-Hint Clutter) -->
+  <div id="drop-zone" class="bento-card" style="padding:10px 16px; border:1.5px dashed var(--border-strong); background:var(--bg-surface); margin-bottom:14px; transition:border-color 0.15s, background-color 0.15s; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;" onclick="document.getElementById('file-input-multi').click()">
+    <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+      <div style="width:28px; height:28px; border-radius:7px; background:var(--primary-subtle); display:flex; align-items:center; justify-content:center; color:var(--primary-color); flex-shrink:0;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+      </div>
+      <div style="font-size:0.82rem; font-weight:600; color:var(--text-primary);">
+        Tải lên chứng từ
+      </div>
+    </div>
+    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;" onclick="event.stopPropagation()">
+      <label for="upload-category-hint" style="font-size:0.72rem; color:var(--text-muted); font-weight:600;">Loại:</label>
+      <select id="upload-category-hint" class="form-control" style="height:28px; font-size:0.75rem; padding:2px 8px;">
+        <option value="auto">Tự động nhận diện</option>
+        <option value="invoice_gtgt">Hóa đơn GTGT</option>
+        <option value="contract_quote">Hợp đồng &amp; Báo giá</option>
+        <option value="financial_report">Báo cáo Tài chính</option>
+        <option value="bank_voucher">Ngân hàng &amp; UNC</option>
+        <option value="warehouse_cash_voucher">Kho &amp; Thu Chi</option>
+        <option value="tax_payroll">Thuế TNCN &amp; Lương</option>
+        <option value="docx_knowledge">Tài liệu nội bộ</option>
+      </select>
+      <div class="upload-info-wrap" style="position:relative; display:inline-flex; align-items:center;" onmouseenter="showUploadInfoPopover(true)" onmouseleave="showUploadInfoPopover(false)">
+        <button type="button" id="btn-upload-info" onclick="toggleUploadInfoPopover(event)" aria-label="Chi tiết định dạng hỗ trợ" style="width:26px; height:26px; border-radius:50%; border:1px solid var(--border-color); background:var(--bg-canvas); color:var(--text-secondary); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+        </button>
+        <div id="upload-info-popover" style="display:none; position:absolute; top:34px; right:0; width:310px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:var(--radius-lg); box-shadow:var(--shadow-lg); padding:12px 14px; z-index:950; font-size:0.76rem; color:var(--text-secondary); line-height:1.5; cursor:default;">
+          <div style="font-weight:700; color:var(--text-primary); margin-bottom:6px; font-size:0.8rem;">Định dạng &amp; Tài liệu hỗ trợ</div>
+          <div style="margin-bottom:6px;"><strong style="color:var(--text-primary);">Hóa đơn:</strong> PDF, PNG, JPG, XML (HĐĐT TT78)</div>
+          <div style="margin-bottom:6px;"><strong style="color:var(--text-primary);">Chứng từ kế toán:</strong> Hợp đồng, Báo giá, BCTC (B01–B03/DN), Ủy nhiệm chi, Phiếu kho/Thu chi, Thuế TNCN/Lương</div>
+          <div style="margin-bottom:6px;"><strong style="color:var(--text-primary);">Bảng kê &amp; Tri thức:</strong> Excel (.xlsx, .xls, .csv), Word (.docx), PDF văn bản nội bộ</div>
+          <div style="padding-top:6px; border-top:1px solid var(--border-subtle); font-size:0.71rem; color:var(--text-muted);">
+            Tối đa 20 MB/tệp · Tối đa 50 tệp/lần · Tự động nhận diện &amp; phân luồng
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Subfolders Strip -->
+  <div id="subfolders-strip" style="display:none; margin-bottom:14px;">
+    <div id="subfolders-grid" style="display:flex; flex-wrap:wrap; gap:8px;"></div>
+  </div>
+
+  <!-- 4. FULL-WIDTH ENTERPRISE DOCUMENTS TABLE -->
+  <div class="bento-card" style="padding:0; overflow:hidden;">
+    <div style="padding:12px 16px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div style="position:relative; flex:1; min-width:220px; max-width:440px;">
+        <input type="text" id="search-input" placeholder="Tìm theo số chứng từ, đối tác, tên tệp..." oninput="debounceSearch()" class="form-control" style="width:100%; padding-left:34px; height:34px; font-size:0.82rem;" />
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="position:absolute; left:11px; top:50%; transform:translateY(-50%); color:var(--text-muted);">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px;">
+        <select id="status-filter" onchange="loadDocuments()" class="form-control" style="height:34px; font-size:0.8rem;">
+          <option value="">Tất cả trạng thái</option>
+          <option value="uploaded">Chờ trích xuất</option>
+          <option value="queued">Đang chờ xử lý</option>
+          <option value="processing">Đang xử lý</option>
+          <option value="extracted">Đã trích xuất</option>
+          <option value="needs_review">Chờ kiểm duyệt</option>
+          <option value="approved">Đã phê duyệt</option>
+          <option value="exported">Đã xuất dữ liệu</option>
+          <option value="rejected">Từ chối</option>
+          <option value="failed">Cần kiểm tra lại</option>
+        </select>
+
+        <button class="btn btn-sm" style="height:34px;" onclick="loadDocuments()" title="Làm mới danh sách">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+          <span>Làm mới</span>
+        </button>
+      </div>
+    </div>
+
+    <div style="overflow-x:hidden;">
+      <table class="data-table" style="width:100%; table-layout:fixed; border-collapse:collapse; font-size:0.8rem; text-align:left;">
+        <thead>
+          <tr>
+            <th style="padding:10px 8px; width:34px; text-align:center;">
+              <input type="checkbox" id="th-select-all" onchange="toggleSelectAll(this)" style="accent-color:var(--primary-color);" />
+            </th>
+            <th style="padding:10px 10px; width:24%;">Chứng từ</th>
+            <th style="padding:10px 8px; width:12%; white-space:nowrap;">Số / Ngày</th>
+            <th style="padding:10px 8px; width:24%;">Đối tác</th>
+            <th style="padding:10px 8px; width:12%; text-align:right; white-space:nowrap;">Giá trị</th>
+            <th style="padding:10px 8px; width:11%; text-align:center; white-space:nowrap;">Trạng thái</th>
+            <th style="padding:10px 10px; width:172px; text-align:right; white-space:nowrap;">Preview &amp; Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="docs-tbody">
+          <tr>
+            <td colspan="7" style="padding:44px 14px; text-align:center; color:var(--text-muted);">
+              Đang tải dữ liệu...
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- SLIDE-OVER PREVIEW DRAWER (On-demand when clicking Preview) -->
+  <div class="preview-backdrop" id="preview-backdrop" onclick="closePreviewDrawer()"></div>
+  <aside class="preview-slideover" id="quick-detail-drawer" aria-hidden="true">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding-bottom:12px; border-bottom:1px solid var(--border-subtle); margin-bottom:12px;">
+      <div style="min-width:0; flex:1;">
+        <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); letter-spacing:0.4px;" id="drawer-category-label">
+          Xem trước chứng từ
+        </div>
+        <div style="font-size:1.05rem; font-weight:700; color:var(--text-primary); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" id="drawer-doc-title">
+          --
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; margin-top:6px; flex-wrap:wrap;" id="drawer-meta-badges">
+        </div>
+      </div>
+      <div style="display:flex; align-items:flex-start; gap:10px; flex-shrink:0;">
+        <div style="text-align:right;" id="drawer-dates"></div>
+        <button type="button" class="btn btn-sm" onclick="closePreviewDrawer()" title="Đóng Preview (ESC)" style="padding:0 7px; height:28px;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Quick Actions -->
+    <div style="display:flex; align-items:center; gap:8px; margin-bottom:14px; flex-wrap:wrap;" id="drawer-actions">
+    </div>
+
+      <!-- Từ -> Đến (Seller / Buyer) -->
+      <div id="drawer-counterparty-section" style="display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:10px 12px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:12px;">
+        <div style="min-width:0;">
+          <div style="font-size:0.68rem; font-weight:600; text-transform:uppercase; color:var(--text-muted);">Đơn vị phát hành</div>
+          <div style="font-size:0.8rem; font-weight:700; color:var(--text-primary); margin-top:2px; word-break:break-word;" id="drawer-seller-name">--</div>
+          <div style="font-size:0.72rem; color:var(--text-muted); font-family:var(--font-mono); margin-top:2px;" id="drawer-seller-mst"></div>
+        </div>
+        <div style="min-width:0;">
+          <div style="font-size:0.68rem; font-weight:600; text-transform:uppercase; color:var(--text-muted);">Đơn vị tiếp nhận</div>
+          <div style="font-size:0.8rem; font-weight:700; color:var(--text-primary); margin-top:2px; word-break:break-word;" id="drawer-buyer-name">--</div>
+          <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;" id="drawer-filename"></div>
+        </div>
+      </div>
+
+      <!-- Document-Level Data Analyst Summary Card -->
+      <div style="padding:12px; background:var(--primary-subtle); border:1px solid var(--primary-border); border-radius:var(--radius-md); margin-bottom:14px;">
+        <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:var(--primary-color); letter-spacing:0.35px; margin-bottom:4px;">
+          Phân tích Data Analyst
+        </div>
+        <div style="font-size:0.8rem; line-height:1.5; color:var(--text-primary);" id="drawer-analyst-summary">
+          Chọn một chứng từ trong danh sách để xem tóm tắt ý nghĩa nghiệp vụ, dòng tiền và lưu ý kiểm toán thuế.
+        </div>
+      </div>
+
+      <div id="drawer-knowledge-preview" style="display:none; padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:14px;">
+        <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">Văn bản tri thức</div>
+        <div id="drawer-knowledge-counts" style="font-size:0.74rem; color:var(--text-secondary); margin-bottom:8px;"></div>
+        <div id="drawer-knowledge-text" style="font-size:0.78rem; line-height:1.55; color:var(--text-primary); white-space:pre-wrap; max-height:260px; overflow:auto;"></div>
+      </div>
+
+      <!-- Line Items Mini Summary + Totals -->
+      <div id="drawer-financial-details">
+        <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); letter-spacing:0.4px; margin-bottom:8px;">
+          Tóm tắt hàng hóa &amp; giá trị
+        </div>
+        <div style="border:1px solid var(--border-subtle); border-radius:var(--radius-md); overflow:hidden;">
+          <table style="width:100%; border-collapse:collapse; font-size:0.77rem;">
+            <thead>
+              <tr style="background:var(--bg-canvas); border-bottom:1px solid var(--border-subtle); color:var(--text-muted);">
+                <th style="padding:7px 10px; text-align:left;">Hạng mục</th>
+                <th style="padding:7px 8px; text-align:right; width:50px;">SL</th>
+                <th style="padding:7px 10px; text-align:right; width:105px;">Thành tiền</th>
+              </tr>
+            </thead>
+            <tbody id="drawer-items-tbody">
+              <tr>
+                <td colspan="3" style="padding:16px; text-align:center; color:var(--text-muted);">Chưa chọn chứng từ</td>
+              </tr>
+            </tbody>
+          </table>
+          <div style="padding:10px 12px; background:var(--bg-canvas); border-top:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:4px; font-size:0.78rem;">
+            <div style="display:flex; justify-content:space-between; color:var(--text-secondary);">
+              <span>Cộng tiền hàng (trước thuế)</span>
+              <span style="font-family:var(--font-mono); font-weight:600;" id="drawer-net-amt">0 đ</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; color:var(--text-secondary);">
+              <span>Thuế GTGT</span>
+              <span style="font-family:var(--font-mono); font-weight:600;" id="drawer-vat-amt">0 đ</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; color:var(--text-primary); font-size:0.88rem; font-weight:700; padding-top:4px; border-top:1px dashed var(--border-color);">
+              <span>Tổng thanh toán</span>
+              <span style="font-family:var(--font-mono); color:var(--primary-color);" id="drawer-total-amt">0 đ</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+</div>
+
+<!-- Floating Batch Action Dock -->
+<div id="batch-action-dock" style="display:none; position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--text-primary); color:var(--bg-surface); border-radius:var(--radius-lg); box-shadow:var(--shadow-lg); padding:10px 18px; align-items:center; gap:14px; z-index:900;">
+  <span style="font-size:0.82rem; font-weight:600;">
+    Đã chọn: <span id="selected-count" style="color:var(--primary-border);">0</span> tệp
+  </span>
+  <div style="width:1px; height:18px; background:rgba(255,255,255,0.2);"></div>
+  <button class="btn btn-sm btn-primary" onclick="batchExtractSelected()">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+    </svg>
+    <span>Trích xuất đã chọn</span>
+  </button>
+  <button class="btn btn-sm" onclick="openBatchMoveModal()">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+    </svg>
+    <span>Chuyển thư mục</span>
+  </button>
+  <button class="btn btn-sm" onclick="batchDeleteSelected()" style="color:#FCA5A5; border-color:rgba(248,113,113,0.4); background:transparent;">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <polyline points="3 6 5 6 21 6"></polyline>
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+    </svg>
+    <span>Xóa</span>
+  </button>
+  <button class="btn btn-sm" onclick="clearSelection()">
+    Bỏ chọn
+  </button>
+</div>
+
+<!-- Modal: Tạo Thư mục / Thư mục con -->
+<div class="modal-overlay" id="new-folder-modal">
+  <div class="bento-card" style="width:100%; max-width:410px; padding:22px; background:var(--bg-surface); box-shadow:var(--shadow-lg);">
+    <h3 style="font-size:1rem; font-weight:700; margin:0 0 14px 0; color:var(--text-primary);" id="new-folder-modal-title">Tạo Thư mục mới</h3>
+    <form onsubmit="submitCreateFolder(event)">
+      <div style="margin-bottom:12px;">
+        <label style="display:block; font-size:0.76rem; font-weight:600; color:var(--text-secondary); margin-bottom:5px;">Nằm trong thư mục</label>
+        <select id="new-folder-parent-select" class="form-control" style="width:100%; height:36px;">
+          <option value="">Thư mục gốc (Cấp cao nhất)</option>
+        </select>
+      </div>
+      <div style="margin-bottom:16px;">
+        <label style="display:block; font-size:0.76rem; font-weight:600; color:var(--text-secondary); margin-bottom:5px;">Tên thư mục</label>
+        <input type="text" id="folder-name-input" required placeholder="Ví dụ: Tháng 11 hoặc Hóa đơn đầu vào" class="form-control" style="width:100%; height:36px;" />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-sm" onclick="closeNewFolderModal()">Hủy</button>
+        <button type="submit" class="btn btn-sm btn-primary">Tạo thư mục</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: Chuyển thư mục -->
+<div class="modal-overlay" id="move-folder-modal">
+  <div class="bento-card" style="width:100%; max-width:380px; padding:22px; background:var(--bg-surface); box-shadow:var(--shadow-lg);">
+    <h3 style="font-size:1rem; font-weight:700; margin:0 0 14px 0; color:var(--text-primary);">Chuyển vào Thư mục</h3>
+    <div style="margin-bottom:16px;">
+      <select id="target-folder-select" class="form-control" style="width:100%; height:36px;">
+        <option value="">Thư mục gốc</option>
+      </select>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button type="button" class="btn btn-sm" onclick="closeBatchMoveModal()">Hủy</button>
+      <button type="button" class="btn btn-sm btn-primary" onclick="submitBatchMove()">Di chuyển</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const WS_ID = "{{ workspace.id }}";
+let currentFolderId = null;
+let currentFilterType = null;
+let allFoldersList = [];
+let folderSummary = { total_documents_count: 0, root_documents_count: 0, foldered_documents_count: 0 };
+let loadedDocsList = [];
+let activeDocId = null;
+let expandedFolderIds = new Set();
+let selectedDocIds = new Set();
+let searchDebounceTimer = null;
+let autoPollTimer = null;
+
+document.addEventListener('DOMContentLoaded', async () => {
+  setupDragAndDrop();
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialFilter = urlParams.get('filter_type');
+  if (initialFilter) {
+    currentFilterType = initialFilter;
+    updateSidebarActiveState();
+  }
+  await loadWorkspaceSettingsIntoMemory();
+  await loadFolders();
+  await loadDocuments();
+});
+
+async function loadWorkspaceSettingsIntoMemory() {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/settings`);
+    const json = await res.json();
+    if (json.success && json.data) {
+      window.WorkspaceSettings = json.data;
+    }
+  } catch (e) {}
+}
+
+function setupDragAndDrop() {
+  const dropZone = document.getElementById('drop-zone');
+  if (!dropZone) return;
+
+  ['dragenter', 'dragover'].forEach(eventName => {
+    dropZone.addEventListener(eventName, e => {
+      e.preventDefault();
+      dropZone.style.borderColor = 'var(--primary-color)';
+      dropZone.style.backgroundColor = 'var(--primary-subtle)';
+    }, false);
+  });
+
+  ['dragleave', 'drop'].forEach(eventName => {
+    dropZone.addEventListener(eventName, e => {
+      e.preventDefault();
+      dropZone.style.borderColor = 'var(--border-strong)';
+      dropZone.style.backgroundColor = 'var(--bg-surface)';
+    }, false);
+  });
+
+  dropZone.addEventListener('drop', e => {
+    const files = e.dataTransfer.files;
+    if (files && files.length > 0) uploadFiles(files);
+  });
+}
+
+function handleFileSelect(event) {
+  const files = event.target.files;
+  if (files && files.length > 0) uploadFiles(files);
+  event.target.value = '';
+}
+
+async function uploadFiles(files) {
+  const autoExtract = window.getWorkspaceSetting('auto_extract', true);
+  const categoryHint = document.getElementById('upload-category-hint')?.value || 'auto';
+  const formData = new FormData();
+  if (currentFolderId) formData.append('folder_id', currentFolderId);
+  formData.append('auto_extract', autoExtract ? 'true' : 'false');
+  formData.append('category_hint', categoryHint);
+
+  for (let i = 0; i < files.length; i++) {
+    formData.append('files', files[i]);
+  }
+
+  showToast(`Đang tải lên ${files.length} tệp...`);
+
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/upload`, {
+      method: 'POST',
+      body: formData
+    });
+    const result = await res.json();
+    if (result.success) {
+      showToast(`Đã tải lên ${result.data.uploaded_count} tệp!`);
+      loadDocuments();
+      loadFolders();
+    } else {
+      showToast(result.error?.message || 'Lỗi khi tải tệp', 'danger');
+    }
+  } catch (err) {
+    showToast('Lỗi kết nối khi tải tệp: ' + err.message, 'danger');
+  }
+}
+
+async function loadFolders() {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/folders`);
+    const result = await res.json();
+    if (result.success) {
+      allFoldersList = result.data.folders || [];
+      if (result.data.summary) {
+        folderSummary = result.data.summary;
+        const allBadge = document.getElementById('badge-all-docs');
+        if (allBadge) allBadge.textContent = String(folderSummary.total_documents_count || 0);
+      }
+      renderFolderTree();
+      renderSubfolderStrip();
+      updateRootDocsPill();
+      updateFolderSelectOptions();
+      updateBreadcrumbTrail();
+    }
+  } catch (e) {
+    console.error('Failed to load folders:', e);
+  }
+}
+
+function updateSidebarActiveState() {
+  const navAll = document.getElementById('nav-all-docs');
+  if (navAll) navAll.classList.toggle('active', !currentFolderId && !currentFilterType);
+  document.querySelectorAll('.sidebar-cat-item').forEach(el => {
+    const key = el.getAttribute('data-cat-filter');
+    el.classList.toggle('active', !currentFolderId && currentFilterType === key);
+  });
+}
+
+let uploadInfoPinned = false;
+function showUploadInfoPopover(show) {
+  if (uploadInfoPinned && !show) return;
+  const pop = document.getElementById('upload-info-popover');
+  if (pop) pop.style.display = show ? 'block' : 'none';
+}
+function toggleUploadInfoPopover(ev) {
+  if (ev) ev.stopPropagation();
+  uploadInfoPinned = !uploadInfoPinned;
+  const pop = document.getElementById('upload-info-popover');
+  if (pop) pop.style.display = uploadInfoPinned ? 'block' : 'none';
+}
+document.addEventListener('click', () => {
+  if (uploadInfoPinned) {
+    uploadInfoPinned = false;
+    const pop = document.getElementById('upload-info-popover');
+    if (pop) pop.style.display = 'none';
+  }
+});
+
+function updateRootDocsPill() {
+  const pill = document.getElementById('root-docs-pill');
+  updateSidebarActiveState();
+  if (pill) pill.style.display = 'none';
+}
+
+function buildFolderTreeNodes(folders) {
+  const byParent = {};
+  folders.forEach(f => {
+    const pid = f.parent_id || '__root__';
+    if (!byParent[pid]) byParent[pid] = [];
+    byParent[pid].push(f);
+  });
+  return byParent;
+}
+
+function toggleFolderExpand(folderId, ev) {
+  if (ev) ev.stopPropagation();
+  if (expandedFolderIds.has(folderId)) expandedFolderIds.delete(folderId);
+  else expandedFolderIds.add(folderId);
+  renderFolderTree();
+}
+
+function renderFolderTree() {
+  const container = document.getElementById('custom-folders-list');
+  if (!container) return;
+
+  if (!allFoldersList || allFoldersList.length === 0) {
+    container.innerHTML = '';
+    return;
+  }
+
+  const byParent = buildFolderTreeNodes(allFoldersList);
+
+  function renderLevel(parentId, depth) {
+    const list = byParent[parentId] || [];
+    return list.map(f => {
+      const children = byParent[f.id] || [];
+      const hasChildren = children.length > 0;
+      const isExpanded = expandedFolderIds.has(f.id) || (currentFolderId && isDescendantOrSelf(currentFolderId, f.id));
+      const padLeft = 4 + depth * 12;
+      const safeName = escapeHtml(f.name);
+      const countVal = Number(f.documents_count || 0);
+
+      let html = `
+        <div class="folder-tree-row ${currentFolderId === f.id ? 'active' : ''}" style="padding-left:${padLeft}px;" onclick="selectFolder('${f.id}')">
+          <div style="display:flex; align-items:center; gap:5px; min-width:0; flex:1;">
+            ${hasChildren ? `
+              <button class="folder-chevron-btn" onclick="toggleFolderExpand('${f.id}', event)" title="Mở / Thu gọn nhánh">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transform:${isExpanded ? 'rotate(90deg)' : 'rotate(0deg)'}; transition:transform 0.15s;">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </button>
+            ` : `<span style="width:14px; flex-shrink:0;"></span>`}
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" style="flex-shrink:0;">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span class="nav-item-text" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${f.path}">${safeName}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
+            <span class="nav-badge" style="font-size:0.68rem; min-width:18px; padding:1px 5px;">${countVal}</span>
+            <button class="folder-add-sub-btn" onclick="event.stopPropagation(); openNewFolderModal('${f.id}')" title="Tạo thư mục con trong '${safeName}'">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+            <button class="folder-add-sub-btn" onclick="event.stopPropagation(); deleteFolder('${f.id}', '${safeName}')" title="Xóa thư mục '${safeName}'" style="color:var(--text-muted);">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="18" x2="18" y2="6"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+      `;
+
+      if (hasChildren && isExpanded) {
+        html += renderLevel(f.id, depth + 1);
+      }
+      return html;
+    }).join('');
+  }
+
+  container.innerHTML = renderLevel('__root__', 0);
+}
+
+function isDescendantOrSelf(targetId, ancestorId) {
+  if (targetId === ancestorId) return true;
+  let curr = allFoldersList.find(x => x.id === targetId);
+  while (curr && curr.parent_id) {
+    if (curr.parent_id === ancestorId) return true;
+    curr = allFoldersList.find(x => x.id === curr.parent_id);
+  }
+  return false;
+}
+
+function renderSubfolderStrip() {
+  const strip = document.getElementById('subfolders-strip');
+  const grid = document.getElementById('subfolders-grid');
+  if (!strip || !grid) return;
+
+  const children = allFoldersList.filter(f => (f.parent_id || null) === (currentFolderId || null));
+  if (children.length === 0) {
+    strip.style.display = 'none';
+    grid.innerHTML = '';
+    return;
+  }
+
+  strip.style.display = 'block';
+  grid.innerHTML = children.map(f => `
+    <button type="button" class="subfolder-chip" onclick="selectFolder('${f.id}')">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" style="color:var(--primary-color);">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+      </svg>
+      <span>${escapeHtml(f.name)}</span>
+      <span style="font-size:0.7rem; color:var(--text-muted); font-family:var(--font-mono);">${f.documents_count || 0}</span>
+    </button>
+  `).join('');
+}
+
+function updateFolderSelectOptions() {
+  const optionsHtml = '<option value="">Thư mục gốc (Cấp cao nhất)</option>' +
+    allFoldersList.map(f => `<option value="${f.id}">${escapeHtml(f.path || f.name)}</option>`).join('');
+
+  const parentSelect = document.getElementById('new-folder-parent-select');
+  if (parentSelect) parentSelect.innerHTML = optionsHtml;
+
+  const targetSelect = document.getElementById('target-folder-select');
+  if (targetSelect) targetSelect.innerHTML = optionsHtml;
+}
+
+function updateBreadcrumbTrail() {
+  const trail = document.getElementById('breadcrumb-folder-trail');
+  const btnLabel = document.getElementById('btn-new-subfolder-label');
+  if (!trail) return;
+
+  if (!currentFolderId) {
+    trail.innerHTML = `<span class="breadcrumb-item-active">Hóa đơn &amp; Tài liệu</span>`;
+    if (btnLabel) btnLabel.textContent = 'Tạo thư mục';
+    return;
+  }
+
+  if (btnLabel) btnLabel.textContent = 'Tạo thư mục con';
+
+  const chain = [];
+  let curr = allFoldersList.find(f => f.id === currentFolderId);
+  while (curr) {
+    chain.unshift(curr);
+    curr = curr.parent_id ? allFoldersList.find(f => f.id === curr.parent_id) : null;
+  }
+
+  let html = `<a href="#" class="breadcrumb-link" onclick="event.preventDefault(); selectAllDocuments();">Hóa đơn &amp; Tài liệu</a>`;
+  chain.forEach((node, idx) => {
+    html += `<span class="breadcrumb-sep">/</span>`;
+    if (idx === chain.length - 1) {
+      html += `<span class="breadcrumb-item-active">${escapeHtml(node.name)}</span>`;
+    } else {
+      html += `<a href="#" class="breadcrumb-link" onclick="event.preventDefault(); selectFolder('${node.id}');">${escapeHtml(node.name)}</a>`;
+    }
+  });
+  trail.innerHTML = html;
+}
+
+function selectAllDocuments() {
+  currentFolderId = null;
+  currentFilterType = null;
+  document.getElementById('explorer-view-title').textContent = 'Chứng từ & Kế toán Doanh nghiệp';
+  renderFolderTree();
+  renderSubfolderStrip();
+  updateRootDocsPill();
+  updateBreadcrumbTrail();
+  loadDocuments();
+}
+
+function selectSidebarCategory(filterKey, label) {
+  currentFolderId = null;
+  currentFilterType = filterKey || null;
+  document.getElementById('explorer-view-title').textContent = label || 'Chứng từ & Kế toán Doanh nghiệp';
+  renderFolderTree();
+  renderSubfolderStrip();
+  updateRootDocsPill();
+  updateBreadcrumbTrail();
+  loadDocuments();
+}
+
+function formatMoneyVND(val) {
+  const num = Number(val || 0);
+  if (!Number.isFinite(num) || num === 0) return '0 đ';
+  return Math.round(num).toLocaleString('vi-VN') + ' đ';
+}
+
+function getCategoryMeta(doc) {
+  const cat = (doc.doc_category || doc.invoice_type || doc.doc_type || '').toUpperCase();
+  if (cat.includes('TAI_LIEU_NOI_BO') || cat.includes('DOCX_KNOWLEDGE') || cat.includes('PDF_KNOWLEDGE')) return { key: 'docx_knowledge', label: 'Tài liệu nội bộ', cls: 'doc-tag-knowledge' };
+  if (cat.includes('BAO_CAO_TAI_CHINH') || cat.includes('FINANCIAL_REPORT')) return { key: 'financial_report', label: 'Báo cáo Tài chính', cls: 'doc-tag-financial' };
+  if (cat.includes('HOP_DONG') || cat.includes('CONTRACT')) return { key: 'contract_quote', label: 'Hợp đồng & Báo giá', cls: 'doc-tag-contract' };
+  if (cat.includes('UY_NHIEM_CHI') || cat.includes('BANK')) return { key: 'bank_voucher', label: 'Ngân hàng & UNC', cls: 'doc-tag-bank' };
+  if (cat.includes('PHIEU_KHO') || cat.includes('PHIEU_THU_CHI') || cat.includes('WAREHOUSE')) return { key: 'warehouse_cash_voucher', label: 'Kho & Thu Chi', cls: 'doc-tag-warehouse' };
+  if (cat.includes('THUE_TNCN') || cat.includes('TAX_PAYROLL')) return { key: 'tax_payroll', label: 'Thuế TNCN & Lương', cls: 'doc-tag-tax' };
+  if (cat.includes('XML')) return { key: 'invoice_xml_hddt', label: 'HĐĐT XML Thuế', cls: 'doc-tag-invoice' };
+  if (cat.includes('EXCEL') || cat.includes('SPREADSHEET')) return { key: 'spreadsheet', label: 'Bảng kê Excel', cls: 'doc-tag-excel' };
+  if (cat.includes('BAN_HANG')) return { key: 'invoice_ban_hang', label: 'Hóa đơn Bán hàng', cls: 'doc-tag-invoice' };
+  return { key: 'invoice_gtgt', label: 'Hóa đơn GTGT', cls: 'doc-tag-invoice' };
+}
+
+function getCategoryLabel(doc) {
+  return getCategoryMeta(doc).label;
+}
+
+function renderKpisAndNarrative(data) {
+  const kpis = data.kpis || {};
+  const map = [
+    ['kpi-approved-count', String(kpis.approved_count || 0)],
+    ['kpi-pending-count', String(kpis.pending_count || 0)],
+    ['kpi-processing-count', String(kpis.processing_count || 0)],
+    ['kpi-alert-count', String(kpis.alert_count || 0)],
+  ];
+  map.forEach(([id, txt]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  });
+}
+
+function selectFolder(folderId) {
+  const folder = allFoldersList.find(f => f.id === folderId);
+  currentFolderId = folderId;
+  currentFilterType = null;
+  if (folder && folder.parent_id) expandedFolderIds.add(folder.parent_id);
+  expandedFolderIds.add(folderId);
+  document.getElementById('explorer-view-title').textContent = folder ? folder.name : 'Thư mục';
+  renderFolderTree();
+  renderSubfolderStrip();
+  updateRootDocsPill();
+  updateBreadcrumbTrail();
+  loadDocuments();
+}
+
+function debounceSearch() {
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(loadDocuments, 300);
+}
+
+async function loadDocuments() {
+  const tbody = document.getElementById('docs-tbody');
+  const search = document.getElementById('search-input')?.value.trim() || '';
+  const status = document.getElementById('status-filter')?.value || '';
+
+  let url = `/api/v1/workspaces/${WS_ID}/documents?limit=50`;
+  if (currentFolderId) {
+    url += `&folder_id=${encodeURIComponent(currentFolderId)}`;
+  } else if (!currentFilterType && !search) {
+    // Finder model: "Tài liệu (Documents)" displays root files alongside subfolder chips
+    url += `&folder_id=__root__`;
+  }
+  if (currentFilterType) url += `&filter_type=${encodeURIComponent(currentFilterType)}`;
+  if (search) url += `&search=${encodeURIComponent(search)}`;
+
+  try {
+    const res = await fetch(url);
+    const result = await res.json();
+    if (result.success) {
+      renderKpisAndNarrative(result.data);
+      let items = result.data.items || [];
+      if (status) {
+        items = items.filter(d => d.status === status);
+      }
+      loadedDocsList = items;
+      if (activeDocId && !items.some(d => d.id === activeDocId)) {
+        closePreviewDrawer();
+      }
+      renderDocumentsTable(items);
+      // Refresh slide-over drawer live if it's currently open for activeDocId
+      if (activeDocId && document.getElementById('quick-detail-drawer')?.classList.contains('open')) {
+        selectActiveDocument(activeDocId, false);
+      }
+      // Auto-poll if any job is active
+      clearTimeout(autoPollTimer);
+      if (items.some(d => d.status === 'queued' || d.status === 'processing')) {
+        autoPollTimer = setTimeout(loadDocuments, 3500);
+      }
+    } else {
+      tbody.innerHTML = `<tr><td colspan="7" style="padding:24px; text-align:center; color:var(--color-danger);">${result.error?.message || 'Lỗi khi tải dữ liệu'}</td></tr>`;
+    }
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="7" style="padding:24px; text-align:center; color:var(--color-danger);">Lỗi kết nối: ${err.message}</td></tr>`;
+  }
+}
+
+function cleanDisplayStr(str) {
+  if (!str) return '';
+  return String(str).replace(/~/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function renderDocumentsTable(items) {
+  const tbody = document.getElementById('docs-tbody');
+  if (!items || items.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7" style="padding:44px 14px; text-align:center;">
+          <div style="font-size:0.88rem; font-weight:600; color:var(--text-secondary);">Chưa có chứng từ</div>
+        </td>
+      </tr>
+    `;
+    updateBatchDock();
+    return;
+  }
+
+  tbody.innerHTML = items.map(doc => {
+    const isChecked = selectedDocIds.has(doc.id);
+    const isActive = doc.id === activeDocId;
+    const ext = (doc.filename || '').split('.').pop().toUpperCase();
+    const totalNum = Number(doc.total_amount || 0);
+    const formattedAmount = totalNum > 0 ? totalNum.toLocaleString('vi-VN') + ' đ' : '--';
+    const invNo = cleanDisplayStr(doc.invoice_number) || '--';
+    const invDate = cleanDisplayStr(doc.invoice_date) || '--';
+    const vendorName = cleanDisplayStr(doc.vendor_name) || '--';
+    const taxId = cleanDisplayStr(doc.vendor_tax_id);
+    const catMeta = getCategoryMeta(doc);
+    const isKnowledgeDoc = doc.doc_type === 'docx_knowledge' || doc.doc_type === 'pdf_knowledge' || String(doc.doc_category || '').toUpperCase().includes('TAI_LIEU_NOI_BO');
+    const statusBadge = getStatusBadge(doc.status, isKnowledgeDoc);
+
+    return `
+      <tr class="table-row-hover ${isChecked ? 'selected' : ''} ${isActive ? 'master-row-active' : ''}">
+        <td style="padding:10px 8px; text-align:center;" onclick="event.stopPropagation()">
+          <input type="checkbox" onchange="toggleSelectDoc('${doc.id}', this.checked)" ${isChecked ? 'checked' : ''} style="accent-color:var(--primary-color);" />
+        </td>
+        <td style="padding:10px 10px; overflow:hidden;">
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            <span class="badge" style="font-size:0.62rem; font-family:var(--font-mono); padding:2px 5px; flex-shrink:0;">${ext}</span>
+            <a href="/workspaces/${WS_ID}/documents/${doc.id}/inspector" style="font-weight:600; color:var(--text-primary); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(doc.filename)}">
+              ${escapeHtml(doc.filename)}
+            </a>
+          </div>
+          <div style="margin-top:3px;"><span class="doc-tag ${catMeta.cls}">${escapeHtml(catMeta.label)}</span></div>
+        </td>
+        <td style="padding:10px 8px; font-family:var(--font-mono); font-size:0.76rem; white-space:nowrap; overflow:hidden;">
+          <div style="font-weight:600; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis;">${escapeHtml(invNo)}</div>
+          <div style="font-size:0.7rem; color:var(--text-muted);">${escapeHtml(invDate)}</div>
+        </td>
+        <td style="padding:10px 8px; overflow:hidden;">
+          <div style="font-size:0.78rem; font-weight:600; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(vendorName)}">${escapeHtml(vendorName)}</div>
+          ${taxId ? `<div style="font-size:0.69rem; color:var(--text-muted); font-family:var(--font-mono); overflow:hidden; text-overflow:ellipsis;">MST: ${escapeHtml(taxId)}</div>` : ''}
+        </td>
+        <td style="padding:10px 8px; text-align:right; font-family:var(--font-mono); font-size:0.78rem; font-weight:700; color:var(--text-primary); white-space:nowrap;">
+          ${formattedAmount}
+        </td>
+        <td style="padding:10px 6px; text-align:center; white-space:nowrap;">
+          ${statusBadge}
+        </td>
+        <td style="padding:10px 10px; text-align:right; white-space:nowrap;">
+          <div style="display:inline-flex; justify-content:flex-end; align-items:center; gap:4px;">
+            <span class="row-hover-extra">
+              <a href="/workspaces/${WS_ID}/documents/${doc.id}/inspector" class="btn btn-sm btn-primary" style="padding:0 7px; height:26px; font-size:0.72rem;" title="Mở trang kiểm duyệt chi tiết">
+                Chi tiết
+              </a>
+              <button type="button" class="btn btn-sm" onclick="deleteSingleDoc('${doc.id}')" style="color:var(--color-danger); padding:0 5px; height:26px;" title="Xóa">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+              </button>
+            </span>
+            <button type="button" class="btn btn-sm" onclick="openPreviewDrawer('${doc.id}')" style="padding:0 9px; height:26px; font-size:0.73rem; border-color:var(--primary-border); color:var(--primary-color); background:var(--primary-subtle); font-weight:600;" title="Xem trước nhanh &amp; nhận định Data Analyst">
+              Preview
+            </button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  updateBatchDock();
+}
+
+function openPreviewDrawer(docId) {
+  const drawer = document.getElementById('quick-detail-drawer');
+  const backdrop = document.getElementById('preview-backdrop');
+  if (drawer) {
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+  }
+  if (backdrop) backdrop.classList.add('open');
+  selectActiveDocument(docId, true);
+}
+
+function closePreviewDrawer() {
+  activeDocId = null;
+  const drawer = document.getElementById('quick-detail-drawer');
+  const backdrop = document.getElementById('preview-backdrop');
+  if (drawer) {
+    drawer.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+  }
+  if (backdrop) backdrop.classList.remove('open');
+  renderDocumentsTable(loadedDocsList);
+}
+
+window.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape' && document.getElementById('quick-detail-drawer')?.classList.contains('open')) {
+    closePreviewDrawer();
+  }
+});
+
+function renderEmptyDetailDrawer() {
+  document.getElementById('drawer-category-label').textContent = 'Chi tiết chứng từ';
+  document.getElementById('drawer-doc-title').textContent = 'Chưa có chứng từ được chọn';
+  document.getElementById('drawer-meta-badges').innerHTML = '';
+  document.getElementById('drawer-dates').innerHTML = '';
+  document.getElementById('drawer-actions').innerHTML = '';
+  document.getElementById('drawer-seller-name').textContent = '--';
+  document.getElementById('drawer-seller-mst').textContent = '';
+  document.getElementById('drawer-buyer-name').textContent = '--';
+  document.getElementById('drawer-filename').textContent = '';
+  document.getElementById('drawer-analyst-summary').textContent = 'Tải lên hoặc chọn một chứng từ bên trái để xem báo cáo phân tích Data Analyst.';
+  document.getElementById('drawer-items-tbody').innerHTML = '<tr><td colspan="3" style="padding:16px; text-align:center; color:var(--text-muted);">Chưa có dữ liệu hạng mục</td></tr>';
+  document.getElementById('drawer-net-amt').textContent = '0 đ';
+  document.getElementById('drawer-vat-amt').textContent = '0 đ';
+  document.getElementById('drawer-total-amt').textContent = '0 đ';
+  document.getElementById('drawer-knowledge-preview').style.display = 'none';
+  document.getElementById('drawer-counterparty-section').style.display = 'grid';
+  document.getElementById('drawer-financial-details').style.display = 'block';
+}
+
+async function selectActiveDocument(docId, reRenderRows = true) {
+  activeDocId = docId;
+  const doc = loadedDocsList.find(d => d.id === docId);
+  if (!doc) return;
+  if (reRenderRows) renderDocumentsTable(loadedDocsList);
+
+  const catMeta = getCategoryMeta(doc);
+  const catLabel = catMeta.label;
+  const isKnowledgeDoc = doc.doc_type === 'docx_knowledge' || doc.doc_type === 'pdf_knowledge' || String(doc.doc_category || '').toUpperCase().includes('TAI_LIEU_NOI_BO');
+  const invNo = cleanDisplayStr(doc.invoice_number);
+  document.getElementById('drawer-category-label').textContent = catLabel;
+  document.getElementById('drawer-doc-title').textContent = invNo ? `${catLabel} #${invNo}` : doc.filename;
+  document.getElementById('drawer-meta-badges').innerHTML = `
+    ${getStatusBadge(doc.status, isKnowledgeDoc)}
+    <select id="drawer-category-select" class="form-control" style="height:24px; font-size:0.71rem; padding:0 6px; width:auto;" onchange="changeDocCategory('${doc.id}', this.value)" title="Đổi Tag phân loại tài liệu">
+      <option value="invoice_gtgt" ${catMeta.key === 'invoice_gtgt' ? 'selected' : ''}>Hóa đơn GTGT</option>
+      <option value="invoice_ban_hang" ${catMeta.key === 'invoice_ban_hang' ? 'selected' : ''}>Hóa đơn Bán hàng</option>
+      <option value="contract_quote" ${catMeta.key === 'contract_quote' ? 'selected' : ''}>Hợp đồng &amp; Báo giá</option>
+      <option value="financial_report" ${catMeta.key === 'financial_report' ? 'selected' : ''}>Báo cáo Tài chính</option>
+      <option value="bank_voucher" ${catMeta.key === 'bank_voucher' ? 'selected' : ''}>Ngân hàng &amp; UNC</option>
+      <option value="warehouse_cash_voucher" ${catMeta.key === 'warehouse_cash_voucher' ? 'selected' : ''}>Kho &amp; Thu Chi</option>
+      <option value="tax_payroll" ${catMeta.key === 'tax_payroll' ? 'selected' : ''}>Thuế TNCN &amp; Lương</option>
+      <option value="docx_knowledge" ${catMeta.key === 'docx_knowledge' ? 'selected' : ''}>Tài liệu nội bộ</option>
+    </select>
+  `;
+  document.getElementById('drawer-dates').innerHTML = doc.invoice_date
+    ? `<div style="font-size:0.7rem; color:var(--text-muted);">Ngày lập</div><div style="font-size:0.78rem; font-weight:600; font-family:var(--font-mono);">${escapeHtml(cleanDisplayStr(doc.invoice_date))}</div>`
+    : '';
+
+  document.getElementById('drawer-actions').innerHTML = isKnowledgeDoc
+    ? `<a href="/workspaces/${WS_ID}/rag" class="btn btn-sm btn-primary">Mở Trợ lý AI</a>`
+    : `
+      <a href="/workspaces/${WS_ID}/documents/${doc.id}/inspector" class="btn btn-sm btn-primary">Mở Inspector</a>
+      ${(doc.status === 'needs_review' || doc.status === 'extracted') ? `<button class="btn btn-sm" onclick="quickApproveDoc('${doc.id}')" style="color:var(--color-success); border-color:var(--primary-border);">Phê duyệt nhanh</button>` : ''}
+      ${doc.status === 'failed' || doc.status === 'uploaded' ? `<button class="btn btn-sm" onclick="reExtractSingleDoc('${doc.id}')">Trích xuất lại</button>` : ''}
+      <a href="/workspaces/${WS_ID}/exports" class="btn btn-sm">Xuất MISA</a>
+    `;
+
+  document.getElementById('drawer-seller-name').textContent = cleanDisplayStr(doc.vendor_name) || 'Chưa xác định';
+  document.getElementById('drawer-seller-mst').textContent = doc.vendor_tax_id ? `MST: ${cleanDisplayStr(doc.vendor_tax_id)}` : '';
+  document.getElementById('drawer-buyer-name').textContent = cleanDisplayStr(doc.buyer_name) || 'Doanh nghiệp trong Workspace';
+  document.getElementById('drawer-filename').textContent = doc.filename || '';
+  document.getElementById('drawer-analyst-summary').textContent = doc.analyst_summary || 'Đang tải phân tích chi tiết...';
+
+  const knowledgePanel = document.getElementById('drawer-knowledge-preview');
+  knowledgePanel.style.display = isKnowledgeDoc ? 'block' : 'none';
+  document.getElementById('drawer-counterparty-section').style.display = isKnowledgeDoc ? 'none' : 'grid';
+  document.getElementById('drawer-financial-details').style.display = isKnowledgeDoc ? 'none' : 'block';
+  document.getElementById('drawer-knowledge-counts').textContent = `${doc.knowledge_paragraph_count || 0} đoạn văn · ${doc.knowledge_table_count || 0} bảng biểu`;
+  document.getElementById('drawer-knowledge-text').textContent = doc.knowledge_preview || 'Không có văn bản trích dẫn.';
+
+  document.getElementById('drawer-net-amt').textContent = formatMoneyVND(doc.net_amount);
+  document.getElementById('drawer-vat-amt').textContent = formatMoneyVND(doc.vat_amount);
+  document.getElementById('drawer-total-amt').textContent = formatMoneyVND(doc.total_amount);
+
+  const itemsTbody = document.getElementById('drawer-items-tbody');
+  itemsTbody.innerHTML = '<tr><td colspan="3" style="padding:14px; text-align:center; color:var(--text-muted);">Đang tải chi tiết hàng hóa...</td></tr>';
+
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/${docId}/extraction`);
+    const json = await res.json();
+    if (activeDocId !== docId) return;
+    if (json.success && json.data) {
+      const ext = json.data.extraction || {};
+      const lineItems = json.data.line_items || [];
+      if (json.data.analyst_summary || ext.analyst_summary) {
+        document.getElementById('drawer-analyst-summary').textContent = json.data.analyst_summary || ext.analyst_summary;
+      }
+      if (ext.buyer_name) {
+        document.getElementById('drawer-buyer-name').textContent = cleanDisplayStr(ext.buyer_name);
+      }
+      document.getElementById('drawer-net-amt').textContent = formatMoneyVND(ext.net_amount ?? doc.net_amount);
+      document.getElementById('drawer-vat-amt').textContent = formatMoneyVND(ext.vat_amount ?? doc.vat_amount);
+      document.getElementById('drawer-total-amt').textContent = formatMoneyVND(ext.total_amount ?? doc.total_amount);
+
+      if (lineItems.length === 0) {
+        itemsTbody.innerHTML = '<tr><td colspan="3" style="padding:14px; text-align:center; color:var(--text-muted);">Chưa có dòng hạng mục chi tiết</td></tr>';
+      } else {
+        itemsTbody.innerHTML = lineItems.slice(0, 8).map(it => `
+          <tr style="border-bottom:1px solid var(--border-subtle);">
+            <td style="padding:7px 10px; color:var(--text-primary);">${escapeHtml(cleanDisplayStr(it.description || it.name || '--'))}</td>
+            <td style="padding:7px 8px; text-align:right; font-family:var(--font-mono); color:var(--text-secondary);">${Number(it.quantity || 1)}</td>
+            <td style="padding:7px 10px; text-align:right; font-family:var(--font-mono); font-weight:600;">${formatMoneyVND(it.total_amount ?? it.total)}</td>
+          </tr>
+        `).join('') + (lineItems.length > 8 ? `<tr><td colspan="3" style="padding:6px 10px; text-align:center; font-size:0.72rem; color:var(--text-muted);">Còn ${lineItems.length - 8} dòng nữa trong Inspector</td></tr>` : '');
+      }
+    } else {
+      itemsTbody.innerHTML = '<tr><td colspan="3" style="padding:14px; text-align:center; color:var(--text-muted);">Chứng từ chưa có dữ liệu trích xuất</td></tr>';
+    }
+  } catch (err) {
+    itemsTbody.innerHTML = '<tr><td colspan="3" style="padding:14px; text-align:center; color:var(--text-muted);">Không thể tải hạng mục chi tiết</td></tr>';
+  }
+}
+
+async function changeDocCategory(docId, newCategory) {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/${docId}/category`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category: newCategory })
+    });
+    const json = await res.json();
+    if (json.success) {
+      showToast('Đã cập nhật Tag phân loại tài liệu!');
+      await loadDocuments();
+    } else {
+      showToast(json.error?.message || 'Không thể cập nhật Tag', 'danger');
+    }
+  } catch (e) {
+    showToast('Lỗi kết nối khi đổi Tag: ' + e.message, 'danger');
+  }
+}
+
+async function quickApproveDoc(docId) {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/${docId}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'approve', note: 'Phê duyệt nhanh từ bảng tổng hợp VNExtract' })
+    });
+    const json = await res.json();
+    if (json.success) {
+      showToast('Đã phê duyệt chứng từ!');
+      await loadDocuments();
+    } else {
+      showToast(json.error?.message || 'Không thể phê duyệt chứng từ', 'danger');
+    }
+  } catch (e) {
+    showToast('Lỗi kết nối khi phê duyệt: ' + e.message, 'danger');
+  }
+}
+
+function getStatusBadge(status, isKnowledgeDoc = false) {
+  switch (status) {
+    case 'approved':
+      return '<span class="badge badge-success">Đã duyệt</span>';
+    case 'exported':
+      return '<span class="badge badge-success">Đã xuất</span>';
+    case 'needs_review':
+      return '<span class="badge badge-warning">Chờ duyệt</span>';
+    case 'extracted':
+      return isKnowledgeDoc
+        ? '<span class="badge badge-mint">Đã đọc tri thức</span>'
+        : '<span class="badge badge-warning">Đã trích xuất · Chờ rà soát</span>';
+    case 'queued':
+      return '<span class="badge">Đang chờ xử lý</span>';
+    case 'processing':
+      return '<span class="badge badge-mint">Đang xử lý</span>';
+    case 'rejected':
+      return '<span class="badge badge-danger">Từ chối</span>';
+    case 'failed':
+      return '<span class="badge badge-danger">Cần kiểm tra</span>';
+    default:
+      return '<span class="badge">Chờ trích xuất</span>';
+  }
+}
+
+async function reExtractSingleDoc(docId) {
+  showToast('Đang xử lý trích xuất...');
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/batch-extract`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_ids: [docId] })
+    });
+    const result = await res.json();
+    if (result.success) {
+      showToast('Đã gửi yêu cầu trích xuất!');
+      setTimeout(loadDocuments, 1500);
+    } else {
+      showToast(result.error?.message || 'Lỗi gửi yêu cầu', 'danger');
+    }
+  } catch (err) {
+    showToast('Lỗi kết nối: ' + err.message, 'danger');
+  }
+}
+
+function toggleSelectDoc(id, checked) {
+  if (checked) selectedDocIds.add(id);
+  else selectedDocIds.delete(id);
+  updateBatchDock();
+}
+
+function toggleSelectAll(thCheckbox) {
+  const isChecked = thCheckbox.checked;
+  const checkboxes = document.querySelectorAll('#docs-tbody input[type="checkbox"]');
+  checkboxes.forEach(cb => {
+    cb.checked = isChecked;
+    const match = cb.getAttribute('onchange')?.match(/'([^']+)'/);
+    if (match) {
+      if (isChecked) selectedDocIds.add(match[1]);
+      else selectedDocIds.delete(match[1]);
+    }
+    const tr = cb.closest('tr');
+    if (tr) tr.classList.toggle('selected', isChecked);
+  });
+  updateBatchDock();
+}
+
+function clearSelection() {
+  selectedDocIds.clear();
+  const th = document.getElementById('th-select-all');
+  if (th) th.checked = false;
+  loadDocuments();
+}
+
+function updateBatchDock() {
+  const dock = document.getElementById('batch-action-dock');
+  const countSpan = document.getElementById('selected-count');
+  const count = selectedDocIds.size;
+  if (!dock || !countSpan) return;
+
+  if (count > 0) {
+    countSpan.textContent = count;
+    dock.style.display = 'flex';
+  } else {
+    dock.style.display = 'none';
+  }
+}
+
+async function batchExtractSelected() {
+  const ids = Array.from(selectedDocIds);
+  if (ids.length === 0) return;
+
+  showToast(`Đang trích xuất ${ids.length} tệp...`);
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/batch-extract`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_ids: ids })
+    });
+    const result = await res.json();
+    if (result.success) {
+      showToast(`Đã gửi yêu cầu trích xuất ${result.data.enqueued_count} tệp!`);
+      clearSelection();
+      loadDocuments();
+    } else {
+      showToast(result.error?.message || 'Lỗi khi trích xuất theo lô', 'danger');
+    }
+  } catch (err) {
+    showToast('Lỗi kết nối: ' + err.message, 'danger');
+  }
+}
+
+async function batchDeleteSelected() {
+  const ids = Array.from(selectedDocIds);
+  if (ids.length === 0) return;
+  if (!confirm(`Xác nhận xóa ${ids.length} tệp đã chọn?`)) return;
+
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/batch-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_ids: ids })
+    });
+    const result = await res.json();
+    if (result.success) {
+      showToast(`Đã xóa ${result.data.deleted_count} tệp.`);
+      clearSelection();
+      loadDocuments();
+      loadFolders();
+    } else {
+      showToast(result.error?.message || 'Lỗi khi xóa', 'danger');
+    }
+  } catch (err) {
+    showToast('Lỗi kết nối: ' + err.message, 'danger');
+  }
+}
+
+async function deleteSingleDoc(id) {
+  if (!confirm('Xác nhận xóa tệp này?')) return;
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/${id}`, { method: 'DELETE' });
+    const result = await res.json();
+    if (result.success) {
+      showToast('Đã xóa tệp.');
+      loadDocuments();
+      loadFolders();
+    } else {
+      showToast(result.error?.message || 'Lỗi khi xóa', 'danger');
+    }
+  } catch (err) {
+    showToast('Lỗi: ' + err.message, 'danger');
+  }
+}
+
+function openNewFolderModal(parentId = null) {
+  const m = document.getElementById('new-folder-modal');
+  const titleEl = document.getElementById('new-folder-modal-title');
+  const parentSelect = document.getElementById('new-folder-parent-select');
+  if (m) {
+    if (parentSelect) parentSelect.value = parentId || '';
+    if (titleEl) {
+      titleEl.textContent = parentId ? 'Tạo Thư mục con mới' : 'Tạo Thư mục mới';
+    }
+    m.style.display = 'flex';
+    document.getElementById('folder-name-input').focus();
+  }
+}
+
+function closeNewFolderModal() {
+  const m = document.getElementById('new-folder-modal');
+  if (m) m.style.display = 'none';
+}
+
+async function submitCreateFolder(e) {
+  e.preventDefault();
+  const name = document.getElementById('folder-name-input').value.trim();
+  const parentId = document.getElementById('new-folder-parent-select')?.value || null;
+  if (!name) return;
+
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/folders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name, parent_id: parentId })
+    });
+    const result = await res.json();
+    if (result.success) {
+      if (parentId) expandedFolderIds.add(parentId);
+      showToast(parentId ? 'Đã tạo thư mục con!' : 'Đã tạo thư mục mới!');
+      closeNewFolderModal();
+      document.getElementById('folder-name-input').value = '';
+      await loadFolders();
+    } else {
+      showToast(result.error?.message || 'Lỗi khi tạo thư mục', 'danger');
+    }
+  } catch (err) {
+    showToast('Lỗi: ' + err.message, 'danger');
+  }
+}
+
+async function deleteFolder(folderId, folderName) {
+  if (!confirm(`Xác nhận xóa thư mục "${folderName}" cùng các tài liệu bên trong? (Có thể khôi phục từ thùng rác)`)) return;
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/folders/${folderId}`, {
+      method: 'DELETE'
+    });
+    const result = await res.json();
+    if (result.success) {
+      showToast(`Đã xóa thư mục "${folderName}".`);
+      if (currentFolderId === folderId) currentFolderId = null;
+      await loadFolders();
+      await loadDocuments();
+    } else {
+      showToast(result.error?.message || 'Không thể xóa thư mục', 'danger');
+    }
+  } catch (e) {
+    showToast('Lỗi kết nối khi xóa thư mục.', 'danger');
+  }
+}
+
+function openBatchMoveModal() {
+  const m = document.getElementById('move-folder-modal');
+  if (m) m.style.display = 'flex';
+}
+
+function closeBatchMoveModal() {
+  const m = document.getElementById('move-folder-modal');
+  if (m) m.style.display = 'none';
+}
+
+async function submitBatchMove() {
+  const targetFolderId = document.getElementById('target-folder-select').value || null;
+  const ids = Array.from(selectedDocIds);
+  if (ids.length === 0) return;
+
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/batch-move`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        document_ids: ids,
+        target_folder_id: targetFolderId
+      })
+    });
+    const result = await res.json();
+    if (result.success) {
+      showToast(`Đã chuyển ${result.data.moved_count} tệp.`);
+      closeBatchMoveModal();
+      clearSelection();
+      loadDocuments();
+      loadFolders();
+    } else {
+      showToast(result.error?.message || 'Lỗi di chuyển', 'danger');
+    }
+  } catch (err) {
+    showToast('Lỗi: ' + err.message, 'danger');
+  }
+}
+</script>
+{% endblock %}

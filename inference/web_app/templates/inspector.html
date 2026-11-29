@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VNExtract · Thanh tra Chứng từ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/workstation.css" />
+  <style>
+    :root {
+      --apple-bg: #F5F5F7;
+      --apple-stage: #EFEFF2;
+      --apple-card: #FFFFFF;
+      --apple-card-hover: #FAFAFC;
+      --apple-sidebar: rgba(245, 245, 247, 0.94);
+      --apple-glass: rgba(255, 255, 255, 0.85);
+      --apple-border: rgba(0, 0, 0, 0.08);
+      --apple-border-subtle: rgba(0, 0, 0, 0.04);
+      --apple-text-primary: #1D1D1F;
+      --apple-text-secondary: #86868B;
+      --apple-text-tertiary: #A1A1A6;
+      --apple-blue: #0071E3;
+      --apple-blue-glow: rgba(0, 113, 227, 0.18);
+      --radius-pill: 9999px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+      --font-mono: "SF Mono", "JetBrains Mono", monospace;
+    }
+
+    [data-theme="dark"] {
+      --apple-bg: #111113;
+      --apple-stage: #161618;
+      --apple-card: #1E1E20;
+      --apple-card-hover: #262629;
+      --apple-sidebar: rgba(17, 17, 19, 0.94);
+      --apple-border: rgba(255, 255, 255, 0.09);
+      --apple-border-subtle: rgba(255, 255, 255, 0.05);
+      --apple-text-primary: #F5F5F7;
+      --apple-text-secondary: #98989D;
+      --apple-text-tertiary: #636366;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      font-family: var(--font-sans); background: var(--apple-bg);
+      color: var(--apple-text-primary);
+    }
+    .studio-viewport {
+      display: flex; flex-direction: column; width: 100vw; height: 100vh;
+    }
+    .top-toolbar {
+      height: 52px; background: var(--apple-glass);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--apple-border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px; z-index: 30; user-select: none;
+    }
+    .btn-pill {
+      background: var(--apple-card); border: 1px solid var(--apple-border);
+      border-radius: 6px; padding: 4px 10px;
+      font-size: 0.78rem; font-weight: 500; color: var(--apple-text-primary);
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-pill:hover { background: var(--apple-stage); }
+
+    /* SPLIT-VIEW FLEXIBLE CONTAINER */
+    .studio-split-body {
+      flex: 1; display: flex; width: 100vw; height: calc(100vh - 52px);
+      overflow: hidden;
+    }
+    .pane-canvas {
+      flex: 1 1 0px; min-width: 300px;
+      background: var(--apple-stage); display: flex; flex-direction: column;
+      position: relative; overflow: hidden;
+    }
+    .canvas-viewport {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      padding: 20px; overflow: auto; position: relative;
+    }
+    .invoice-preview-card {
+      max-width: 90%; max-height: 85vh; border-radius: 8px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+      border: 1px solid var(--apple-border);
+    }
+    .canvas-floating-dock {
+      position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: var(--apple-glass); backdrop-filter: blur(20px);
+      border: 1px solid var(--apple-border); border-radius: 6px;
+      padding: 4px 10px; display: flex; align-items: center; gap: 6px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1); z-index: 20;
+    }
+    .dock-btn {
+      background: transparent; border: none; font-size: 0.85rem;
+      cursor: pointer; padding: 4px 6px; border-radius: 4px;
+      color: var(--apple-text-primary);
+    }
+    .dock-btn:hover { background: rgba(0, 0, 0, 0.05); }
+
+    /* RIGHT BENTO PANEL */
+    .pane-bento {
+      flex: 1 1 0px; min-width: 380px;
+      background: var(--apple-card);
+      display: flex; flex-direction: column; overflow-y: auto;
+      padding: 16px; gap: 12px;
+    }
+
+    /* FOCUS PULSE ANIMATION */
+    @keyframes focusPulse {
+      0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0, 113, 227, 0.8); }
+      70% { transform: scale(1.02); box-shadow: 0 0 0 10px rgba(0, 113, 227, 0); }
+      100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0, 113, 227, 0); }
+    }
+    .bbox-focus-pulse {
+      animation: focusPulse 1.2s infinite cubic-bezier(0.22, 1, 0.36, 1) !important;
+      border-color: #0071E3 !important; background: rgba(0, 113, 227, 0.28) !important;
+      z-index: 25 !important;
+    }
+  </style>
+</head>
+<body>
+
+<div class="studio-viewport">
+
+  <!-- TOP TOOLBAR -->
+  <header class="top-toolbar">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <a href="/" class="btn-pill">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+        <span>Bảng kê</span>
+      </a>
+      <span style="font-weight:600; font-size:0.84rem;">Soát xét Chứng từ</span>
+      <span class="badge-mono" id="disp-inv-no">#INV-LOADING</span>
+      <span id="badge-inv-no" class="badge-mono badge-draft">CẦN KIỂM TRA</span>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <span class="badge-mono badge-approved" id="disp-conf-pill">Độ khớp cao</span>
+      <button class="btn-pill" onclick="document.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark')">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+        <span>Giao diện</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- SPLIT-VIEW FLEXIBLE BODY -->
+  <div class="studio-split-body">
+    
+    <!-- LEFT: DOCUMENT CANVAS -->
+    <section class="pane-canvas" id="inspector-canvas-pane">
+      <div class="canvas-viewport" id="canvas-viewport">
+        <div style="position:relative; display:inline-flex; align-items:center; justify-content:center;">
+          <img class="invoice-preview-card" id="active-doc-img" src="" alt="Document Preview" />
+          
+          <!-- Bounding Boxes Overlay for Focus Pulse -->
+          <div id="ocr-boxes-overlay" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;">
+            <div id="bbox-vendor" style="position:absolute; top:31%; left:34%; width:36%; height:5.5%; border:2px solid #0071E3; background:rgba(0,113,227,0.12); border-radius:3px; transition:all 0.2s;"></div>
+            <div id="bbox-tax" style="position:absolute; top:37%; left:34%; width:17%; height:4.5%; border:2px solid #0071E3; background:rgba(0,113,227,0.12); border-radius:3px; transition:all 0.2s;"></div>
+            <div id="bbox-total" style="position:absolute; top:61.5%; left:80%; width:12%; height:5.5%; border:2px solid #34C759; background:rgba(52,199,89,0.15); border-radius:3px; transition:all 0.2s;"></div>
+            <div id="bbox-item" style="position:absolute; top:61.5%; left:26%; width:20%; height:5.5%; border:2px solid #0071E3; background:rgba(0,113,227,0.12); border-radius:3px; transition:all 0.2s;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FLOATING CANVAS DOCK -->
+      <div class="canvas-floating-dock">
+        <button class="dock-btn" onclick="prevDocPage()" title="Trang trước (J)">‹</button>
+        <span id="page-num-indicator" class="val-mono" style="font-size:0.75rem; font-weight:600; min-width:32px; text-align:center;">1 / 1</span>
+        <button class="dock-btn" onclick="nextDocPage()" title="Trang sau (K)">›</button>
+        <span style="width:1px; height:14px; background:var(--apple-border); margin:0 4px;"></span>
+        <button class="dock-btn" onclick="zoomDoc(-0.15)">-</button>
+        <span id="zoom-level-text" class="val-mono" style="font-size:0.75rem; font-weight:600; min-width:36px; text-align:center;">100%</span>
+        <button class="dock-btn" onclick="zoomDoc(0.15)">+</button>
+        <button class="dock-btn" onclick="rotateDoc()" title="Xoay 90°">Xoay</button>
+        <button class="dock-btn" onclick="resetDoc()" title="Đặt lại">Vừa</button>
+      </div>
+    </section>
+
+    <!-- DRAGGABLE SPLITTER GUTTER -->
+    <div class="splitter-gutter" id="inspector-main-splitter" title="Kéo trượt để điều chỉnh độ rộng (Bấm đúp về 50/50)"></div>
+
+    <!-- RIGHT: 4 COLLAPSIBLE BENTO SECTIONS -->
+    <aside class="pane-bento" id="inspector-data-pane">
+      
+      <!-- TOP ACTION BAR -->
+      <div class="inspector-action-bar" style="padding:0; border:none; height:auto; margin-bottom:4px;">
+        <div class="action-status-indicator">
+          <span class="badge-mono badge-draft" id="status-badge-top">DRAFT</span>
+        </div>
+        <div class="action-buttons-group">
+          <button class="btn-action btn-reject" onclick="reviewDocument('reject')">Từ chối</button>
+          <button class="btn-action btn-save" onclick="saveCurrentEdits()">Lưu nháp</button>
+          <button class="btn-action btn-approve" onclick="reviewDocument('approve')">Phê duyệt</button>
+        </div>
+      </div>
+
+      <!-- SECTION 1: THÔNG TIN CHUNG & THUẾ -->
+      <div class="bento-section" id="sec-general">
+        <div class="bento-section-header" onclick="window.toggleSection('sec-general')">
+          <div class="section-title">
+            <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            <span>1. Thông tin Chung & Thuế</span>
+          </div>
+          <span class="badge-mono" id="badge-vendor">CẦN KIỂM TRA</span>
+        </div>
+        <div class="bento-section-body">
+          <div class="field-group full-width" style="margin-bottom:8px;">
+            <label>Đơn vị bán hàng (Nhà cung cấp)</label>
+            <input class="field-input" id="disp-vendor-name" style="font-weight:600;"
+                   onmouseenter="highlightField('vendor', true)" onmouseleave="highlightField('vendor', false)"
+                   onchange="saveFieldChange('vendor_name', this.value)" />
+          </div>
+
+          <div class="field-grid-2" style="margin-bottom:8px;">
+            <div class="field-group">
+              <label>Mã số thuế bên bán</label>
+              <input class="field-input font-mono" id="disp-seller-tax"
+                     onmouseenter="highlightField('tax', true)" onmouseleave="highlightField('tax', false)"
+                     onchange="saveFieldChange('vendor_tax_id', this.value)" />
+            </div>
+            <div class="field-group">
+              <label>Ngày lập hóa đơn</label>
+              <input class="field-input font-mono" id="disp-date"
+                     onchange="saveFieldChange('invoice_date', this.value)" />
+            </div>
+          </div>
+
+          <div class="field-divider"></div>
+
+          <div class="field-group" style="margin-top:6px;">
+            <label class="font-bold">Tổng thanh toán (Grand Total)</label>
+            <div style="font-size:1.4rem; font-weight:800; font-family:var(--font-mono); color:var(--apple-text-primary);" id="disp-grand-total">0 đ</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 2: BẢNG KÊ HÀNG HÓA & DỊCH VỤ -->
+      <div class="bento-section" id="sec-items">
+        <div class="bento-section-header" onclick="window.toggleSection('sec-items')">
+          <div class="section-title">
+            <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            <span>2. Chi tiết Hàng hóa & Dịch vụ</span>
+            <span class="badge-mono" id="disp-items-count-text">0 mục</span>
+          </div>
+          <button class="btn-expand-modal" onclick="window.expandLineItemsModal('standalone', event)" title="Phóng to bảng kê toàn màn hình">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+            <span>Phóng to</span>
+          </button>
+        </div>
+        <div class="bento-section-body">
+          <div class="table-responsive-box">
+            <table class="line-items-table">
+              <thead>
+                <tr>
+                  <th>Diễn giải</th>
+                  <th style="width:60px;" class="text-right">SL</th>
+                  <th style="width:100px;" class="text-right">Đơn giá</th>
+                  <th style="width:110px;" class="text-right">Thành tiền</th>
+                </tr>
+              </thead>
+              <tbody id="line-items-body-standalone"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 3: CĂN CỨ PHÁP LÝ & KIỂM TOÁN THUẾ -->
+      <div class="bento-section" id="sec-legal">
+        <div class="bento-section-header" onclick="window.toggleSection('sec-legal')">
+          <div class="section-title">
+            <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            <span>3. Căn cứ Pháp lý & Thuế</span>
+          </div>
+          <span class="badge-mono" id="advisory-framework-pill">Luật 48/2024 & TT 69/2025</span>
+        </div>
+        <div class="bento-section-body">
+          <div class="legal-card" id="advisory-notes-list">
+            <div class="legal-item">
+              <span class="legal-dot"></span>
+              <span class="legal-text">Kiểm tra toán học & Mã số thuế hợp lệ.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 4: LỊCH SỬ SOÁT XÉT & PHIÊN BẢN -->
+      <div class="bento-section" id="sec-audit">
+        <div class="bento-section-header" onclick="window.toggleSection('sec-audit')">
+          <div class="section-title">
+            <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            <span>4. Lịch sử Soát xét & Phiên bản</span>
+          </div>
+          <span class="badge-mono">Phiên bản 1</span>
+        </div>
+        <div class="bento-section-body">
+          <div class="audit-timeline">
+            <div class="audit-row">
+              <span class="audit-time">Hệ thống</span>
+              <span>Trích xuất ban đầu qua LayoutLMv3 All-in-One Engine</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </aside>
+
+  </div>
+
+</div>
+
+<!-- SCRIPTS -->
+<script>
+  window.INSPECTOR_WS_ID = "{{ workspace_id }}";
+  window.INSPECTOR_DOC_ID = "{{ document_id }}";
+</script>
+<script src="/static/js/splitter.js"></script>
+<script src="/static/js/inspector.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    if (window.initSplitter) {
+      window.initSplitter('inspector-main-splitter', 'inspector-canvas-pane', 'inspector-data-pane');
+    }
+  });
+
+  function saveCurrentEdits() {
+    alert("Đã lưu các thay đổi trường dữ liệu vào cơ sở dữ liệu.");
+  }
+</script>
+
+</body>
+</html>

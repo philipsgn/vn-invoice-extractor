@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+
+{% block title %}Trợ lý Tư vấn Thuế &amp; Tra cứu Chứng từ · {{ workspace.name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+  .rag-grid {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 20px;
+    height: calc(100vh - var(--header-height) - 48px);
+  }
+  @media (max-width: 960px) {
+    .rag-grid { grid-template-columns: 1fr; height: auto; }
+  }
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .chat-bubble {
+    max-width: 82%;
+    padding: 12px 16px;
+    border-radius: var(--radius-lg);
+    font-size: 0.84rem;
+    line-height: 1.55;
+  }
+  .chat-assistant {
+    align-self: flex-start;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+  }
+  .chat-user {
+    align-self: flex-end;
+    background: var(--primary-color);
+    color: #FFFFFF;
+  }
+  .sugg-chip {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-pill);
+    padding: 5px 12px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .sugg-chip:hover {
+    border-color: var(--primary-color);
+    color: var(--primary-color);
+    background: var(--primary-subtle);
+  }
+  .citation-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .citation-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--primary-subtle);
+    color: var(--primary-color);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+</style>
+{% endblock %}
+
+{% block breadcrumb_extra %}
+<span class="breadcrumb-sep">/</span>
+<span class="breadcrumb-item-active">Trợ lý Tư vấn Thuế</span>
+{% endblock %}
+
+{% block content %}
+<div class="content-container" style="padding-bottom:18px;">
+
+  <div class="rag-grid">
+
+    <!-- LEFT: LEGAL REFERENCE & ARCHIVE -->
+    <section class="bento-card" style="padding:0; display:flex; flex-direction:column; overflow:hidden;">
+      <div style="padding:16px 18px; border-bottom:1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between;">
+        <span style="font-weight:700; font-size:0.92rem; color:var(--text-primary);">Kho Tài liệu &amp; Luật Thuế</span>
+        <span class="badge" id="kb-stats-badge">Sẵn sàng</span>
+      </div>
+
+      <div style="padding:16px; display:flex; flex-direction:column; gap:14px; flex:1; overflow-y:auto;">
+        <div style="background:var(--bg-canvas); border:1px solid var(--border-color); border-radius:var(--radius-md); padding:12px; font-size:0.78rem; color:var(--text-secondary); line-height:1.5;">
+          <strong style="color:var(--text-primary);">Phạm vi tra cứu:</strong> Trợ lý tra cứu trực tiếp trên toàn bộ hóa đơn, bảng kê hàng hóa và văn bản pháp luật thuế thuộc hồ sơ <strong>{{ workspace.name }}</strong>.
+        </div>
+
+        <div style="border:1px solid var(--border-color); border-radius:var(--radius-md); padding:14px; background:var(--bg-surface);">
+          <div style="font-weight:700; font-size:0.84rem; color:var(--text-primary); margin-bottom:6px;">
+            Quy chuẩn Pháp luật Thuế Việt Nam
+          </div>
+          <div style="font-size:0.76rem; color:var(--text-secondary); line-height:1.45; margin-bottom:10px;">
+            Luật Thuế GTGT số 48/2024/QH15, Thông tư 69/2025/TT-BTC và Thông tư 78/2021/TT-BTC (Xử lý hóa đơn điện tử).
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.74rem;">
+            <span class="badge badge-success">Đã tích hợp</span>
+            <span style="color:var(--text-muted);">Cập nhật mới nhất</span>
+          </div>
+        </div>
+
+        <div style="margin-top:auto;">
+          <button class="btn btn-primary" style="width:100%;" onclick="triggerReindex(event)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            <span>Đồng bộ Dữ liệu Tra cứu</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: ACCOUNTING ASSISTANT CHAT -->
+    <section class="bento-card" style="padding:0; display:flex; flex-direction:column; overflow:hidden;">
+      <div style="padding:14px 18px; border-bottom:1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between; gap:10px;">
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:nowrap;">
+          <span style="font-weight:700; font-size:0.94rem; color:var(--text-primary); white-space:nowrap;">Trợ lý Tài chính &amp; Thuế</span>
+          <select id="chat-scope-select" class="form-control" style="height:30px; font-size:0.75rem; line-height:28px;">
+            <option value="workspace" selected>Toàn bộ hồ sơ doanh nghiệp</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="badge badge-success" id="engine-status">Sẵn sàng hỗ trợ</span>
+          <button class="btn btn-sm" onclick="clearChat()">Làm mới hội thoại</button>
+        </div>
+      </div>
+
+      <div class="chat-messages" id="chat-messages">
+        <div class="chat-bubble chat-assistant">
+          Xin chào! Tôi là Trợ lý Kế toán &amp; Thuế cho hồ sơ <strong>{{ workspace.name }}</strong>.
+          Bạn có thể hỏi tôi về tổng chi tiêu, nhà cung cấp nổi bật, chi tiết mặt hàng trên hóa đơn, hoặc tra cứu quy định Luật Thuế GTGT 2024 &amp; Thông tư 69/2025.
+        </div>
+      </div>
+
+      <div style="padding:10px 18px; display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid var(--border-subtle); background:var(--bg-canvas);">
+        <div class="sugg-chip" onclick="askSuggestion('Tổng chi tiêu tháng này là bao nhiêu?')">Tổng chi tiêu?</div>
+        <div class="sugg-chip" onclick="askSuggestion('Top các nhà cung cấp nhiều nhất?')">Top nhà cung cấp?</div>
+        <div class="sugg-chip" onclick="askSuggestion('Danh sách các hóa đơn cần chứng từ thanh toán không dùng tiền mặt?')">Hóa đơn cần chứng từ CK?</div>
+        <div class="sugg-chip" onclick="askSuggestion('Hóa đơn nào chưa khớp chứng từ ngân hàng?')">Chưa khớp ngân hàng?</div>
+        <div class="sugg-chip" onclick="askSuggestion('Quy định ngưỡng 5 triệu từ 01/07/2025 (NĐ 181 & NĐ 320) là gì?')">Quy định ngưỡng 5 triệu?</div>
+      </div>
+
+      <div style="padding:12px 18px; border-top:1px solid var(--border-color); display:flex; gap:10px; align-items:center; background:var(--bg-surface);">
+        <input type="text" id="chat-input" class="form-control" style="flex:1; height:38px;" placeholder="Nhập câu hỏi về số liệu chi tiêu, mặt hàng, hoặc quy định thuế..." onkeydown="if(event.key==='Enter') sendChatMessage()" />
+        <button class="btn btn-primary" style="height:38px; padding:0 18px;" id="btn-send" onclick="sendChatMessage()">Gửi câu hỏi</button>
+        <button class="btn" id="btn-stop" style="display:none; color:var(--color-danger); height:38px;" onclick="stopStreaming()">Dừng</button>
+      </div>
+    </section>
+
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const WORKSPACE_ID = "{{ workspace.id }}";
+let activeSessionId = null;
+
+async function initSession() {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/copilot/sessions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Phiên tư vấn " + new Date().toLocaleTimeString() })
+    });
+    const json = await res.json();
+    if (json.success) activeSessionId = json.data.session_id;
+  } catch (e) {
+    console.error("Session init failed:", e);
+  }
+}
+
+async function loadKBs() {
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/kbs`);
+    const json = await res.json();
+    if (json.success) {
+      const items = json.data.items || [];
+      document.getElementById("kb-stats-badge").innerText = `${items.length} kho tài liệu`;
+    }
+  } catch (e) {
+    console.error("Load KBs error:", e);
+  }
+}
+
+async function triggerReindex(ev) {
+  const btn = ev ? ev.currentTarget : null;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = "Đang đồng bộ...";
+  }
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/kbs/reindex`, { method: "POST" });
+    const json = await res.json();
+    if (json.success) {
+      showToast(`Đã đồng bộ thành công dữ liệu từ ${json.data.indexed_documents} hóa đơn!`);
+      loadKBs();
+    }
+  } catch (e) {
+    showToast("Đồng bộ dữ liệu thất bại.", "danger");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = "<span>Đồng bộ Dữ liệu Tra cứu</span>";
+    }
+  }
+}
+
+function askSuggestion(text) {
+  document.getElementById("chat-input").value = text;
+  sendChatMessage();
+}
+
+function appendMessage(role, text, citations = []) {
+  const container = document.getElementById("chat-messages");
+  const bubble = document.createElement("div");
+  bubble.className = `chat-bubble chat-${role}`;
+  bubble.style.whiteSpace = "pre-wrap";
+  bubble.textContent = String(text || "").replace(/~/g, " ");
+
+  if (citations && citations.length > 0) {
+    const citWrap = document.createElement("div");
+    citWrap.className = "citation-list";
+    citations.forEach(c => {
+      const pill = document.createElement("a");
+      pill.className = "citation-pill";
+      if (c.document_id) {
+        pill.href = `/workspaces/${WORKSPACE_ID}/documents/${encodeURIComponent(c.document_id)}/inspector`;
+      }
+      pill.textContent = c.label || c.invoice_number || "Xem chứng từ";
+      citWrap.appendChild(pill);
+    });
+    bubble.appendChild(citWrap);
+  }
+
+  container.appendChild(bubble);
+  container.scrollTop = container.scrollHeight;
+  return bubble;
+}
+
+async function sendChatMessage() {
+  const input = document.getElementById("chat-input");
+  const prompt = input.value.trim();
+  if (!prompt) return;
+
+  appendMessage("user", prompt);
+  input.value = "";
+
+  const btnSend = document.getElementById("btn-send");
+  const btnStop = document.getElementById("btn-stop");
+  btnSend.style.display = "none";
+  btnStop.style.display = "inline-flex";
+
+  const assistantBubble = appendMessage("assistant", "Đang tra cứu chứng từ và đối chiếu số liệu...");
+
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/copilot/query`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: prompt,
+        session_id: activeSessionId,
+        scope_type: document.getElementById("chat-scope-select").value
+      })
+    });
+    const json = await res.json();
+    if (json.success) {
+      assistantBubble.remove();
+      appendMessage("assistant", json.data.answer, json.data.citations);
+    } else {
+      assistantBubble.innerText = "Thông báo: " + (json.error?.message || "Không thể xử lý yêu cầu.");
+    }
+  } catch (err) {
+    assistantBubble.innerText = "Không thể kết nối đến hệ thống.";
+  } finally {
+    btnSend.style.display = "inline-flex";
+    btnStop.style.display = "none";
+  }
+}
+
+function clearChat() {
+  document.getElementById("chat-messages").innerHTML = `
+    <div class="chat-bubble chat-assistant">
+      Đã làm mới phiên trò chuyện. Hãy đặt câu hỏi về số liệu kế toán hoặc quy chuẩn thuế Việt Nam!
+    </div>
+  `;
+  initSession();
+}
+
+function stopStreaming() {
+  document.getElementById("btn-send").style.display = "inline-flex";
+  document.getElementById("btn-stop").style.display = "none";
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  initSession();
+  loadKBs();
+});
+</script>
+{% endblock %}

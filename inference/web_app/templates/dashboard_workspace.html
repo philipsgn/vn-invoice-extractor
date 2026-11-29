@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+
+{% block title %}Báo cáo Quản trị &amp; Tài chính · {{ workspace.name }}{% endblock %}
+
+{% block extra_css %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  .kpi-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .charts-grid-3 {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 18px;
+    margin-bottom: 20px;
+  }
+  @media (max-width: 1100px) {
+    .kpi-grid-4 { grid-template-columns: repeat(2, 1fr); }
+    .charts-grid-3 { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .kpi-grid-4 { grid-template-columns: 1fr; }
+  }
+</style>
+{% endblock %}
+
+{% block breadcrumb_extra %}
+<span class="breadcrumb-sep">/</span>
+<span class="breadcrumb-item-active">Báo cáo Tài chính</span>
+{% endblock %}
+
+{% block content %}
+<div class="content-container">
+
+  <!-- Filter & Header Row -->
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:22px; flex-wrap:wrap; gap:14px;">
+    <div>
+      <h1 style="font-size:1.35rem; font-weight:700; margin:0 0 4px 0; color:var(--text-primary); letter-spacing:-0.02em;">
+        Báo cáo Quản trị &amp; Tài chính
+      </h1>
+      <p style="font-size:0.82rem; color:var(--text-secondary); margin:0;">
+        Tổng hợp chi phí đầu vào, thuế GTGT được khấu trừ và mức độ tuân thủ quy chuẩn kế toán doanh nghiệp.
+      </p>
+    </div>
+
+    <form method="GET" style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
+      <select name="folder_id" onchange="this.form.submit()" class="form-control" style="height:34px;">
+        <option value="">Tất cả thư mục</option>
+        {% for f in folders %}
+        <option value="{{ f.id }}" {% if selected_folder == f.id %}selected{% endif %}>{{ f.name }}</option>
+        {% endfor %}
+      </select>
+
+      <div style="display:flex; align-items:center; gap:6px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:var(--radius-md); padding:0 10px; height:34px; font-size:0.78rem;">
+        <span style="color:var(--text-muted);">Từ</span>
+        <input type="date" name="from_date" value="{{ from_date or '' }}" style="border:none; background:transparent; color:var(--text-primary); font-size:0.78rem; outline:none;">
+        <span style="color:var(--text-muted);">đến</span>
+        <input type="date" name="to_date" value="{{ to_date or '' }}" style="border:none; background:transparent; color:var(--text-primary); font-size:0.78rem; outline:none;">
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="height:34px;">Lọc số liệu</button>
+      {% if from_date or to_date or selected_folder %}
+      <a href="/workspaces/{{ workspace.id }}/dashboard" class="btn" style="height:34px;">Xóa bộ lọc</a>
+      {% endif %}
+    </form>
+  </div>
+
+  <!-- 4 Bento KPI Cards (100% Accounting Language, Zero Hardware Jargon) -->
+  <div class="kpi-grid-4">
+    <!-- KPI 1: Spend -->
+    <div class="bento-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-secondary);">
+        <span>Tổng chi phí đầu vào</span>
+        <span class="badge badge-mint">VNĐ</span>
+      </div>
+      <div style="margin-top:12px;">
+        <div class="font-mono" style="font-size:1.55rem; font-weight:800; color:var(--text-primary);">
+          {{ metrics.overview.total_spend|safe_currency }}
+        </div>
+        <div style="font-size:0.75rem; margin-top:6px; color:var(--text-muted);">
+          {% if metrics.previous_period_comparison.diff_pct != 0 %}
+            {% if metrics.previous_period_comparison.is_increase %}
+            <span style="color:var(--color-danger); font-weight:700;" class="font-mono">↑ {{ metrics.previous_period_comparison.diff_pct }}%</span>
+            {% else %}
+            <span style="color:var(--color-success); font-weight:700;" class="font-mono">↓ {{ metrics.previous_period_comparison.diff_pct|abs }}%</span>
+            {% endif %}
+            <span>so với kỳ trước</span>
+          {% else %}
+            <span>Tổng hợp từ chứng từ hợp lệ</span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI 2: Audit Pass Rate -->
+    <div class="bento-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-secondary);">
+        <span>Đạt chuẩn kiểm toán</span>
+        <span class="badge badge-success">Thuế GTGT</span>
+      </div>
+      <div style="margin-top:12px;">
+        <div class="font-mono" style="font-size:1.55rem; font-weight:800; color:var(--text-primary);">
+          {{ metrics.audit_stats.pass_rate }}%
+        </div>
+        <div style="font-size:0.74rem; margin-top:6px; color:var(--text-secondary);">
+          <span style="color:var(--color-success); font-weight:600;">{{ metrics.audit_stats.pass_count }} Đạt</span> · 
+          <span style="color:var(--color-warning); font-weight:600;">{{ metrics.audit_stats.warn_count }} Lưu ý</span> · 
+          <span style="color:var(--color-danger); font-weight:600;">{{ metrics.audit_stats.fail_count }} Cần sửa</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI 3: Needs Review -->
+    <div class="bento-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-secondary);">
+        <span>Chờ duyệt / Kiểm tra</span>
+        <span class="badge badge-warning">Hồ sơ</span>
+      </div>
+      <div style="margin-top:12px;">
+        <div class="font-mono" style="font-size:1.55rem; font-weight:800; color:var(--text-primary);">
+          {{ metrics.overview.needs_review_count }} <span style="font-size:0.8rem; font-weight:500; color:var(--text-muted);">/ {{ metrics.overview.total_documents }} tệp</span>
+        </div>
+        <div style="font-size:0.74rem; margin-top:6px; color:var(--text-secondary);">
+          <span style="color:var(--color-success); font-weight:600;">{{ metrics.overview.approved_count }} đã phê duyệt</span> · 
+          <span style="color:var(--text-muted);">{{ metrics.overview.failed_count }} cần rà soát</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI 4: Total Deductible VAT -->
+    <div class="bento-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-secondary);">
+        <span>Tổng Thuế GTGT Khấu trừ</span>
+        <span class="badge badge-mint">VAT</span>
+      </div>
+      <div style="margin-top:12px;">
+        <div class="font-mono" style="font-size:1.55rem; font-weight:800; color:var(--primary-color);">
+          {{ metrics.overview.total_vat|safe_currency }}
+        </div>
+        <div style="font-size:0.74rem; margin-top:6px; color:var(--text-secondary);">
+          Doanh số chưa thuế: <span class="font-mono" style="font-weight:600;">{{ metrics.overview.total_net|safe_currency }} đ</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts Grid -->
+  <div class="charts-grid-3">
+    <div class="bento-card" style="display:flex; flex-direction:column; justify-content:space-between;">
+      <div style="margin-bottom:14px;">
+        <h2 style="font-size:0.96rem; font-weight:700; color:var(--text-primary); margin:0 0 2px 0;">Xu hướng Chi tiêu &amp; Sản lượng Hóa đơn</h2>
+        <p style="font-size:0.76rem; color:var(--text-muted); margin:0;">Tổng chi phí theo tháng (Cột) và số lượng chứng từ (Đường)</p>
+      </div>
+      <div style="height:260px; position:relative;">
+        <canvas id="chart-monthly-trend"></canvas>
+      </div>
+    </div>
+
+    <div class="bento-card" style="display:flex; flex-direction:column; justify-content:space-between;">
+      <div>
+        <h2 style="font-size:0.96rem; font-weight:700; color:var(--text-primary); margin:0 0 2px 0;">Cơ cấu Chi phí theo Nhóm</h2>
+        <p style="font-size:0.76rem; color:var(--text-muted); margin:0;">Phân loại theo chi tiết mặt hàng trên hóa đơn</p>
+      </div>
+      <div style="height:260px; position:relative; margin-top:8px;">
+        <canvas id="chart-category-donut"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Grid: Top Vendors & Audit Donut -->
+  <div class="charts-grid-3">
+    <div class="bento-card">
+      <div style="margin-bottom:14px;">
+        <h2 style="font-size:0.96rem; font-weight:700; color:var(--text-primary); margin:0 0 2px 0;">Top Nhà Cung Cấp Chi Phí Lớn Nhất</h2>
+        <p style="font-size:0.76rem; color:var(--text-muted); margin:0;">Xếp hạng đối tác cung ứng theo tổng giá trị thanh toán</p>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table class="data-table" style="width:100%; font-size:0.8rem;">
+          <thead>
+            <tr>
+              <th>Nhà cung cấp</th>
+              <th>Mã số thuế</th>
+              <th style="text-align:center;">Số HĐ</th>
+              <th style="text-align:right;">Tổng tiền chi</th>
+              <th style="text-align:right;">Tỷ trọng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for v in metrics.top_vendors %}
+            <tr class="table-row-hover">
+              <td style="font-weight:600; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="{{ v.vendor_name }}">
+                {{ v.vendor_name|replace('~', ' ') }}
+              </td>
+              <td class="font-mono" style="color:var(--text-secondary);">{{ v.vendor_tax_id or '--' }}</td>
+              <td class="font-mono" style="text-align:center; font-weight:600;">{{ v.invoice_count }}</td>
+              <td class="font-mono" style="text-align:right; font-weight:700; color:var(--primary-color);">
+                {{ v.total_amount|safe_currency }} đ
+              </td>
+              <td class="font-mono" style="text-align:right;">
+                <span class="badge">{{ v.percentage }}%</span>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="5" style="padding:32px; text-align:center; color:var(--text-muted);">Chưa có dữ liệu nhà cung cấp nào</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="bento-card" style="display:flex; flex-direction:column; justify-content:space-between;">
+      <div>
+        <h2 style="font-size:0.96rem; font-weight:700; color:var(--text-primary); margin:0 0 2px 0;">Phân bổ Tuân thủ Pháp lý</h2>
+        <p style="font-size:0.76rem; color:var(--text-muted); margin:0;">Kết quả kiểm tra theo Luật Thuế GTGT 2024 &amp; TT 69/2025</p>
+      </div>
+      <div style="height:250px; position:relative; margin-top:8px;">
+        <canvas id="chart-audit-donut"></canvas>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script id="dashboard-metrics-data" type="application/json">
+  {{ metrics|tojson }}
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/charts.js"></script>
+{% endblock %}

@@ -33,6 +33,14 @@
         </div>
 
         <div class="flex justify-end gap-3 mb-6 flex-wrap">
+            <button onclick="exportMisa()" id="btn-export-misa" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded-2xl font-semibold shadow-sm transition-all flex items-center gap-2">
+                <span>Export MISA</span>
+                <svg id="misa-spinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+            </button>
+            <button onclick="exportVatReport()" id="btn-export-vat" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-3 rounded-2xl font-semibold shadow-sm transition-all flex items-center gap-2">
+                <span>Export VAT Report</span>
+                <svg id="vat-spinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+            </button>
             <a href="/api/v1/jobs/{{ job_id }}/export/csv" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-3 rounded-2xl font-semibold shadow-sm transition-all">
                 Export CSV
             </a>
@@ -46,7 +54,7 @@
             <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                 <div>
                     <div class="text-lg font-bold">
-                        {{ '🛡️ Invoice Audited & Verified' if audit_overview.is_valid else '🚩 Calculation Discrepancy Detected' }}
+                        {{ ' Invoice Audited & Verified' if audit_overview.is_valid else ' Calculation Discrepancy Detected' }}
                     </div>
                     <div class="text-sm mt-1 opacity-90">
                         {{ audit_overview.verified_invoices|default(0, true) }} verified / {{ audit_overview.flagged_invoices|default(0, true) }} flagged across {{ audit_overview.total_invoices|default(details|length, true) }} invoice(s)
@@ -126,7 +134,19 @@
                                         <span class="text-[10px] bg-indigo-100 px-1 rounded font-bold text-indigo-500">MUA</span>
                                         <div class="text-sm text-slate-600 truncate max-w-[200px]">{{ item.buyer_name|default('Không xác định', true) }}</div>
                                     </div>
-                                    <div class="text-xs text-slate-400 mt-1">MST: {{ item.vendor_tax_id|default('-', true) }}</div>
+                                    <div class="flex items-center gap-2 mt-1">
+                                        <div class="text-xs text-slate-400">MST: {{ item.vendor_tax_id|default('-', true) }}</div>
+                                        {% set t_status = (item.seller.tax_status if item.seller else None) or (item.tax_status|default('', true)) %}
+                                        {% if t_status == 'ACTIVE' %}
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700" title="Trạng thái MST: Hoạt động">Hoạt động</span>
+                                        {% elif t_status == 'CLOSED' %}
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700" title="Trạng thái MST: Đóng cửa">Đóng cửa</span>
+                                        {% elif t_status == 'SUSPENDED' %}
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-700" title="Trạng thái MST: Tạm ngừng">Tạm ngừng</span>
+                                        {% elif t_status == 'RISK' %}
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-700" title="Trạng thái MST: Rủi ro">Rủi ro</span>
+                                        {% endif %}
+                                    </div>
                                 </div>
                             </td>
                             <td class="px-8 py-4">
@@ -139,16 +159,6 @@
                             </td>
                         </tr>
                         {% endfor %}
-                        {% if not details %}
-                        <tr>
-                            <td colspan="5" class="px-8 py-10 text-center text-slate-400">KhÃ´ng cÃ³ dá»¯ liá»‡u hÃ³a Ä‘Æ¡n Ä‘á»ƒ hiá»ƒn thá»‹.</td>
-                        </tr>
-                        {% endif %}
-                        {% if not details %}
-                        <tr>
-                            <td colspan="5" class="px-8 py-10 text-center text-slate-400">Không có dữ liệu hóa đơn để hiển thị.</td>
-                        </tr>
-                        {% endif %}
                     </tbody>
                 </table>
             </div>
@@ -172,9 +182,12 @@
                     <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12" stroke-width="2" stroke-linecap="round"></path></svg>
                     </button>
-
                 </div>
 
+                <div id="m_anomaly_banner" class="hidden mb-4 rounded-2xl px-4 py-3 text-sm font-semibold border bg-amber-100 border-amber-300 text-amber-800 flex items-center gap-2">
+                    <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                    <span id="m_anomaly_text"></span>
+                </div>
                 <div id="m_audit_banner" class="mb-6 rounded-2xl px-4 py-3 text-sm font-semibold border"></div>
 
                 <div class="space-y-5">
@@ -252,7 +265,6 @@
     </div>
 
     <script>
-        // Dữ liệu từ Backend
         const rawData = {{ details | default([], true) | tojson }};
         let currentIndex = -1;
 
@@ -264,12 +276,35 @@
             return base + 'bg-white text-slate-700 border-transparent';
         }
 
+        function renderAnomalyBanner(item) {
+            const el = document.getElementById('m_anomaly_banner');
+            const textEl = document.getElementById('m_anomaly_text');
+            const anomalies = item.anomalies || {};
+            
+            let warnings = [];
+            if (anomalies.is_duplicate) {
+                warnings.push("Phát hiện trùng lặp hóa đơn");
+            } else if (anomalies.near_duplicate_invoice_no) {
+                warnings.push(`Cảnh báo hóa đơn gần trùng lặp (Số HĐ: ${anomalies.near_duplicate_invoice_no})`);
+            }
+            if (anomalies.is_split_invoice) {
+                warnings.push("Cảnh báo hóa đơn có dấu hiệu chia nhỏ");
+            }
+            
+            if (warnings.length > 0) {
+                textEl.innerHTML = warnings.join(' <br> ');
+                el.classList.remove('hidden');
+            } else {
+                el.classList.add('hidden');
+            }
+        }
+
         function renderAuditBanner(item) {
             const el = document.getElementById('m_audit_banner');
             const audit = item.audit_results || {};
             const isValid = !!audit.is_valid;
             el.className = `mb-6 rounded-2xl px-4 py-3 text-sm font-semibold border ${isValid ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`;
-            el.textContent = `${isValid ? '🛡️ Invoice Audited & Verified' : '🚩 Calculation Discrepancy Detected'} - ${audit.message || 'Audit summary unavailable'}`;
+            el.textContent = `${isValid ? ' Invoice Audited & Verified' : ' Calculation Discrepancy Detected'} - ${audit.message || 'Audit summary unavailable'}`;
         }
 
         function renderLineItems(item) {
@@ -297,7 +332,6 @@
             `).join('');
         }
 
-        // --- Chart.js Config ---
         const ctxDonut = document.getElementById('donutChart');
         new Chart(ctxDonut, {
             type: 'doughnut',
@@ -334,7 +368,6 @@
             }
         });
 
-        // --- Modal Logic ---
         function openModal(index) {
             currentIndex = index;
             const item = rawData[index];
@@ -349,6 +382,7 @@
             document.getElementById('m_net').value = item.net_amount ?? 0;
             document.getElementById('m_vat').value = item.vat_amount ?? 0;
             document.getElementById('m_total').value = item.total_amount ?? 0;
+            renderAnomalyBanner(item);
             renderAuditBanner(item);
             renderLineItems(item);
             
@@ -360,10 +394,89 @@
         }
 
         function saveChanges() {
-            // Logic lưu thay đổi vào mảng (Client-side demo)
             alert("Đã cập nhật dữ liệu hóa đơn: " + rawData[currentIndex].filename);
             closeModal();
-            // Bạn có thể thêm API call ở đây để lưu vào Database nếu cần
+        }
+
+        async function exportMisa() {
+            if (!rawData || rawData.length === 0) {
+                alert("Không có dữ liệu để xuất.");
+                return;
+            }
+            const btn = document.getElementById('btn-export-misa');
+            const spinner = document.getElementById('misa-spinner');
+            btn.disabled = true;
+            spinner.classList.remove('hidden');
+            
+            try {
+                const response = await fetch('/api/v1/export/misa', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(rawData)
+                });
+                
+                if (!response.ok) throw new Error("Failed to export MISA");
+                
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = `misa_export_${new Date().getTime()}.xlsx`;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+            } catch (err) {
+                console.error(err);
+                alert("Có lỗi xảy ra khi xuất MISA.");
+            } finally {
+                btn.disabled = false;
+                spinner.classList.add('hidden');
+            }
+        }
+
+        async function exportVatReport() {
+            if (!rawData || rawData.length === 0) {
+                alert("Không có dữ liệu để xuất.");
+                return;
+            }
+            const btn = document.getElementById('btn-export-vat');
+            const spinner = document.getElementById('vat-spinner');
+            btn.disabled = true;
+            spinner.classList.remove('hidden');
+            
+            try {
+                const response = await fetch('/api/v1/export/vat-report', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        invoices: rawData,
+                        company_name: "Tên Công Ty Default", 
+                        company_mst: "0000000000",
+                        period_type: "month",
+                        period_value: new Date().getMonth() + 1,
+                        period_year: new Date().getFullYear()
+                    })
+                });
+                
+                if (!response.ok) throw new Error("Failed to export VAT Report");
+                
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = `vat_report_${new Date().getTime()}.xlsx`;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+            } catch (err) {
+                console.error(err);
+                alert("Có lỗi xảy ra khi xuất VAT Report.");
+            } finally {
+                btn.disabled = false;
+                spinner.classList.add('hidden');
+            }
         }
     </script>
 </body>

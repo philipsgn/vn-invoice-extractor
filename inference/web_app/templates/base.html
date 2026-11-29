@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}VNExtract · Nền tảng Dữ liệu &amp; Kế toán Doanh nghiệp{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/design_system.css" />
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- ══ 1. MASTER TOPBAR ══ -->
+  <header class="app-header">
+    <div class="header-left">
+      {% if workspace %}
+      <button class="btn btn-sm" onclick="toggleSidebar()" id="btn-toggle-sidebar" title="Thu gọn / Mở rộng (Ctrl+B)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+          <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+          <line x1="9" y1="3" x2="9" y2="21"></line>
+        </svg>
+      </button>
+      {% endif %}
+
+      <a href="/workspaces" class="app-logo">
+        <span style="width:26px; height:26px; border-radius:7px; background:var(--primary-subtle); color:var(--primary-color); display:inline-flex; align-items:center; justify-content:center;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+        </span>
+        <span>VNExtract</span>
+      </a>
+
+      <div class="header-separator"></div>
+
+      <!-- Smart Breadcrumb & Quick Workspace Switcher -->
+      <nav class="breadcrumb-bar">
+        <a href="/workspaces" class="breadcrumb-link">Doanh nghiệp</a>
+        {% if workspace %}
+        <span class="breadcrumb-sep">/</span>
+        {% if workspaces and workspaces|length > 0 %}
+        <div style="position:relative; display:inline-flex; align-items:center;">
+          <select class="ws-switcher-select" onchange="switchWorkspaceRoute(this.value)" title="Chuyển nhanh Doanh nghiệp">
+            {% for w in workspaces %}
+            <option value="{{ w.id }}" {% if w.id == workspace.id %}selected{% endif %}>{{ w.name }}</option>
+            {% endfor %}
+          </select>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="position:absolute; right:8px; pointer-events:none; color:var(--text-muted);">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </div>
+        {% else %}
+        <a href="/workspaces/{{ workspace.id }}/explorer" class="breadcrumb-link">{{ workspace.name }}</a>
+        {% endif %}
+        {% endif %}
+        {% block breadcrumb_extra %}{% endblock %}
+      </nav>
+    </div>
+
+    <div class="header-right">
+      {% if workspace %}
+      <a href="/workspaces/{{ workspace.id }}/exports" class="btn btn-sm btn-primary">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span>Xuất MISA</span>
+      </a>
+      {% endif %}
+
+      <button class="btn btn-sm" onclick="openSettingsModal()" id="btn-open-settings" title="Cài đặt tính năng &amp; Thông tin Kế toán" style="width:30px; padding:0;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+
+      <button onclick="openSettingsModal()" id="header-user-avatar" style="width:30px; height:30px; border-radius:50%; background:var(--primary-color); color:#fff; font-size:0.72rem; font-weight:700; display:flex; align-items:center; justify-content:center; user-select:none; border:none; cursor:pointer;" title="{{ current_user.full_name|default('Kế toán viên') }} ({{ current_user.role_label|default('Kế toán') }})">
+        {{ current_user.initials|default('KT') }}
+      </button>
+    </div>
+  </header>
+
+  <!-- ══ 2. MASTER BODY & SIDEBAR ══ -->
+  <div class="app-body">
+    
+    {% if workspace %}
+    <aside class="app-sidebar" id="app-sidebar">
+      <div style="width:100%;">
+        <!-- 1. TÀI LIỆU & THƯ MỤC (Storage Hierarchy) -->
+        <div class="sidebar-section" data-section="folders">
+          <div class="sidebar-section-header" onclick="toggleSidebarSection('folders')">
+            <span class="sidebar-section-title">
+              <svg class="sidebar-section-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              <span>Tài liệu &amp; Thư mục</span>
+            </span>
+            {% if active_page == 'explorer' %}
+            <button type="button" class="btn btn-sm" onclick="event.stopPropagation(); openNewFolderModal(null)" title="Tạo thư mục" style="height:20px; width:20px; padding:0; display:inline-flex; align-items:center; justify-content:center;">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+            {% endif %}
+          </div>
+          <div class="sidebar-section-body">
+            <a href="/workspaces/{{ workspace.id }}/explorer" id="nav-all-docs" class="sidebar-nav-item {% if active_page == 'explorer' %}active{% endif %}" onclick="if(typeof selectAllDocuments === 'function' && ACTIVE_PAGE === 'explorer'){ event.preventDefault(); selectAllDocuments(); }">
+              <div class="sidebar-nav-left">
+                <span class="nav-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                </span>
+                <span class="nav-item-text">Tài liệu (Documents)</span>
+              </div>
+              <span class="nav-badge" id="badge-all-docs">{{ workspace.documents_count|default(0) }}</span>
+            </a>
+            {% block sidebar_extra %}{% endblock %}
+          </div>
+        </div>
+
+        <!-- 2. LOẠI TÀI LIỆU (Document Classification Filter) -->
+        <div class="sidebar-section" data-section="categories">
+          <div class="sidebar-section-header" onclick="toggleSidebarSection('categories')">
+            <span class="sidebar-section-title">
+              <svg class="sidebar-section-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              <span>Loại tài liệu</span>
+            </span>
+          </div>
+          <div class="sidebar-section-body" id="sidebar-categories-list">
+            <a href="/workspaces/{{ workspace.id }}/explorer?filter_type=gtgt" class="sidebar-nav-item sidebar-cat-item" data-cat-filter="gtgt" onclick="return handleSidebarCategoryClick(event, 'gtgt', 'Hóa đơn GTGT &amp; XML')">
+              <div class="sidebar-nav-left"><span class="sidebar-cat-dot" style="background:#0D9488;"></span><span class="nav-item-text">Hóa đơn GTGT &amp; XML</span></div>
+            </a>
+            <a href="/workspaces/{{ workspace.id }}/explorer?filter_type=contract" class="sidebar-nav-item sidebar-cat-item" data-cat-filter="contract" onclick="return handleSidebarCategoryClick(event, 'contract', 'Hợp đồng &amp; Báo giá')">
+              <div class="sidebar-nav-left"><span class="sidebar-cat-dot" style="background:#2563EB;"></span><span class="nav-item-text">Hợp đồng &amp; Báo giá</span></div>
+            </a>
+            <a href="/workspaces/{{ workspace.id }}/explorer?filter_type=financial_report" class="sidebar-nav-item sidebar-cat-item" data-cat-filter="financial_report" onclick="return handleSidebarCategoryClick(event, 'financial_report', 'Báo cáo Tài chính')">
+              <div class="sidebar-nav-left"><span class="sidebar-cat-dot" style="background:#7C3AED;"></span><span class="nav-item-text">Báo cáo Tài chính</span></div>
+            </a>
+            <a href="/workspaces/{{ workspace.id }}/explorer?filter_type=bank" class="sidebar-nav-item sidebar-cat-item" data-cat-filter="bank" onclick="return handleSidebarCategoryClick(event, 'bank', 'Ngân hàng &amp; UNC')">
+              <div class="sidebar-nav-left"><span class="sidebar-cat-dot" style="background:#0284C7;"></span><span class="nav-item-text">Ngân hàng &amp; UNC</span></div>
+            </a>
+            <a href="/workspaces/{{ workspace.id }}/explorer?filter_type=cash_warehouse" class="sidebar-nav-item sidebar-cat-item" data-cat-filter="cash_warehouse" onclick="return handleSidebarCategoryClick(event, 'cash_warehouse', 'Kho &amp; Thu Chi')">
+              <div class="sidebar-nav-left"><span class="sidebar-cat-dot" style="background:#D97706;"></span><span class="nav-item-text">Kho &amp; Thu Chi</span></div>
+            </a>
+            <a href="/workspaces/{{ workspace.id }}/explorer?filter_type=tax_payroll" class="sidebar-nav-item sidebar-cat-item" data-cat-filter="tax_payroll" onclick="return handleSidebarCategoryClick(event, 'tax_payroll', 'Thuế TNCN &amp; Lương')">
+              <div class="sidebar-nav-left"><span class="sidebar-cat-dot" style="background:#E11D48;"></span><span class="nav-item-text">Thuế TNCN &amp; Lương</span></div>
+            </a>
+            <a href="/workspaces/{{ workspace.id }}/explorer?filter_type=excel" class="sidebar-nav-item sidebar-cat-item" data-cat-filter="excel" onclick="return handleSidebarCategoryClick(event, 'excel', 'Bảng kê Excel')">
+              <div class="sidebar-nav-left"><span class="sidebar-cat-dot" style="background:#059669;"></span><span class="nav-item-text">Bảng kê Excel</span></div>
+            </a>
+            <a href="/workspaces/{{ workspace.id }}/explorer?filter_type=knowledge" class="sidebar-nav-item sidebar-cat-item" data-cat-filter="knowledge" onclick="return handleSidebarCategoryClick(event, 'knowledge', 'Tài liệu nội bộ')">
+              <div class="sidebar-nav-left"><span class="sidebar-cat-dot" style="background:#78716C;"></span><span class="nav-item-text">Tài liệu nội bộ</span></div>
+            </a>
+          </div>
+        </div>
+
+        <!-- 3. NGHIỆP VỤ KẾ TOÁN -->
+        <div class="sidebar-section" data-section="accounting">
+          <div class="sidebar-section-header" onclick="toggleSidebarSection('accounting')">
+            <span class="sidebar-section-title">
+              <svg class="sidebar-section-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              <span>Nghiệp vụ kế toán</span>
+            </span>
+          </div>
+          <div class="sidebar-section-body">
+            <a href="/workspaces/{{ workspace.id }}/reconcile" class="sidebar-nav-item {% if active_page == 'reconcile' %}active{% endif %}">
+              <div class="sidebar-nav-left">
+                <span class="nav-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
+                </span>
+                <span class="nav-item-text">Đối soát Hóa đơn</span>
+              </div>
+            </a>
+
+            <a href="/workspaces/{{ workspace.id }}/exports" class="sidebar-nav-item {% if active_page == 'exports' %}active{% endif %}">
+              <div class="sidebar-nav-left">
+                <span class="nav-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                </span>
+                <span class="nav-item-text">Xuất MISA &amp; Thuế</span>
+              </div>
+            </a>
+
+            <a href="/workspaces/{{ workspace.id }}/dashboard" class="sidebar-nav-item {% if active_page == 'dashboard' %}active{% endif %}">
+              <div class="sidebar-nav-left">
+                <span class="nav-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+                </span>
+                <span class="nav-item-text">Báo cáo Tài chính</span>
+              </div>
+            </a>
+
+            <a href="/workspaces/{{ workspace.id }}/rag" class="sidebar-nav-item {% if active_page == 'rag' %}active{% endif %}">
+              <div class="sidebar-nav-left">
+                <span class="nav-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
+                </span>
+                <span class="nav-item-text">Trợ lý Tư vấn Thuế</span>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <div class="sidebar-resizer" id="sidebar-resizer" title="Kéo để thay đổi độ rộng"></div>
+    {% endif %}
+
+    <!-- MAIN PAGE CONTENT -->
+    <main class="app-main">
+      {% block content %}{% endblock %}
+    </main>
+
+  </div>
+
+</div>
+
+<!-- SETTINGS & ACCOUNTANT PROFILE MODAL -->
+<div class="modal-overlay" id="settings-profile-modal">
+  <div class="modal-card" style="max-width:540px; padding:0;">
+    <div class="modal-header">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--primary-color);">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <h3 style="font-size:1rem; font-weight:700; margin:0; color:var(--text-primary);">Cài đặt &amp; Quản trị Doanh nghiệp</h3>
+      </div>
+      <button class="btn btn-sm" onclick="closeSettingsModal()" style="padding:0 8px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+    </div>
+
+    <!-- TAB HEADERS -->
+    <div style="display:flex; border-bottom:1px solid var(--border-color); background:var(--bg-canvas); padding:0 16px; gap:6px;">
+      <button type="button" id="tab-btn-profile" class="settings-nav-tab active" onclick="switchSettingsTab('profile')">Hồ sơ &amp; Bảo mật</button>
+      <button type="button" id="tab-btn-features" class="settings-nav-tab" onclick="switchSettingsTab('features')">Tính năng</button>
+      <button type="button" id="tab-btn-members" class="settings-nav-tab" onclick="switchSettingsTab('members')">Thành viên &amp; Mã mời</button>
+    </div>
+
+    <div class="modal-body" style="padding:20px; gap:16px;">
+      <!-- TAB 1: PROFILE & SECURITY -->
+      <div id="tab-pane-profile" class="settings-pane active">
+        <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:10px; letter-spacing:0.4px;">
+          Thông tin tài khoản
+        </div>
+        <div style="display:flex; align-items:center; gap:12px; padding:12px; background:var(--bg-canvas); border:1px solid var(--border-color); border-radius:var(--radius-md); margin-bottom:12px;">
+          <div id="modal-user-initials" style="width:40px; height:40px; border-radius:50%; background:var(--primary-color); color:#fff; font-weight:700; font-size:0.9rem; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+            {{ current_user.initials|default('KT') }}
+          </div>
+          <div style="min-width:0; flex:1;">
+            <div id="modal-user-name-display" style="font-weight:700; font-size:0.9rem; color:var(--text-primary);">{{ current_user.full_name|default('Kế toán viên') }}</div>
+            <div style="font-size:0.76rem; color:var(--text-secondary);">Vai trò: <strong>{{ current_user.role_label|default('Quản trị viên') }}</strong></div>
+          </div>
+          <button type="button" class="btn btn-sm" style="color:var(--danger-color); border-color:var(--danger-color); font-size:0.76rem; padding:4px 10px;" onclick="logoutSystem()">
+            Đăng xuất
+          </button>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px;">
+          <div>
+            <label style="display:block; font-size:0.74rem; font-weight:600; color:var(--text-secondary); margin-bottom:4px;">Họ và tên</label>
+            <input type="text" id="setting-user-fullname" class="form-control" style="width:100%;" value="{{ current_user.full_name|default('') }}" />
+          </div>
+          <div>
+            <label style="display:block; font-size:0.74rem; font-weight:600; color:var(--text-secondary); margin-bottom:4px;">Email liên hệ</label>
+            <input type="email" id="setting-user-email" class="form-control" style="width:100%;" value="{{ current_user.email|default('') }}" />
+          </div>
+        </div>
+
+        <!-- CHANGE PASSWORD SECTION -->
+        <div style="border-top:1px solid var(--border-subtle); padding-top:14px;">
+          <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:10px; letter-spacing:0.4px;">
+            Đổi mật khẩu bảo mật
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+            <div>
+              <label style="display:block; font-size:0.74rem; font-weight:600; color:var(--text-secondary); margin-bottom:4px;">Mật khẩu hiện tại</label>
+              <input type="password" id="setting-old-password" class="form-control" style="width:100%;" placeholder="••••••••" />
+            </div>
+            <div>
+              <label style="display:block; font-size:0.74rem; font-weight:600; color:var(--text-secondary); margin-bottom:4px;">Mật khẩu mới</label>
+              <input type="password" id="setting-new-password" class="form-control" style="width:100%;" placeholder="Tối thiểu 8 ký tự" />
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm" style="font-size:0.76rem;" onclick="submitChangePassword()">
+            Cập nhật mật khẩu
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 2: FEATURES -->
+      <div id="tab-pane-features" class="settings-pane" style="display:none;">
+        <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:12px; letter-spacing:0.4px;">
+          Tùy chỉnh tính năng trích xuất &amp; kiểm toán
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+            <div>
+              <div style="font-size:0.82rem; font-weight:600; color:var(--text-primary);">Tự động trích xuất ngay khi tải lên</div>
+              <div style="font-size:0.73rem; color:var(--text-muted);">Tự động bóc tách số liệu và phân tích báo cáo ngay sau khi nạp tệp</div>
+            </div>
+            <label class="mint-switch">
+              <input type="checkbox" id="toggle-auto-extract" checked />
+              <span class="mint-slider"></span>
+            </label>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+            <div>
+              <div style="font-size:0.82rem; font-weight:600; color:var(--text-primary);">Cảnh báo kiểm tra quy định thuế</div>
+              <div style="font-size:0.73rem; color:var(--text-muted);">Hiển thị lưu ý thanh toán không dùng tiền mặt và tính hợp lệ chi phí (Rule Pack 2026: Luật 48/2024, NĐ 181/2025, NĐ 320/2025, NĐ 254/2026)</div>
+            </div>
+            <label class="mint-switch">
+              <input type="checkbox" id="toggle-tax-warnings" checked />
+              <span class="mint-slider"></span>
+            </label>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+            <div>
+              <div style="font-size:0.82rem; font-weight:600; color:var(--text-primary);">Phát hiện hóa đơn trùng lặp</div>
+              <div style="font-size:0.73rem; color:var(--text-muted);">Cảnh báo nếu số hóa đơn hoặc mã băm tệp đã từng được xử lý</div>
+            </div>
+            <label class="mint-switch">
+              <input type="checkbox" id="toggle-duplicate-check" checked />
+              <span class="mint-slider"></span>
+            </label>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+            <div>
+              <div style="font-size:0.82rem; font-weight:600; color:var(--text-primary);">Trợ giúp AI Cloud cho chứng từ khó (Tùy chọn)</div>
+              <div style="font-size:0.73rem; color:var(--text-muted);">Mặc định <strong>TẮT</strong> để bảo mật 100% nội bộ. Bật nếu cần đọc chữ viết tay hoặc bản chụp quá mờ.</div>
+            </div>
+            <label class="mint-switch">
+              <input type="checkbox" id="toggle-enable-cloud-ai" />
+              <span class="mint-slider"></span>
+            </label>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+            <div>
+              <div style="font-size:0.82rem; font-weight:600; color:var(--text-primary);">Giao diện nền tối (Dark Mode)</div>
+              <div style="font-size:0.73rem; color:var(--text-muted);">Chuyển đổi giữa phong cách Kem Sáng và Nền Tối</div>
+            </div>
+            <label class="mint-switch">
+              <input type="checkbox" id="toggle-dark-mode" onchange="toggleThemeFromSwitch(this.checked)" />
+              <span class="mint-slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: MEMBERS & INVITE CODE -->
+      <div id="tab-pane-members" class="settings-pane" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <div>
+            <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); letter-spacing:0.4px;">
+              Mã mời Doanh nghiệp (Enterprise Invite Code)
+            </div>
+            <div style="font-size:0.73rem; color:var(--text-muted);">Cung cấp mã này cho kế toán viên mới để đăng ký tham gia</div>
+          </div>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; background:var(--bg-canvas); border:1px solid var(--border-color); border-radius:var(--radius-md); margin-bottom:16px;">
+          <code id="display-workspace-invite" style="font-family:'JetBrains Mono', monospace; font-size:0.95rem; font-weight:700; color:var(--primary-color); letter-spacing:0.06em; flex:1;">
+            {{ workspace.invite_code|default('INVITE-A12D0362') if workspace else '--' }}
+          </code>
+          <button type="button" class="btn btn-sm" onclick="copyInviteCode()" style="font-size:0.74rem; padding:4px 10px;">
+            Sao chép mã
+          </button>
+        </div>
+
+        <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:8px; letter-spacing:0.4px;">
+          Danh sách thành viên
+        </div>
+
+        <div style="max-height:180px; overflow-y:auto; border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
+          <table style="width:100%; border-collapse:collapse; text-align:left;">
+            <thead>
+              <tr style="background:var(--bg-canvas); font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; border-bottom:1px solid var(--border-subtle);">
+                <th style="padding:8px 10px;">Thành viên</th>
+                <th style="padding:8px 10px;">Vai trò</th>
+                <th style="padding:8px 10px; text-align:right;">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="members-list-tbody">
+              <tr>
+                <td colspan="3" style="text-align:center; padding:16px; color:var(--text-muted); font-size:0.78rem;">
+                  Đang tải danh sách thành viên...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn btn-sm" onclick="closeSettingsModal()">Đóng</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-save-settings" onclick="saveSettingsAndProfile()">Lưu thay đổi</button>
+    </div>
+  </div>
+</div>
+
+<style>
+.settings-nav-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.settings-nav-tab:hover {
+  color: var(--text-primary);
+}
+.settings-nav-tab.active {
+  color: var(--primary-color);
+  border-bottom-color: var(--primary-color);
+}
+</style>
+
+<!-- TOAST SHELF -->
+<div class="toast-shelf" id="toast-shelf"></div>
+
+<!-- BASE SCRIPTS -->
+<script>
+  const ACTIVE_PAGE = "{{ active_page|default('explorer') }}";
+  const CURRENT_WS_ID = "{{ workspace.id if workspace else '' }}";
+
+  window.WorkspaceSettings = {
+    auto_extract: localStorage.getItem('vninvoice_auto_extract') !== 'false',
+    tax_warnings: localStorage.getItem('vninvoice_tax_warnings') !== 'false',
+    duplicate_check: localStorage.getItem('vninvoice_duplicate_check') !== 'false',
+    enable_cloud_ai: localStorage.getItem('vninvoice_enable_cloud_ai') === 'true',
+  };
+
+  window.getWorkspaceSetting = function(key, fallback = true) {
+    return key in window.WorkspaceSettings ? window.WorkspaceSettings[key] : fallback;
+  };
+
+  function switchWorkspaceRoute(newWsId) {
+    if (!newWsId) return;
+    if (ACTIVE_PAGE === 'reconcile') window.location.href = `/workspaces/${newWsId}/reconcile`;
+    else if (ACTIVE_PAGE === 'exports') window.location.href = `/workspaces/${newWsId}/exports`;
+    else if (ACTIVE_PAGE === 'dashboard') window.location.href = `/workspaces/${newWsId}/dashboard`;
+    else if (ACTIVE_PAGE === 'rag') window.location.href = `/workspaces/${newWsId}/rag`;
+    else window.location.href = `/workspaces/${newWsId}/explorer`;
+  }
+
+  function toggleThemeFromSwitch(isDark) {
+    const next = isDark ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('vninvoice_theme', next);
+  }
+
+  if (localStorage.getItem('vninvoice_theme')) {
+    document.documentElement.setAttribute('data-theme', localStorage.getItem('vninvoice_theme'));
+  }
+
+  function toggleSidebar() {
+    const sidebar = document.getElementById('app-sidebar');
+    if (!sidebar) return;
+    sidebar.classList.toggle('collapsed');
+    localStorage.setItem('vninvoice_sidebar_collapsed', sidebar.classList.contains('collapsed') ? '1' : '0');
+  }
+
+  function toggleSidebarSection(sectionKey) {
+    const el = document.querySelector(`.sidebar-section[data-section="${sectionKey}"]`);
+    if (!el) return;
+    el.classList.toggle('is-collapsed');
+    localStorage.setItem(`vninvoice_sec_${sectionKey}`, el.classList.contains('is-collapsed') ? '1' : '0');
+  }
+
+  function handleSidebarCategoryClick(ev, filterKey, label) {
+    if (ACTIVE_PAGE === 'explorer' && typeof selectSidebarCategory === 'function') {
+      ev.preventDefault();
+      selectSidebarCategory(filterKey, label);
+      return false;
+    }
+    return true;
+  }
+
+  // Restore sidebar width, collapse state, and section states
+  (function initSidebarLayout() {
+    const sb = document.getElementById('app-sidebar');
+    const resizer = document.getElementById('sidebar-resizer');
+    if (!sb) return;
+
+    const savedWidth = parseInt(localStorage.getItem('vninvoice_sidebar_width') || '', 10);
+    if (savedWidth >= 190 && savedWidth <= 400) {
+      sb.style.setProperty('--sidebar-width', savedWidth + 'px');
+    }
+    if (localStorage.getItem('vninvoice_sidebar_collapsed') === '1') {
+      sb.classList.add('collapsed');
+    }
+    document.querySelectorAll('.sidebar-section[data-section]').forEach(sec => {
+      const key = sec.getAttribute('data-section');
+      if (localStorage.getItem(`vninvoice_sec_${key}`) === '1') {
+        sec.classList.add('is-collapsed');
+      }
+    });
+
+    if (resizer) {
+      let dragging = false;
+      resizer.addEventListener('mousedown', e => {
+        if (sb.classList.contains('collapsed')) return;
+        dragging = true;
+        sb.classList.add('resizing');
+        resizer.classList.add('active');
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+        e.preventDefault();
+      });
+      window.addEventListener('mousemove', e => {
+        if (!dragging) return;
+        const clamped = Math.max(190, Math.min(400, e.clientX));
+        sb.style.setProperty('--sidebar-width', clamped + 'px');
+      });
+      window.addEventListener('mouseup', () => {
+        if (!dragging) return;
+        dragging = false;
+        sb.classList.remove('resizing');
+        resizer.classList.remove('active');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        const w = Math.round(sb.getBoundingClientRect().width);
+        if (w >= 190 && w <= 400) {
+          localStorage.setItem('vninvoice_sidebar_width', String(w));
+        }
+      });
+    }
+  })();
+
+  window.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
+      e.preventDefault();
+      toggleSidebar();
+    }
+  });
+
+  function switchSettingsTab(tab) {
+    document.querySelectorAll('.settings-nav-tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.settings-pane').forEach(p => p.style.display = 'none');
+
+    const activeBtn = document.getElementById(`tab-btn-${tab}`);
+    const activePane = document.getElementById(`tab-pane-${tab}`);
+    if (activeBtn) activeBtn.classList.add('active');
+    if (activePane) activePane.style.display = 'block';
+
+    if (tab === 'members') {
+      loadWorkspaceMembers();
+    }
+  }
+
+  async function logoutSystem() {
+    if (!confirm('Bạn có chắc chắn muốn đăng xuất an toàn khỏi hệ thống?')) return;
+    try {
+      await fetch('/api/v1/auth/logout', { method: 'POST' });
+    } catch (e) {}
+    window.location.href = '/login';
+  }
+
+  async function submitChangePassword() {
+    const oldPw = document.getElementById('setting-old-password').value;
+    const newPw = document.getElementById('setting-new-password').value;
+    if (!oldPw || !newPw) {
+      showToast('Vui lòng nhập mật khẩu hiện tại và mật khẩu mới.', 'danger');
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ old_password: oldPw, new_password: newPw })
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.message || 'Đổi mật khẩu thất bại', 'danger');
+      } else {
+        showToast('Đổi mật khẩu an toàn thành công!');
+        document.getElementById('setting-old-password').value = '';
+        document.getElementById('setting-new-password').value = '';
+      }
+    } catch (e) {
+      showToast('Lỗi kết nối khi đổi mật khẩu.', 'danger');
+    }
+  }
+
+  function copyInviteCode() {
+    const code = document.getElementById('display-workspace-invite').textContent.trim();
+    if (code && code !== '--') {
+      navigator.clipboard.writeText(code);
+      showToast(`Đã sao chép mã mời: ${code}`);
+    }
+  }
+
+  async function loadWorkspaceMembers() {
+    const tbody = document.getElementById('members-list-tbody');
+    const inviteEl = document.getElementById('display-workspace-invite');
+    if (!CURRENT_WS_ID || !tbody) return;
+
+    try {
+      const res = await fetch(`/api/v1/workspaces/${CURRENT_WS_ID}/members`);
+      const json = await res.json();
+      if (json.status === 'success' && json.data) {
+        if (inviteEl && json.data.invite_code) {
+          inviteEl.textContent = json.data.invite_code;
+        }
+        const members = json.data.members || [];
+        if (members.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; padding:14px; color:var(--text-muted); font-size:0.78rem;">Chưa có thành viên nào.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = members.map(m => `
+          <tr style="border-bottom:1px solid var(--border-subtle); font-size:0.78rem;">
+            <td style="padding:8px 10px;">
+              <div style="font-weight:600; color:var(--text-primary);">${m.full_name || 'Thành viên'}</div>
+              <div style="font-size:0.72rem; color:var(--text-muted);">${m.email}</div>
+            </td>
+            <td style="padding:8px 10px;">
+              <select class="form-control" style="font-size:0.74rem; padding:2px 6px; height:28px;" onchange="changeMemberRole('${m.id}', this.value)">
+                <option value="admin" ${m.role === 'admin' ? 'selected' : ''}>Quản trị viên</option>
+                <option value="chief" ${m.role === 'chief' ? 'selected' : ''}>Kế toán trưởng</option>
+                <option value="auditor" ${m.role === 'auditor' ? 'selected' : ''}>Kiểm toán viên</option>
+                <option value="accountant" ${m.role === 'accountant' ? 'selected' : ''}>Kế toán viên</option>
+                <option value="viewer" ${m.role === 'viewer' ? 'selected' : ''}>Chỉ xem</option>
+              </select>
+            </td>
+            <td style="padding:8px 10px; text-align:right;">
+              <button class="btn btn-sm" style="color:var(--danger-color); padding:3px 6px;" onclick="removeMember('${m.id}')" title="Xóa thành viên">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+              </button>
+            </td>
+          </tr>
+        `).join('');
+      } else {
+        tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding:14px; color:var(--text-muted); font-size:0.78rem;">${json.message || 'Không thể tải thành viên'}</td></tr>`;
+      }
+    } catch (e) {
+      tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; padding:14px; color:var(--text-muted); font-size:0.78rem;">Lỗi kết nối khi tải thành viên.</td></tr>';
+    }
+  }
+
+  async function changeMemberRole(targetUserId, newRole) {
+    if (!CURRENT_WS_ID) return;
+    try {
+      const res = await fetch(`/api/v1/workspaces/${CURRENT_WS_ID}/members/${targetUserId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: newRole })
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.message || 'Không có quyền cập nhật vai trò', 'danger');
+        loadWorkspaceMembers();
+      } else {
+        showToast('Đã cập nhật vai trò thành viên thành công!');
+      }
+    } catch (e) {
+      showToast('Lỗi cập nhật vai trò thành viên.', 'danger');
+    }
+  }
+
+  async function removeMember(targetUserId) {
+    if (!CURRENT_WS_ID) return;
+    if (!confirm('Bạn có chắc chắn muốn xóa thành viên này khỏi Không gian làm việc?')) return;
+    try {
+      const res = await fetch(`/api/v1/workspaces/${CURRENT_WS_ID}/members/${targetUserId}`, {
+        method: 'DELETE'
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json.message || 'Không thể xóa thành viên', 'danger');
+      } else {
+        showToast('Đã xóa thành viên khỏi Không gian làm việc.');
+        loadWorkspaceMembers();
+      }
+    } catch (e) {
+      showToast('Lỗi kết nối máy chủ.', 'danger');
+    }
+  }
+
+  async function openSettingsModal() {
+    const modal = document.getElementById('settings-profile-modal');
+    if (!modal) return;
+    modal.style.display = 'flex';
+
+    // Reset to profile tab
+    switchSettingsTab('profile');
+
+    document.getElementById('toggle-dark-mode').checked = (document.documentElement.getAttribute('data-theme') === 'dark');
+    document.getElementById('toggle-auto-extract').checked = window.WorkspaceSettings.auto_extract;
+    document.getElementById('toggle-tax-warnings').checked = window.WorkspaceSettings.tax_warnings;
+    document.getElementById('toggle-duplicate-check').checked = window.WorkspaceSettings.duplicate_check;
+    const cloudEl = document.getElementById('toggle-enable-cloud-ai');
+    if (cloudEl) cloudEl.checked = !!window.WorkspaceSettings.enable_cloud_ai;
+
+    try {
+      const res = await fetch('/api/v1/profile');
+      const json = await res.json();
+      if (json.success && json.data) {
+        document.getElementById('setting-user-fullname').value = json.data.full_name || '';
+        document.getElementById('setting-user-email').value = json.data.email || '';
+        document.getElementById('modal-user-name-display').textContent = json.data.full_name || 'Kế toán viên';
+        document.getElementById('modal-user-initials').textContent = json.data.initials || 'KT';
+      }
+      if (CURRENT_WS_ID) {
+        const wsRes = await fetch(`/api/v1/workspaces/${CURRENT_WS_ID}/settings`);
+        const wsJson = await wsRes.json();
+        if (wsJson.success && wsJson.data) {
+          window.WorkspaceSettings = wsJson.data;
+          document.getElementById('toggle-auto-extract').checked = !!wsJson.data.auto_extract;
+          document.getElementById('toggle-tax-warnings').checked = !!wsJson.data.tax_warnings;
+          document.getElementById('toggle-duplicate-check').checked = !!wsJson.data.duplicate_check;
+          if (cloudEl) cloudEl.checked = !!wsJson.data.enable_cloud_ai;
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load settings:', e);
+    }
+  }
+
+  function closeSettingsModal() {
+    const modal = document.getElementById('settings-profile-modal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  async function saveSettingsAndProfile() {
+    const btn = document.getElementById('btn-save-settings');
+    const fullName = document.getElementById('setting-user-fullname').value.trim();
+    const email = document.getElementById('setting-user-email').value.trim();
+    const autoExtract = document.getElementById('toggle-auto-extract').checked;
+    const taxWarnings = document.getElementById('toggle-tax-warnings').checked;
+    const dupCheck = document.getElementById('toggle-duplicate-check').checked;
+    const enableCloudAi = !!document.getElementById('toggle-enable-cloud-ai')?.checked;
+
+    window.WorkspaceSettings = {
+      auto_extract: autoExtract,
+      tax_warnings: taxWarnings,
+      duplicate_check: dupCheck,
+      enable_cloud_ai: enableCloudAi,
+    };
+    localStorage.setItem('vninvoice_auto_extract', String(autoExtract));
+    localStorage.setItem('vninvoice_tax_warnings', String(taxWarnings));
+    localStorage.setItem('vninvoice_duplicate_check', String(dupCheck));
+    localStorage.setItem('vninvoice_enable_cloud_ai', String(enableCloudAi));
+
+    btn.disabled = true;
+    btn.textContent = 'Đang lưu...';
+    try {
+      if (fullName) {
+        const pRes = await fetch('/api/v1/profile', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ full_name: fullName, email: email })
+        });
+        const pJson = await pRes.json();
+        if (pJson.success && pJson.data) {
+          const avatar = document.getElementById('header-user-avatar');
+          if (avatar) {
+            avatar.textContent = pJson.data.initials || 'KT';
+            avatar.title = `${pJson.data.full_name} (${pJson.data.role_label})`;
+          }
+          document.getElementById('modal-user-name-display').textContent = pJson.data.full_name;
+          document.getElementById('modal-user-initials').textContent = pJson.data.initials;
+        }
+      }
+      if (CURRENT_WS_ID) {
+        await fetch(`/api/v1/workspaces/${CURRENT_WS_ID}/settings`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(window.WorkspaceSettings)
+        });
+      }
+      showToast('Đã lưu cài đặt và thông tin kế toán!');
+      closeSettingsModal();
+    } catch (e) {
+      showToast('Lỗi khi lưu cài đặt: ' + e.message, 'danger');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Lưu thay đổi';
+    }
+  }
+
+  function showToast(message, type = 'info') {
+    const shelf = document.getElementById('toast-shelf');
+    if (!shelf) return;
+    const toast = document.createElement('div');
+    toast.className = 'toast-item';
+    const label = document.createElement('span');
+    label.textContent = message;
+    toast.appendChild(label);
+    shelf.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(10px)';
+      toast.style.transition = 'all 0.2s';
+      setTimeout(() => toast.remove(), 200);
+    }, 3200);
+  }
+</script>
+
+{% block extra_js %}{% endblock %}
+
+</body>
+</html>

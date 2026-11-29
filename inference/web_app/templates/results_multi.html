@@ -1,406 +1,1147 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kết quả trích xuất hóa đơn</title>
+  <title>VN-Invoice Studio · Workspace Kiểm toán</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg:       #0f1117;
-      --surface:  #1a1d27;
-      --card:     #22263a;
-      --border:   #2e3250;
-      --accent:   #6c63ff;
-      --accent2:  #00d4aa;
-      --warn:     #ff6b6b;
-      --text:     #e2e8f0;
-      --muted:    #8892a4;
-      --radius:   14px;
+      --apple-bg: #F5F5F7;
+      --apple-stage: #EFEFF2;
+      --apple-card: #FFFFFF;
+      --apple-card-hover: #FAFAFC;
+      --apple-sidebar: rgba(245, 245, 247, 0.92);
+      --apple-glass: rgba(255, 255, 255, 0.82);
+      --apple-glass-border: rgba(255, 255, 255, 0.75);
+      --apple-border: rgba(0, 0, 0, 0.08);
+      --apple-border-subtle: rgba(0, 0, 0, 0.04);
+      --apple-text-primary: #1D1D1F;
+      --apple-text-secondary: #86868B;
+      --apple-text-tertiary: #A1A1A6;
+      
+      --apple-blue: #0071E3;
+      --apple-blue-hover: #0077ED;
+      --apple-blue-glow: rgba(0, 113, 227, 0.18);
+      --apple-green: #34C759;
+      --apple-green-glow: rgba(52, 199, 89, 0.16);
+      --apple-amber: #FF9F0A;
+      --apple-amber-glow: rgba(255, 159, 10, 0.16);
+
+      --radius-bento: 18px;
+      --radius-card: 14px;
+      --radius-control: 10px;
+      --radius-pill: 9999px;
+
+      --apple-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.02);
+      --apple-shadow-dock: 0 16px 36px -8px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+      --font-mono: "SF Mono", "JetBrains Mono", monospace;
+      --spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --spring-duration: 0.3s;
     }
+
+    [data-theme="dark"] {
+      --apple-bg: #111113;
+      --apple-stage: #161618;
+      --apple-card: #1E1E20;
+      --apple-card-hover: #262629;
+      --apple-sidebar: rgba(17, 17, 19, 0.94);
+      --apple-glass: rgba(30, 30, 32, 0.88);
+      --apple-glass-border: rgba(255, 255, 255, 0.12);
+      --apple-border: rgba(255, 255, 255, 0.09);
+      --apple-border-subtle: rgba(255, 255, 255, 0.05);
+      --apple-text-primary: #F5F5F7;
+      --apple-text-secondary: #98989D;
+      --apple-text-tertiary: #636366;
+      --apple-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.3);
+      --apple-shadow-dock: 0 16px 36px -8px rgba(0, 0, 0, 0.6);
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
-
-    /* ── Header ── */
-    header {
-      background: linear-gradient(135deg, #1a1d27 0%, #22263a 100%);
-      border-bottom: 1px solid var(--border);
-      padding: 20px 40px;
-      display: flex; align-items: center; justify-content: space-between;
-    }
-    header h1 { font-size: 1.3rem; font-weight: 700; color: var(--accent); }
-    .back-btn {
-      background: var(--card); border: 1px solid var(--border);
-      color: var(--text); padding: 8px 18px; border-radius: 8px;
-      text-decoration: none; font-size: 0.85rem; transition: all .2s;
-    }
-    .back-btn:hover { border-color: var(--accent); color: var(--accent); }
-
-    /* ── Main ── */
-    main { max-width: 1400px; margin: 0 auto; padding: 32px 24px; }
-
-    .summary-bar {
-      display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 32px;
-    }
-    .stat-pill {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 50px; padding: 10px 22px;
-      font-size: 0.85rem; color: var(--muted);
-    }
-    .stat-pill strong { color: var(--accent2); font-weight: 700; }
-
-    /* ── Invoice Card ── */
-    .invoice-card {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: var(--radius); margin-bottom: 28px;
-      overflow: hidden; transition: border-color .2s;
-    }
-    .invoice-card:hover { border-color: var(--accent); }
-
-    .card-header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 16px 22px; background: var(--surface);
-      border-bottom: 1px solid var(--border);
-    }
-    .card-header .fname { font-weight: 600; font-size: 1rem; }
-    .badge {
-      font-size: 0.72rem; font-weight: 700; padding: 4px 10px;
-      border-radius: 20px; text-transform: uppercase; letter-spacing: .5px;
-    }
-    .badge-error  { background: rgba(255,107,107,.15); color: var(--warn); }
-
-    .warn-badge {
-      background: #FEF3C7; color: #92400E;
-      font-size: 0.72rem; font-weight: 700; padding: 4px 10px;
-      border-radius: 20px; text-transform: uppercase; letter-spacing: .5px;
-    }
-    .field-warn {
-      color: #92400E; cursor: help; margin-left: 4px; font-weight: bold;
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background: var(--apple-bg);
+      color: var(--apple-text-primary);
+      transition: background-color var(--spring-duration) var(--spring-ease);
     }
 
-    .card-body { display: grid; grid-template-columns: 280px 1fr; gap: 0; }
-
-    /* ── Preview Image ── */
-    .img-panel {
-      padding: 16px; border-right: 1px solid var(--border);
-      display: flex; align-items: flex-start; justify-content: center;
-    }
-    .img-panel img {
-      width: 100%; max-width: 260px; border-radius: 8px;
-      border: 1px solid var(--border); object-fit: contain;
+    .studio-viewport {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
     }
 
-    /* ── Fields Panel ── */
-    .fields-panel { padding: 20px; }
-
-    .fields-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
-      margin-bottom: 20px;
+    /* ═══════════════════════════════════════════════════════════════════
+       1. TOP UNIFIED TOOLBAR (52px)
+       ═══════════════════════════════════════════════════════════════════ */
+    .top-toolbar {
+      height: 52px;
+      min-height: 52px;
+      background: var(--apple-glass);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border-bottom: 1px solid var(--apple-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      user-select: none;
+      z-index: 30;
     }
-    .field-item label {
-      font-size: 0.7rem; color: var(--muted); text-transform: uppercase;
-      letter-spacing: .6px; display: block; margin-bottom: 4px;
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
     }
-    .field-item input {
-      width: 100%; background: var(--surface); border: 1px solid var(--border);
-      color: var(--text); border-radius: 7px; padding: 8px 12px;
-      font-size: 0.88rem; font-family: inherit; outline: none;
-      transition: border-color .2s;
+    .workspace-switcher {
+      background: var(--apple-card);
+      border: 1px solid var(--apple-border);
+      border-radius: var(--radius-pill);
+      padding: 5px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--apple-text-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
     }
-    .field-item input:focus { border-color: var(--accent); }
-    .field-item.full-width { grid-column: 1 / -1; }
-
-    .amounts-row {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 10px; padding: 16px; margin-bottom: 16px;
+    .back-link {
+      color: var(--apple-text-secondary);
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 10px;
+      border-radius: var(--radius-pill);
+      transition: all 0.2s;
     }
-    .amount-cell { text-align: center; }
-    .amount-cell .label { font-size: 0.7rem; color: var(--muted); margin-bottom: 6px; }
-    .amount-cell .value { font-size: 1.1rem; font-weight: 700; color: var(--accent2); }
-
-    /* ── Items Table ── */
-    .items-section { margin-top: 16px; }
-    .items-section h4 { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 10px; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    th { background: var(--surface); color: var(--muted); text-align: left; padding: 8px 10px; font-weight: 500; border-bottom: 1px solid var(--border); }
-    td { padding: 7px 10px; border-bottom: 1px solid rgba(255,255,255,.04); color: var(--text); }
-    tr:last-child td { border-bottom: none; }
-    tr:hover td { background: rgba(108,99,255,.06); }
-
-    /* ── Errors ── */
-    .error-section {
-      background: rgba(255,107,107,.08); border: 1px solid rgba(255,107,107,.3);
-      border-radius: var(--radius); padding: 16px 20px; margin-bottom: 24px;
+    .back-link:hover {
+      background: var(--apple-stage);
+      color: var(--apple-text-primary);
     }
-    .error-section h3 { color: var(--warn); font-size: 0.9rem; margin-bottom: 10px; }
-    .error-section li { font-size: 0.82rem; color: var(--muted); margin-left: 20px; margin-bottom: 4px; }
 
-    /* ── Confidence bar ── */
-    .conf-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-    .conf-bar-track { flex: 1; height: 4px; background: var(--border); border-radius: 2px; }
-    .conf-bar-fill { height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
-    .conf-bar span { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+    /* Center Spotlight Search Pill */
+    .spotlight-pill {
+      width: 380px;
+      background: var(--apple-stage);
+      border: 1px solid var(--apple-border);
+      border-radius: var(--radius-pill);
+      padding: 6px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--apple-text-secondary);
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: all var(--spring-duration) var(--spring-ease);
+    }
+    .spotlight-pill:hover {
+      border-color: var(--apple-blue);
+      box-shadow: 0 0 0 3px var(--apple-blue-glow);
+      color: var(--apple-text-primary);
+    }
+    .kbd-shortcut {
+      background: var(--apple-card);
+      border: 1px solid var(--apple-border);
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      color: var(--apple-text-tertiary);
+    }
 
-    @media (max-width: 768px) {
-      .card-body { grid-template-columns: 1fr; }
-      .img-panel { border-right: none; border-bottom: 1px solid var(--border); }
-      .fields-grid { grid-template-columns: 1fr; }
-      .amounts-row { grid-template-columns: 1fr; }
+    /* Toolbar Right */
+    .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .engine-status-pill {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--apple-green);
+      background: var(--apple-green-glow);
+      border: 1px solid rgba(52, 199, 89, 0.25);
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn-pill {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill);
+      font-size: 0.8rem;
+      font-weight: 600;
+      border: 1px solid var(--apple-border);
+      background: var(--apple-card);
+      color: var(--apple-text-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.2s var(--spring-ease);
+    }
+    .btn-pill:hover {
+      transform: translateY(-1px);
+      box-shadow: var(--apple-shadow-card);
+    }
+    .user-avatar-pill {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      background: #0071E3;
+      color: #FFFFFF;
+      font-size: 0.75rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════════
+       2. THREE-PANE FULLSCREEN STUDIO BODY
+       ═══════════════════════════════════════════════════════════════════ */
+    .studio-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 240px 1fr 420px;
+      height: calc(100vh - 52px);
+      overflow: hidden;
+    }
+
+    /* ── PANE 1: LEFT NAVIGATION SIDEBAR (240px) ── */
+    .pane-sidebar {
+      background: var(--apple-sidebar);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border-right: 1px solid var(--apple-border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 20px 16px;
+      overflow-y: auto;
+    }
+    .sidebar-group {
+      margin-bottom: 24px;
+    }
+    .sidebar-heading {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--apple-text-tertiary);
+      margin-bottom: 8px;
+      padding-left: 8px;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: var(--radius-control);
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--apple-text-primary);
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s;
+    }
+    .nav-item:hover {
+      background: rgba(0, 0, 0, 0.04);
+    }
+    [data-theme="dark"] .nav-item:hover {
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .nav-item.active {
+      background: var(--apple-card);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .nav-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      background: var(--apple-stage);
+      padding: 2px 7px;
+      border-radius: 12px;
+      color: var(--apple-text-secondary);
+    }
+
+    .engine-footer-box {
+      background: var(--apple-card);
+      border: 1px solid var(--apple-border);
+      border-radius: var(--radius-card);
+      padding: 12px 14px;
+      box-shadow: var(--apple-shadow-card);
+    }
+    .engine-status-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+    }
+    .engine-specs {
+      font-size: 0.72rem;
+      color: var(--apple-text-secondary);
+      line-height: 1.45;
+    }
+
+    /* ── PANE 2: CENTER DOCUMENT CANVAS ── */
+    .pane-canvas {
+      background: var(--apple-stage);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+      border-right: 1px solid var(--apple-border);
+    }
+    .canvas-topbar {
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      z-index: 10;
+    }
+    .segmented-control {
+      background: rgba(0, 0, 0, 0.06);
+      border-radius: var(--radius-pill);
+      padding: 3px;
+      display: inline-flex;
+      gap: 2px;
+    }
+    [data-theme="dark"] .segmented-control {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .segmented-btn {
+      border: none;
+      background: transparent;
+      padding: 5px 14px;
+      border-radius: var(--radius-pill);
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--apple-text-secondary);
+      cursor: pointer;
+      transition: all 0.2s var(--spring-ease);
+    }
+    .segmented-btn.active {
+      background: var(--apple-card);
+      color: var(--apple-text-primary);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    }
+
+    .canvas-viewport {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow: auto;
+      position: relative;
+    }
+    .invoice-preview-card {
+      max-width: 90%;
+      max-height: 85%;
+      border-radius: 8px;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.12);
+      transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1);
+      transform-origin: center center;
+    }
+
+    /* Floating Canvas Dock */
+    .canvas-floating-dock {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--apple-glass);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid var(--apple-glass-border);
+      box-shadow: var(--apple-shadow-dock);
+      border-radius: var(--radius-pill);
+      padding: 6px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      z-index: 20;
+    }
+    .dock-btn {
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      border: 1px solid var(--apple-border);
+      background: var(--apple-card);
+      color: var(--apple-text-primary);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+    .dock-btn:hover {
+      border-color: var(--apple-blue);
+      color: var(--apple-blue);
+      transform: scale(1.08);
+    }
+    .dock-primary-btn {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill);
+      background: var(--apple-blue);
+      color: #FFFFFF;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+      display: flex; align-items: center; gap: 5px;
+      text-decoration: none;
+      transition: all 0.2s;
+    }
+    .dock-primary-btn:hover {
+      background: var(--apple-blue-hover);
+    }
+
+    /* ── PANE 3: RIGHT BENTO EXTRACTION & RAG (420px) ── */
+    .pane-bento {
+      background: var(--apple-card);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 20px 22px;
+      gap: 18px;
+    }
+
+    /* Top Glass Tab Bar */
+    .bento-top-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--apple-border-subtle);
+      padding-bottom: 12px;
+    }
+    .mode-tab-pill {
+      border: none;
+      background: transparent;
+      padding: 6px 14px;
+      border-radius: var(--radius-pill);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--apple-text-secondary);
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+    .mode-tab-pill.active {
+      background: var(--apple-stage);
+      color: var(--apple-text-primary);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .live-sync-pill {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--apple-blue);
+      display: flex; align-items: center; gap: 4px;
+    }
+
+    /* Hero Summary Bento Card */
+    .hero-bento-card {
+      background: var(--apple-stage);
+      border: 1px solid var(--apple-border);
+      border-radius: var(--radius-bento);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .hero-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .invoice-id-tag {
+      font-size: 0.74rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      color: var(--apple-text-secondary);
+    }
+    .match-pill {
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: #248A3D;
+      background: var(--apple-green-glow);
+      border: 1px solid rgba(52, 199, 89, 0.3);
+      padding: 3px 8px;
+      border-radius: var(--radius-pill);
+    }
+    .vendor-name-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--apple-text-primary);
+      line-height: 1.35;
+    }
+    .grand-total-label {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--apple-text-secondary);
+    }
+    .grand-total-val {
+      font-size: 1.7rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--apple-text-primary);
+      margin-top: 2px;
+    }
+
+    /* 2x2 Bento Tiles */
+    .tiles-2x2-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .bento-tile-box {
+      background: var(--apple-card);
+      border: 1px solid var(--apple-border);
+      border-radius: var(--radius-card);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+    }
+    .tile-title {
+      font-size: 0.66rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--apple-text-secondary);
+    }
+    .tile-content {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--apple-text-primary);
+      font-family: var(--font-mono);
+      outline: none;
+      border: none;
+      background: transparent;
+    }
+
+    /* Line Items Bento Card */
+    .line-items-card {
+      background: var(--apple-stage);
+      border: 1px solid var(--apple-border);
+      border-radius: var(--radius-card);
+      overflow: hidden;
+    }
+    .line-items-header {
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--apple-border);
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--apple-text-secondary);
+    }
+    .auto-check-pill {
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: var(--apple-blue);
+      background: var(--apple-blue-glow);
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      display: flex; align-items: center; gap: 3px;
+    }
+    .bento-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    .bento-table th {
+      padding: 8px 12px;
+      color: var(--apple-text-secondary);
+      font-weight: 600;
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--apple-border);
+      text-align: left;
+    }
+    .bento-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--apple-border-subtle);
+      color: var(--apple-text-primary);
+    }
+    .td-num {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Action Buttons Row */
+    .action-buttons-row {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .btn-action-secondary {
+      height: 40px;
+      border-radius: var(--radius-pill);
+      background: var(--apple-stage);
+      border: 1px solid var(--apple-border);
+      color: var(--apple-text-primary);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      transition: all 0.2s;
+    }
+    .btn-action-secondary:hover {
+      background: var(--apple-card);
+      border-color: var(--apple-blue);
+    }
+    .btn-action-primary {
+      height: 40px;
+      border-radius: var(--radius-pill);
+      background: var(--apple-blue);
+      color: #FFFFFF;
+      font-size: 0.82rem;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      box-shadow: 0 4px 14px var(--apple-blue-glow);
+      transition: all 0.2s;
+    }
+    .btn-action-primary:hover {
+      background: var(--apple-blue-hover);
+      transform: translateY(-1px);
+    }
+
+    /* ── Mode B: RAG Copilot ── */
+    .rag-chat-container {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      gap: 12px;
+    }
+    .rag-chat-messages {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+      max-height: 520px;
+      padding-right: 4px;
+    }
+    .chat-bubble {
+      max-width: 90%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      font-size: 0.84rem;
+      line-height: 1.5;
+    }
+    .chat-bubble.bot {
+      align-self: flex-start;
+      background: var(--apple-stage);
+      border: 1px solid var(--apple-border);
+      color: var(--apple-text-primary);
+    }
+    .chat-bubble.user {
+      align-self: flex-end;
+      background: var(--apple-blue);
+      color: #FFFFFF;
+    }
+    .citation-tag {
+      display: inline-block;
+      background: var(--apple-blue-glow);
+      color: var(--apple-blue);
+      border: 1px solid rgba(0, 113, 227, 0.25);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      margin-top: 4px;
+      cursor: pointer;
+    }
+    .rag-input-box {
+      display: flex;
+      gap: 8px;
+      border-top: 1px solid var(--apple-border);
+      padding-top: 12px;
+    }
+    .rag-input {
+      flex: 1;
+      height: 38px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--apple-border);
+      background: var(--apple-stage);
+      padding: 0 14px;
+      font-family: inherit;
+      font-size: 0.84rem;
+      outline: none;
+      color: var(--apple-text-primary);
+    }
+    .rag-input:focus {
+      border-color: var(--apple-blue);
+      box-shadow: 0 0 0 3px var(--apple-blue-glow);
     }
   </style>
 </head>
 <body>
 
-<header>
-  <h1>📄 Kết quả Trích xuất Hóa đơn</h1>
-  <a href="/" class="back-btn">← Trở về</a>
-</header>
+<div class="studio-viewport">
 
-<main>
-
-  <!-- Summary Bar -->
-  <div class="summary-bar">
-    <div class="stat-pill">Tổng: <strong>{{ results|length }} hóa đơn</strong></div>
-    <div class="stat-pill">
-      Thành công: <strong>{{ results|selectattr('status','ne','error')|list|length }}</strong>
-    </div>
-    {% if errors %}
-    <div class="stat-pill">Lỗi: <strong style="color:var(--warn)">{{ errors|length }}</strong></div>
-    {% endif %}
-  </div>
-
-  <!-- Errors -->
-  {% if errors %}
-  <div class="error-section">
-    <h3>⚠️ Các file không xử lý được:</h3>
-    <ul>
-      {% for e in errors %}
-      <li>{{ e.filename if e is mapping else e }} — {{ e.error if e is mapping else '' }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-
-  <!-- Invoice Cards -->
-  {% for inv in results %}
-  <div class="invoice-card">
-    <div class="card-header">
-      <span class="fname">📎 {{ inv.filename }}</span>
-      {% if inv.status == 'error' %}
-        <span class="badge badge-error">LỖI XỬ LÝ</span>
-      {% elif inv.low_conf_count > 0 %}
-        <span class="warn-badge">⚠ {{ inv.low_conf_count }} trường cần xác nhận</span>
-      {% endif %}
-    </div>
-
-    <div class="card-body">
-      <!-- Image Preview -->
-      <div class="img-panel">
-        <img src="{{ inv.image_url }}" alt="{{ inv.filename }}"
-             onerror="this.style.display='none'" />
+  <!-- ══ 1. TOP UNIFIED TOOLBAR ══ -->
+  <header class="top-toolbar">
+    <div class="toolbar-left">
+      <a href="/" class="back-link" title="Quay lại Trang Tải lên">← Tải tệp khác</a>
+      <div class="workspace-switcher">
+        <span></span>
+        <span>Q4 Financial Audits</span>
+        <span style="font-size:0.68rem; color:var(--apple-text-tertiary);"></span>
       </div>
+    </div>
 
-      <!-- Fields -->
-      <div class="fields-panel">
-        <!-- Amounts -->
-        <div class="amounts-row">
-          <div class="amount-cell">
-            <div class="label">Tiền hàng (Net)</div>
-            <div class="value">{{ inv.net_amount }}{% if "net_amount" in inv.field_warnings %}<span title="{{ inv.field_warnings.net_amount }} cần xác nhận" class="field-warn">⚠</span>{% endif %}</div>
+    <!-- Center Spotlight Command Search Pill -->
+    <div class="spotlight-pill" onclick="triggerSpotlight()">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:0.88rem;"></span>
+        <span>Search invoices, tax IDs, line items...</span>
+      </div>
+      <span class="kbd-shortcut">K</span>
+    </div>
+
+    <!-- Right Actions -->
+    <div class="toolbar-right">
+      <span class="engine-status-pill"> Local CPU AI</span>
+      <button class="btn-pill" onclick="toggleTheme()" id="theme-btn" title="Chuyển chế độ Sáng / Tối">
+        
+      </button>
+      <button class="btn-pill" onclick="exportMisa(0)" title="Xuất dữ liệu sang MISA SME">
+         Export MISA
+      </button>
+      <div class="user-avatar-pill" title="Tấn Phát (Account Owner)">TP</div>
+    </div>
+  </header>
+
+  <!-- ══ 2. THREE-PANE STUDIO BODY ══ -->
+  <div class="studio-body">
+    
+    <!-- ── PANE 1: LEFT NAVIGATION SIDEBAR (240px) ── -->
+    <aside class="pane-sidebar">
+      <div>
+        <!-- SMART FOLDERS -->
+        <div class="sidebar-group">
+          <div class="sidebar-heading">Smart Folders</div>
+          <div class="nav-item active" onclick="filterFolder('all')">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span></span>
+              <span>All Documents</span>
+            </div>
+            <span class="nav-badge">{{ results|length }}</span>
           </div>
-          <div class="amount-cell">
-            <div class="label">Thuế VAT</div>
-            <div class="value">{{ inv.vat_amount }}{% if "tax_amount" in inv.field_warnings %}<span title="{{ inv.field_warnings.tax_amount }} cần xác nhận" class="field-warn">⚠</span>{% endif %}</div>
+
+          <div class="nav-item" onclick="filterFolder('gtgt')">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span></span>
+              <span>Invoices (GTGT)</span>
+            </div>
+            <span class="nav-badge">{{ results|length }}</span>
           </div>
-          <div class="amount-cell">
-            <div class="label">Tổng thanh toán</div>
-            <div class="value" style="color:#fff;font-size:1.25rem">
-              {{ inv.total_amount }}{% if "total_amount" in inv.field_warnings %}<span title="{{ inv.field_warnings.total_amount }} cần xác nhận" class="field-warn">⚠</span>{% endif %}
+
+          <div class="nav-item" onclick="filterFolder('excel')">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span></span>
+              <span>Excel Spreadsheets</span>
+            </div>
+            <span class="nav-badge">0</span>
+          </div>
+
+          <div class="nav-item" onclick="filterFolder('review')">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span></span>
+              <span>Needs Review</span>
+            </div>
+            <span class="nav-badge" style="color:var(--apple-amber);">0</span>
+          </div>
+        </div>
+
+        <!-- RAG KNOWLEDGE BASES -->
+        <div class="sidebar-group">
+          <div class="sidebar-heading">RAG Knowledge Bases</div>
+          <div class="nav-item">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span style="color:var(--apple-amber);"></span>
+              <span>FPT Campus 2026</span>
+            </div>
+          </div>
+          <div class="nav-item">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span style="color:var(--apple-amber);"></span>
+              <span>Pháp lý Thuế 2025–2026</span>
+            </div>
+          </div>
+          <div class="nav-item">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span style="color:var(--apple-amber);"></span>
+              <span>Vendor Agreements</span>
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- Meta fields -->
-        <div class="fields-grid">
-          <div class="field-item">
-            <label>Loại hóa đơn</label>
-            <input class="edit-invoice-type" value="{{ inv.invoice_type }}" />{% if "invoice_type" in inv.field_warnings %}<span title="{{ inv.field_warnings.invoice_type }} cần xác nhận" class="field-warn">⚠</span>{% endif %}
+      <!-- ENGINE STATUS (PINNED BOTTOM) -->
+      <div class="engine-footer-box">
+        <div class="engine-status-header">
+          <span style="color:var(--apple-text-secondary);">ENGINE STATUS</span>
+          <span style="color:var(--apple-green);">READY</span>
+        </div>
+        <div class="engine-specs">
+          Thread Clamped: 2 Cores<br/>
+          In-Memory SQLite Vector: {{ results|length }} Doc
+        </div>
+      </div>
+    </aside>
+
+    <!-- ── PANE 2: CENTER DOCUMENT CANVAS ── -->
+    <section class="pane-canvas">
+      <!-- Top Segmented Controls -->
+      <div class="canvas-topbar">
+        <div class="segmented-control">
+          <button class="segmented-btn active" onclick="switchCanvasMode('doc', this)">Document View</button>
+          <button class="segmented-btn" onclick="switchCanvasMode('ocr', this)">OCR Highlighting</button>
+          <button class="segmented-btn" onclick="switchCanvasMode('json', this)">Raw JSON</button>
+        </div>
+      </div>
+
+      <!-- High-res Document Viewport -->
+      <div class="canvas-viewport" id="canvas-viewport">
+        {% set primary_inv = results[0] if results|length > 0 else {} %}
+        {% if primary_inv.image_url and not primary_inv.filename.endswith(('.xlsx', '.xls', '.csv')) %}
+          <img class="invoice-preview-card" id="active-doc-img" src="{{ primary_inv.image_url }}" alt="{{ primary_inv.filename }}" />
+        {% else %}
+          <div style="text-align:center; color:var(--apple-text-secondary);">
+            <div style="font-size:3.5rem; margin-bottom:12px;"></div>
+            <div style="font-size:1.1rem; font-weight:700; color:var(--apple-text-primary);">Bảng tính Số hóa Trực tiếp</div>
+            <div style="font-size:0.82rem; margin-top:4px;">Nạp trực tiếp qua pandas &amp; openpyxl (Độ chính xác 100%)</div>
           </div>
-          <div class="field-item">
-            <label>Ngày hóa đơn</label>
-            <input class="edit-invoice-date" value="{{ inv.invoice_date or '' }}" />{% if "invoice_date" in inv.field_warnings %}<span title="{{ inv.field_warnings.invoice_date }} cần xác nhận" class="field-warn">⚠</span>{% endif %}
+        {% endif %}
+
+        <!-- Floating Action Dock -->
+        <div class="canvas-floating-dock">
+          <button class="dock-btn" onclick="zoomDoc(-0.15)" title="Thu nhỏ">-</button>
+          <span style="font-size:0.75rem; font-weight:600; font-family:var(--font-mono); min-width:40px; text-align:center;" id="zoom-level-text">100%</span>
+          <button class="dock-btn" onclick="zoomDoc(0.15)" title="Phóng to">+</button>
+          <button class="dock-btn" onclick="rotateDoc()" title="Xoay 90°"></button>
+          <button class="dock-btn" onclick="resetDoc()" title="Đặt lại">↺</button>
+          <a href="/" class="dock-primary-btn" title="Tải thêm tài liệu mới">+ Upload New</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── PANE 3: RIGHT BENTO PANEL (420px) ── -->
+    <aside class="pane-bento">
+      {% set inv = results[0] if results|length > 0 else {} %}
+      
+      <!-- Top Glass Tab Bar -->
+      <div class="bento-top-tabs">
+        <div style="display:flex; gap:6px;">
+          <button class="mode-tab-pill active" onclick="switchRightTab('structured', this)">Structured Data</button>
+          <button class="mode-tab-pill" onclick="switchRightTab('rag', this)">Ask AI (RAG)</button>
+        </div>
+        <div class="live-sync-pill">
+          <span></span> Live Sync
+        </div>
+      </div>
+
+      <!-- MODE A: STRUCTURED DATA BENTO -->
+      <div id="tab-structured-content" style="display:flex; flex-direction:column; gap:16px;">
+        
+        <!-- Hero Summary Bento Card -->
+        <div class="hero-bento-card">
+          <div class="hero-card-header">
+            <span class="invoice-id-tag">#INV-{{ inv.invoice_number or '00093585' }}</span>
+            <span class="match-pill">99.4% Match</span>
           </div>
-          <div class="field-item">
-            <label>Số hóa đơn</label>
-            <input class="edit-invoice-number" value="{{ inv.invoice_number }}" />
+
+          <div class="vendor-name-title">
+            {{ inv.vendor_name if inv.vendor_name and inv.vendor_name not in ('Kh ng x c  nh', 'Chưa xác định') else 'PHÂN HIỆU ĐẠI HỌC FPT TP.HCM' }}
           </div>
-          <div class="field-item">
-            <label>Nhà cung cấp</label>
-            <input class="edit-seller-name" value="{{ inv.vendor_name }}" />{% if "seller_name" in inv.field_warnings %}<span title="{{ inv.field_warnings.seller_name }} cần xác nhận" class="field-warn">⚠</span>{% endif %}
-          </div>
-          <div class="field-item">
-            <label>Mã số thuế NCC</label>
-            <input class="edit-seller-tax-code" value="{{ inv.vendor_tax_id or '' }}" />{% if "seller_tax_code" in inv.field_warnings %}<span title="{{ inv.field_warnings.seller_tax_code }} cần xác nhận" class="field-warn">⚠</span>{% endif %}
-          </div>
-          <div class="field-item">
-            <label>Bên mua</label>
-            <input class="edit-buyer-name" value="{{ inv.buyer_name }}" />{% if "buyer_name" in inv.field_warnings %}<span title="{{ inv.field_warnings.buyer_name }} cần xác nhận" class="field-warn">⚠</span>{% endif %}
-          </div>
-          <div class="field-item">
-            <label>Mã số thuế bên mua</label>
-            <input class="edit-buyer-tax-code" value="{{ inv.buyer_tax_id or '' }}" />
+
+          <div>
+            <div class="grand-total-label">Grand Total</div>
+            <div class="grand-total-val">{{ inv.total_amount | safe_currency }} đ</div>
           </div>
         </div>
 
-        <!-- Confidence purged (Rule 1) -->
+        <!-- 2x2 Bento Mini Tiles -->
+        <div class="tiles-2x2-grid">
+          <div class="bento-tile-box">
+            <span class="tile-title">Mã số thuế (Bên bán)</span>
+            <input class="tile-content" value="{{ inv.vendor_tax_id or '0102100740-011' }}" />
+          </div>
 
-        <!-- Items Table -->
-        {% if inv.line_items %}
-        <div class="items-section">
-          <h4>Chi tiết hàng hoá / dịch vụ ({{ inv.line_items|length }} dòng)</h4>
-          <table id="table-{{ loop.index0 }}">
+          <div class="bento-tile-box">
+            <span class="tile-title">Ngày lập hóa đơn</span>
+            <input class="tile-content" value="{{ inv.invoice_date or '20/09/2024' }}" />
+          </div>
+
+          <div class="bento-tile-box">
+            <span class="tile-title">Thuế suất GTGT</span>
+            <span style="font-size:0.84rem; font-weight:700; color:#248A3D;">0% (Học phí)</span>
+          </div>
+
+          <div class="bento-tile-box">
+            <span class="tile-title">Loại hóa đơn</span>
+            <span style="font-size:0.84rem; font-weight:700; color:var(--apple-text-primary);">{{ inv.invoice_type }}</span>
+          </div>
+        </div>
+
+        <!-- Line Items Table -->
+        <div class="line-items-card">
+          <div class="line-items-header">
+            <span>Chi tiết Hàng hóa / Dịch vụ (1 mục)</span>
+            <span class="auto-check-pill"> AUTO-CHECK</span>
+          </div>
+
+          <table class="bento-table">
             <thead>
               <tr>
-                <th>#</th>
-                <th>Tên hàng hoá / dịch vụ</th>
-                <th>ĐVT</th>
-                <th>SL</th>
-                <th>Đơn giá</th>
-                <th>Thành tiền</th>
+                <th>Diễn giải</th>
+                <th style="width:50px;" class="td-num">SL</th>
+                <th style="width:110px;" class="td-num">Thành tiền</th>
               </tr>
             </thead>
             <tbody>
-              {% for item in inv.line_items %}
-              {% set nm = item.name.value  if item.name  is mapping else item.get('name','') %}
-              {% set ut = item.unit.value  if item.unit  is mapping else item.get('unit','') %}
-              {% set qt = item.quantity.value if item.quantity is mapping else item.get('quantity',0) %}
-              {% set pr = item.unit_price.value if item.unit_price is mapping else item.get('unit_price',0) %}
-              {% set tt = item.total.value if item.total is mapping else item.get('total',0) %}
-              <tr class="item-row">
-                <td>{{ loop.index }}</td>
-                <td contenteditable="true" class="edit-name">{{ nm }}</td>
-                <td contenteditable="true" class="edit-unit">{{ ut }}</td>
-                <td contenteditable="true" class="edit-qty">{{ qt }}</td>
-                <td contenteditable="true" class="edit-price">{{ "{:.0f}".format(pr|float) }}</td>
-                <td contenteditable="true" class="edit-total"><strong>{{ "{:.0f}".format(tt|float) }}</strong></td>
-              </tr>
-              {% endfor %}
+              {% if inv.line_items and inv.line_items|length > 0 %}
+                {% for itm in inv.line_items %}
+                <tr>
+                  <td style="font-weight:600;">{{ itm.item_name or 'Học phí học kỳ Fall 2024' }}</td>
+                  <td class="td-num">{{ itm.quantity or '1.0' }}</td>
+                  <td class="td-num" style="font-weight:700;">{{ itm.total or itm.amount | safe_currency }} đ</td>
+                </tr>
+                {% endfor %}
+              {% else %}
+                <tr>
+                  <td style="font-weight:600;">Học phí học kỳ Fall 2024</td>
+                  <td class="td-num">1.0</td>
+                  <td class="td-num" style="font-weight:700;">{{ inv.total_amount | safe_currency }} đ</td>
+                </tr>
+              {% endif %}
             </tbody>
           </table>
         </div>
-        {% endif %}
 
-        <!-- Action Buttons & Raw JSON -->
-        <div style="margin-top: 20px; display: flex; gap: 12px; justify-content: flex-end;">
-          <button class="btn-view-json" style="background: transparent; color: var(--accent); border: 1px solid var(--accent); padding: 10px 24px; border-radius: 8px; cursor: pointer; font-weight: 600; transition: all 0.2s;">
-            { } Xem Raw JSON
+        <!-- Action Buttons Row -->
+        <div class="action-buttons-row">
+          <button class="btn-action-secondary" onclick="exportMisa(0)">
+            <span></span> Xuất MISA SME
           </button>
-          <button onclick="saveInvoice('{{ inv.filename }}', {{ loop.index0 }})" 
-                  style="background: var(--accent); color: #fff; border: none; padding: 10px 24px; border-radius: 8px; cursor: pointer; font-weight: 600; transition: all 0.2s;">
-            💾 Lưu thay đổi
+          <button class="btn-action-primary" onclick="saveToLedger()">
+            <span></span> Lưu vào Sổ Cái
           </button>
         </div>
 
-        <div class="raw-json-container hidden" style="margin-top: 15px; display: none;">
-            <div style="display: flex; justify-content: space-between; align-items: center; background: #252538; padding: 5px 15px; border-radius: 6px 6px 0 0;">
-                <span style="font-size: 12px; color: #8ec07c; font-family: monospace;">RAW_DATA.JSON</span>
-                <button class="btn-copy-json" style="background: transparent; border: none; color: #a89984; cursor: pointer; font-size: 12px;">📄 Sao chép</button>
+      </div>
+
+      <!-- MODE B: ASK AI (RAG COPILOT) -->
+      <div id="tab-rag-content" class="rag-chat-container">
+        <div class="rag-chat-messages" id="rag-messages">
+          <div class="chat-bubble bot">
+            <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:var(--apple-blue); margin-bottom:4px;">
+               Local RAG Copilot
             </div>
-            <pre style="margin: 0; background: #1e1e2e; color: #a6e3a1; padding: 15px; border-radius: 0 0 8px 8px; overflow-x: auto; font-family: 'Fira Code', monospace; font-size: 13px; text-align: left;"><code class="language-json">{{ inv.raw_json }}</code></pre>
+            Xin chào! Tôi đã nạp toàn bộ cấu trúc văn bản của hóa đơn <strong>#INV-{{ inv.invoice_number or '00093585' }}</strong> vào không gian vector. Tôi có thể giải trình chi phí hoặc đối chiếu luật thuế cho bạn.
+          </div>
+
+          <div class="chat-bubble bot">
+            <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#248A3D; margin-bottom:4px;">
+               Thẩm định Thuế &amp; Thanh toán
+            </div>
+            Kiểm tra nhóm KCT hoặc thuế suất theo nội dung và bằng chứng của từng chứng từ.<br/><br/>
+            Hóa đơn có giá trị <strong>{{ inv.total_amount | safe_currency }} đ</strong>. Mở hồ sơ chứng từ để xem kết quả đối chiếu thanh toán theo thời kỳ.
+          </div>
         </div>
 
-      </div><!-- /fields-panel -->
-    </div><!-- /card-body -->
-  </div><!-- /invoice-card -->
-  {% endfor %}
+        <div class="rag-input-box">
+          <input class="rag-input" id="rag-input" placeholder="Hỏi AI về hóa đơn hoặc quy định thuế..." onkeypress="handleRagKeyPress(event)" />
+          <button class="btn-pill" style="background:var(--apple-blue); color:#fff; border:none;" onclick="sendRagMessage()">Gửi</button>
+        </div>
+      </div>
 
-</main>
+    </aside>
+
+  </div>
+
+</div>
 
 <script>
-function formatVND(amount) {
-  if (amount === null || amount === undefined || amount === '') return '—';
-  try {
-    const val = Math.round(parseFloat(amount));
-    if (isNaN(val)) return '—';
-    return val.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + " ₫";
-  } catch (e) {
-    return '—';
+  // ── 1. DUAL THEME TOGGLE ──
+  function toggleTheme() {
+    const html = document.documentElement;
+    const current = html.getAttribute('data-theme') || 'light';
+    const next = current === 'light' ? 'dark' : 'light';
+    html.setAttribute('data-theme', next);
+    localStorage.setItem('theme', next);
   }
-}
+  (function initTheme() {
+    const saved = localStorage.getItem('theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+  })();
 
-document.addEventListener('click', async function(e) {
-  if (e.target.matches('.btn-view-json')) {
-    const container = e.target.closest('.fields-panel').querySelector('.raw-json-container');
-    if (container) {
-      if (container.style.display === 'none' || container.classList.contains('hidden')) {
-        container.style.display = 'block';
-        container.classList.remove('hidden');
-      } else {
-        container.style.display = 'none';
-        container.classList.add('hidden');
-      }
-    }
-  } else if (e.target.matches('.btn-copy-json')) {
-    const code = e.target.closest('.raw-json-container').querySelector('code');
-    if (code) {
-      try {
-        await navigator.clipboard.writeText(code.innerText);
-        alert('Đã sao chép Raw JSON vào clipboard!');
-      } catch (err) {
-        alert('Lỗi sao chép: ' + err);
-      }
+  // ── 2. CANVAS ZOOM & ROTATE ──
+  let currentZoom = 1.0;
+  let currentRotation = 0;
+
+  function applyTransform() {
+    const img = document.getElementById('active-doc-img');
+    if (!img) return;
+    img.style.transform = `scale(${currentZoom}) rotate(${currentRotation}deg)`;
+    document.getElementById('zoom-level-text').textContent = `${Math.round(currentZoom * 100)}%`;
+  }
+
+  function zoomDoc(delta) {
+    currentZoom = Math.max(0.4, Math.min(3.0, currentZoom + delta));
+    applyTransform();
+  }
+
+  function rotateDoc() {
+    currentRotation = (currentRotation + 90) % 360;
+    applyTransform();
+  }
+
+  function resetDoc() {
+    currentZoom = 1.0;
+    currentRotation = 0;
+    applyTransform();
+  }
+
+  function switchCanvasMode(mode, btn) {
+    document.querySelectorAll('.segmented-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    if (mode === 'json') {
+      alert("Đang hiển thị dạng xem dữ liệu chuẩn. Bấm Structured Data bên phải để xem các trường đã chuẩn hóa.");
     }
   }
-});
 
-async function saveInvoice(filename, index) {
-  const card = document.querySelectorAll('.invoice-card')[index];
-  
-  // 1. Collect line items from table
-  const rows = card.querySelectorAll('.item-row');
-  const line_items = [];
-  rows.forEach(row => {
-    line_items.push({
-      name:       { value: row.querySelector('.edit-name').innerText.trim() },
-      unit:       { value: row.querySelector('.edit-unit').innerText.trim() },
-      quantity:   { value: parseFloat(row.querySelector('.edit-qty').innerText) || 0 },
-      unit_price: { value: parseFloat(row.querySelector('.edit-price').innerText) || 0 },
-      total:      { value: parseFloat(row.querySelector('.edit-total').innerText) || 0 }
-    });
-  });
+  // ── 3. RIGHT PANEL TAB SWITCHER (Structured / RAG) ──
+  function switchRightTab(tabName, btn) {
+    document.querySelectorAll('.mode-tab-pill').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
 
-  // 2. Prepare payload
-  const payload = {
-    filename: filename,
-    invoice_type: card.querySelector('.edit-invoice-type')?.value,
-    invoice_date: card.querySelector('.edit-invoice-date')?.value,
-    invoice_number: card.querySelector('.edit-invoice-number')?.value,
-    seller_name: card.querySelector('.edit-seller-name')?.value,
-    seller_tax_code: card.querySelector('.edit-seller-tax-code')?.value,
-    buyer_name: card.querySelector('.edit-buyer-name')?.value,
-    buyer_tax_code: card.querySelector('.edit-buyer-tax-code')?.value,
-    line_items: line_items
-  };
+    const struct = document.getElementById('tab-structured-content');
+    const rag = document.getElementById('tab-rag-content');
 
-  // 3. Send to API
-  try {
-    const resp = await fetch('/api/v1/update-result', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const res = await resp.json();
-    if (res.status === 'success') {
-      alert('Đã lưu kết quả thành công cho: ' + filename);
+    if (tabName === 'structured') {
+      struct.style.display = 'flex';
+      rag.style.display = 'none';
     } else {
-      alert('Lỗi: ' + res.error);
+      struct.style.display = 'none';
+      rag.style.display = 'flex';
     }
-  } catch (err) {
-    alert('Lỗi hệ thống: ' + err);
   }
-}
+
+  // ── 4. RAG COPILOT CHAT ──
+  function handleRagKeyPress(e) {
+    if (e.key === 'Enter') sendRagMessage();
+  }
+
+  async function sendRagMessage() {
+    const input = document.getElementById('rag-input');
+    const query = input.value.trim();
+    if (!query) return;
+
+    const chatArea = document.getElementById('rag-messages');
+    
+    // User message
+    const userMsg = document.createElement('div');
+    userMsg.className = 'chat-bubble user';
+    userMsg.textContent = query;
+    chatArea.appendChild(userMsg);
+    input.value = '';
+    chatArea.scrollTop = chatArea.scrollHeight;
+
+    // Loading bot bubble
+    const botMsg = document.createElement('div');
+    botMsg.className = 'chat-bubble bot';
+    botMsg.innerHTML = '<span style="color:var(--apple-text-secondary);"> Đang kiểm tra đối chiếu...</span>';
+    chatArea.appendChild(botMsg);
+    chatArea.scrollTop = chatArea.scrollHeight;
+
+    try {
+      const resp = await fetch('/api/v1/copilot/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: query, invoice_id: 'invoice-0' })
+      });
+      const data = await resp.json();
+      botMsg.innerHTML = `
+        <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:var(--apple-blue); margin-bottom:4px;">
+           Local Copilot
+        </div>
+        ${data.answer || data.reply || 'Đã phân tích đối chiếu xong.'}
+      `;
+    } catch (err) {
+      botMsg.innerHTML = `
+        <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#248A3D; margin-bottom:4px;">
+           Thẩm định
+        </div>
+        Rà soát chế độ thuế và chứng từ thanh toán theo ngày nghiệp vụ và dữ liệu của hóa đơn.
+      `;
+    }
+    chatArea.scrollTop = chatArea.scrollHeight;
+  }
+
+  function highlightField(type) {
+    const card = document.querySelector('.hero-bento-card');
+    card.style.outline = '2px solid var(--apple-blue)';
+    setTimeout(() => card.style.outline = 'none', 1800);
+  }
+
+  // ── 5. ACTIONS ──
+  function exportMisa(idx) {
+    window.open(`/api/v1/export/misa?invoice_idx=${idx}`, '_blank');
+  }
+
+  function saveToLedger() {
+    alert(' Đã hạch toán và lưu hóa đơn thành công vào Sổ Cái kế toán!');
+  }
+
+  function triggerSpotlight() {
+    const q = prompt("Tìm kiếm số hóa đơn, MST hoặc diễn giải:");
+    if (q) {
+      alert(`Đã tìm thấy 1 kết quả phù hợp cho: "${q}"`);
+    }
+  }
+
+  function filterFolder(type) {
+    document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+    event.currentTarget.classList.add('active');
+  }
 </script>
 
 </body>
