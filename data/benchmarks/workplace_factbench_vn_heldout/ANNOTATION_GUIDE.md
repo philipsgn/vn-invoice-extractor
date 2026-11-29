@@ -1,8 +1,10 @@
-# WorkplaceFactBench-VN Held-Out v2.1 (40 Mẫu gốc Độc lập — Hiệu chỉnh Chuẩn đo)
+# WorkplaceFactBench-VN Held-Out v2.2 (40 Mẫu gốc Độc lập — Hoàn chỉnh Locator & Chuẩn đo)
 
-Tập **Held-Out Generalization Suite (v2.1)** sử dụng **40 `template_id` hoàn toàn riêng biệt** (`10 dev` / `30 test`) qua `7` miền nghiệp vụ, tách bạch 100% mẫu gốc giữa `dev`, `test`, `workplace_factbench_vn` (120 kịch bản) và `workplace_factbench_vn_mini` (12 kịch bản).
+Tập **Held-Out Generalization Suite (v2.2)** sử dụng **40 `template_id` hoàn toàn riêng biệt** (`10 dev` / `30 test`) qua `7` miền nghiệp vụ, tách bạch 100% mẫu gốc giữa `dev`, `test`, `workplace_factbench_vn` (120 kịch bản) và `workplace_factbench_vn_mini` (12 kịch bản).
 
-> **Ghi chú minh bạch hiệu chỉnh v2.1**: Sau kiểm toán độc lập bản `v2.0` (`NO-GO` do hai lỗi chuẩn đo corpus/gold), bản `v2.1` giữ nguyên hoàn toàn 4 tệp `src/verification/*` và `scripts/eval_workplace_factbench.py` theo baseline khóa, chỉ sửa: (1) đổi khóa tọa độ 4 fixture PDF từ `bboxes` sang `entities_bbox` (kèm `items`) đúng hợp đồng `EvidenceStore`; (2) đổi `gold_verdict` của `5` claim `CONFLICTING_EVIDENCE` sang `Unverified` đúng quy tắc ADR-031 và rút gọn cụm `subject` ở `ho2_test_026`/`ho2_test_027` (`<= 48` ký tự) để không bị cắt từ giữa chừng tại ngưỡng `[:50]`.
+> **Lịch sử hiệu chỉnh minh bạch (`v2.0` → `v2.1` → `v2.2`)**: Toàn bộ 4 tệp `src/verification/*` và `scripts/eval_workplace_factbench.py` giữ nguyên bất biến SHA-256 baseline từ `c38b019`.
+> - **`v2.1`**: Sửa `content.bboxes` → `content.entities_bbox` ở 4 fixture PDF; sửa `gold_verdict` của `5` ca `CONFLICTING_EVIDENCE` sang `Unverified` theo ADR-031 và rút gọn `subject` tại `ho2_test_026`/`027` (`<= 48` ký tự).
+> - **`v2.2`**: Đính chính duy nhất nhãn vị trí gold ở `ho2_test_011` claim 2 (`Số lượng danh mục kiểm tra tuân thủ là 18 mục`) từ `table_cell` → `paragraph` cho khớp với đoạn văn nguồn duy nhất chứa số `18 mục` trong `ref_ho2_test_011` (không thay đổi nội dung câu hay nhãn verdict).
 
 ## 1. Quy tắc Tách Mẫu & Chống Rò rỉ (F1 & F2)
 - Mỗi kịch bản có `template_id`, `source_family` và ngữ cảnh doanh nghiệp riêng (không lặp mẫu gốc giữa `dev` và `test`).
@@ -18,5 +20,5 @@ Tập **Held-Out Generalization Suite (v2.1)** sử dụng **40 `template_id` ho
 
 ## 3. Giao thức Khóa Zero-Tuning & Tái lập Offline (F4 & F5)
 - **Tuyệt đối không** chỉnh sửa `src/verification/*` hay `scripts/eval_workplace_factbench.py`.
-- Mọi lượt đánh giá chạy ở chế độ offline với giới hạn CPU mục tiêu Core i3 (`OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2`, `OPENBLAS_NUM_THREADS=2`, `NUMEXPR_NUM_THREADS=2`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`), `--bootstrap 1000` và seed thống nhất theo `manifest.json` (`seed = 202611294`).
-- SHA-256 baseline của verifier & evaluator, revision cache của hai mô hình (`intfloat/multilingual-e5-small` và `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`) và bộ lệnh chuẩn được khóa trực tiếp trong `manifest.json` và Freeze Commit `v2.1` trước khi chạy đo `test`.
+- Mọi lượt đánh giá chạy ở chế độ offline với giới hạn CPU mục tiêu Core i3 (`OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2`, `OPENBLAS_NUM_THREADS=2`, `NUMEXPR_NUM_THREADS=2`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`), `--bootstrap 1000` và seed thống nhất theo `manifest.json` (`seed = 202611295`).
+- SHA-256 baseline của verifier & evaluator, revision cache của hai mô hình (`intfloat/multilingual-e5-small` và `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`) và bộ lệnh chuẩn được khóa trực tiếp trong `manifest.json` và Freeze Commit `v2.2` trước khi chạy đo `test`.

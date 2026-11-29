@@ -155,8 +155,8 @@ def test_factbench_heldout_manifest_disjoint_and_smoke():
     sc_path = heldout_dir / manifest["scenarios_file"]
     raw_bytes = sc_path.read_bytes()
     assert hashlib.sha256(raw_bytes).hexdigest() == manifest["dataset_hash"]
-    assert manifest["dataset_version"] == "workplace_factbench_vn_heldout_v2.1"
-    assert manifest["seed"] == manifest["protocol_lock"]["bootstrap_seed"] == 202611294
+    assert manifest["dataset_version"] == "workplace_factbench_vn_heldout_v2.2"
+    assert manifest["seed"] == manifest["protocol_lock"]["bootstrap_seed"] == 202611295
     assert manifest["total_scenarios"] == 40
     assert manifest["dev_scenarios"] == 10
     assert manifest["test_scenarios"] == 30
@@ -284,10 +284,34 @@ def test_factbench_heldout_manifest_disjoint_and_smoke():
                 assert ref.get("line_items")
                 prose = " ".join(raw_c.get("paragraphs") or [])
                 assert parse_vn_numeric_with_unit(prose)[0] is None
+        ref_map = {ref["doc_id"]: ref for ref in r["reference_documents"]}
         for g in r["gold_claims"]:
             assert g["gold_locator_kind"] != "pdf_bbox"
             if g["gold_reason_code"] == "CONFLICTING_EVIDENCE":
                 assert g["gold_verdict"] == "Unverified"
+            g_doc = g.get("gold_source_doc_id")
+            g_kind = g.get("gold_locator_kind")
+            if g_doc and g_kind:
+                t_ref = ref_map[g_doc]
+                t_c = t_ref.get("content") or {}
+                if g_kind == "bbox":
+                    assert t_ref["doc_type"] == "pdf_invoice" and t_c.get("entities_bbox")
+                elif g_kind == "paragraph":
+                    assert t_c.get("paragraphs")
+                elif g_kind == "field":
+                    assert any(k in t_c for k in ("total_assets", "revenue", "net_profit", "equity"))
+                elif g_kind == "table_cell":
+                    if t_ref["doc_type"] == "pdf_invoice":
+                        assert t_ref.get("line_items")
+                    else:
+                        tbl_text = " ".join(
+                            str(cell).lower()
+                            for tbl in (t_c.get("tables") or [])
+                            for row in (tbl.get("rows") or [])[1:]
+                            for cell in row
+                        )
+                        c_toks = set(re.findall(r"\w+", g["claim_text"].lower()))
+                        assert len(c_toks & set(re.findall(r"\w+", tbl_text))) >= 2, f"Unmatched table_cell gold in {r['scenario_id']}: {g['claim_text']}"
     assert {1, 2, 3}.issubset(all_versions)
     assert pdf_count == 4
 
