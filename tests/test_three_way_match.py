@@ -703,3 +703,40 @@ def test_day7_bank_tenant_guard_and_run_detachment():
         row = cur.execute("SELECT workspace_id,run_id FROM match_links WHERE id=?", ("audit-day7-link",)).fetchone()
         assert tuple(row) == (ws, None)
         assert cur.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_remaining_po_excludes_conflicted_links_and_healthcheck_respects_model_env(tmp_path, monkeypatch):
+    ws, users = _seed_ws_and_users()
+    po = _seed_doc(
+        ws,
+        filename="po_99.pdf",
+        doc_type="contract_quote",
+        invoice_type="HOP_DONG_BAO_GIA",
+        invoice_number="HD-2026-99",
+        invoice_date="2026-07-01",
+        vendor_name="Vendor A",
+        vendor_tax_id="0105556667",
+        total_amount=10_000_000,
+    )
+    inv_ok = _audit_invoice(ws, "000801", amount=4_000_000)
+    inv_over = _audit_invoice(ws, "000802", amount=8_000_000)
+    ThreeWayMatcher.create_manual_po_link(ws, inv_ok, po, user_id=users["auditor"], confirm=True)
+    res_over = ThreeWayMatcher.create_manual_po_link(ws, inv_over, po, user_id=users["auditor"], confirm=True)
+    assert res_over["status"] == "conflict"
+
+    view = ThreeWayMatcher.get_workspace_three_way_view(ws)
+    po_entry = next(p for p in view["po_documents"] if p["document_id"] == po)
+    assert po_entry["remaining_po_vnd"] == 6_000_000.0
+
+    # Verify healthcheck honors MODEL_PATH_ALL_IN_ONE env var with real weight check
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import healthcheck  # noqa: E402
+
+    fake_model_dir = tmp_path / "custom_all_in_one"
+    fake_model_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("MODEL_PATH_ALL_IN_ONE", str(fake_model_dir))
+    assert healthcheck.check_system_health()["components"]["models"]["layoutlmv3_present"] is False
+
+    (fake_model_dir / "model.safetensors").write_bytes(b"weights")
+    assert healthcheck.check_system_health()["components"]["models"]["layoutlmv3_present"] is True

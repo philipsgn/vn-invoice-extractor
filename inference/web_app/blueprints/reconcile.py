@@ -250,6 +250,13 @@ def _req_id() -> str:
     return str(getattr(g, "request_id", None) or uuid.uuid4().hex[:12])
 
 
+def _current_user_id() -> str:
+    uid = getattr(g, "user_id", None)
+    if not uid:
+        raise PermissionError("Chưa xác thực phiên đăng nhập.")
+    return uid
+
+
 def _parse_json_body(required: bool = False):
     raw = request.get_data(as_text=True) or ""
     if not raw.strip():
@@ -274,12 +281,14 @@ def _text_field(body, field, *, required=False):
 @reconcile_bp.route("/api/v1/workspaces/<workspace_id>/reconcile/three-way", methods=["GET"])
 def get_three_way_view(workspace_id):
     """Lists workspace invoices with 3-Way Match graph (PO <-> Invoice <-> Payments & Allocations)."""
-    user_id = getattr(g, "user_id", "usr_admin_default")
     req_id = _req_id()
     try:
+        user_id = _current_user_id()
         WorkspaceService.enforce_access(workspace_id, user_id, "viewer")
         data = ThreeWayMatcher.get_workspace_three_way_view(workspace_id)
         return jsonify({"success": True, "data": data, "error": None, "request_id": req_id})
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHORIZED", "message": str(pe), "request_id": req_id}}), 401
     except WorkspaceError as we:
         return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we), "request_id": req_id}}), 403
     except Exception:
@@ -289,9 +298,9 @@ def get_three_way_view(workspace_id):
 @reconcile_bp.route("/api/v1/workspaces/<workspace_id>/reconcile/three-way/runs", methods=["POST"])
 def run_three_way_match(workspace_id):
     """Triggers automated candidate discovery for 3-Way Match within workspace."""
-    user_id = getattr(g, "user_id", "usr_admin_default")
     req_id = _req_id()
     try:
+        user_id = _current_user_id()
         WorkspaceService.enforce_access(workspace_id, user_id, "auditor")
         body = _parse_json_body(required=False)
         target_ids = body.get("document_ids")
@@ -305,6 +314,8 @@ def run_three_way_match(workspace_id):
             target_invoice_ids=target_ids,
         )
         return jsonify({"success": True, "data": res, "error": None, "request_id": req_id}), 201
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHORIZED", "message": str(pe), "request_id": req_id}}), 401
     except WorkspaceError as we:
         return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we), "request_id": req_id}}), 403
     except LookupError as le:
@@ -318,9 +329,9 @@ def run_three_way_match(workspace_id):
 @reconcile_bp.route("/api/v1/workspaces/<workspace_id>/reconcile/three-way/links", methods=["POST"])
 def create_three_way_link(workspace_id):
     """Creates manual PO<->Invoice link or Payment<->Invoice allocation."""
-    user_id = getattr(g, "user_id", "usr_admin_default")
     req_id = _req_id()
     try:
+        user_id = _current_user_id()
         WorkspaceService.enforce_access(workspace_id, user_id, "auditor")
         body = _parse_json_body(required=True)
         link_type = _text_field(body, "link_type", required=True)
@@ -355,6 +366,8 @@ def create_three_way_link(workspace_id):
             return jsonify({"success": True, "data": res, "error": None, "request_id": req_id}), 201
 
         raise ValueError("link_type phải là 'po_invoice' hoặc 'invoice_payment'.")
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHORIZED", "message": str(pe), "request_id": req_id}}), 401
     except WorkspaceError as we:
         return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we), "request_id": req_id}}), 403
     except LookupError as le:
@@ -368,9 +381,9 @@ def create_three_way_link(workspace_id):
 @reconcile_bp.route("/api/v1/workspaces/<workspace_id>/reconcile/three-way/links/<link_id>/confirm", methods=["POST"])
 def confirm_three_way_link(workspace_id, link_id):
     """Confirms (`reviewed`) a 3-Way Match link/allocation and recalculates Rule Pack 2026."""
-    user_id = getattr(g, "user_id", "usr_admin_default")
     req_id = _req_id()
     try:
+        user_id = _current_user_id()
         WorkspaceService.enforce_access(workspace_id, user_id, "auditor")
         body = _parse_json_body(required=False)
         res = ThreeWayMatcher.confirm_match_link(
@@ -381,6 +394,8 @@ def confirm_three_way_link(workspace_id, link_id):
             note=_text_field(body, "note"),
         )
         return jsonify({"success": True, "data": res, "error": None, "request_id": req_id})
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHORIZED", "message": str(pe), "request_id": req_id}}), 401
     except WorkspaceError as we:
         return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we), "request_id": req_id}}), 403
     except LookupError as le:
@@ -394,9 +409,9 @@ def confirm_three_way_link(workspace_id, link_id):
 @reconcile_bp.route("/api/v1/workspaces/<workspace_id>/reconcile/three-way/links/<link_id>/void", methods=["POST"])
 def void_three_way_link(workspace_id, link_id):
     """Reverses/voids a 3-Way Match link + frees allocated funds and recalculates Rule Pack 2026."""
-    user_id = getattr(g, "user_id", "usr_admin_default")
     req_id = _req_id()
     try:
+        user_id = _current_user_id()
         WorkspaceService.enforce_access(workspace_id, user_id, "auditor")
         body = _parse_json_body(required=False)
         res = ThreeWayMatcher.void_match_link(
@@ -406,6 +421,8 @@ def void_three_way_link(workspace_id, link_id):
             reason=_text_field(body, "reason"),
         )
         return jsonify({"success": True, "data": res, "error": None, "request_id": req_id})
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHORIZED", "message": str(pe), "request_id": req_id}}), 401
     except WorkspaceError as we:
         return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we), "request_id": req_id}}), 403
     except LookupError as le:

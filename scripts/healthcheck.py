@@ -78,10 +78,17 @@ def check_system_health() -> Dict[str, Any]:
     health["components"]["queue"] = queue_status
 
     # 3. Models Check
+    all_in_one_env = os.environ.get("MODEL_PATH_ALL_IN_ONE", "").strip()
+    all_in_one_dir = Path(all_in_one_env) if all_in_one_env else (PROJECT_ROOT / "models" / "layoutlmv3_all_in_one")
     model_dir = PROJECT_ROOT / "model_final_layoutlmv3"
+    weight_files = ("model.safetensors", "pytorch_model.bin")
+    has_weights = any(
+        d.is_dir() and any((d / w).is_file() for w in weight_files)
+        for d in (all_in_one_dir, model_dir)
+    )
     models_status = {
         "status": "ok",
-        "layoutlmv3_present": model_dir.exists() or (PROJECT_ROOT / "models").exists(),
+        "layoutlmv3_present": has_weights,
         "cpu_threads": 2,
         "embedder": "intfloat/multilingual-e5-small (CPU lazy / 384D)",
         "copilot": "Qwen 2.5 1.5B GGUF with Structured Template Fallback"

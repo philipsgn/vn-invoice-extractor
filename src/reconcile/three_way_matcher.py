@@ -1391,7 +1391,10 @@ class ThreeWayMatcher:
                     (
                         safe_vnd_decimal(ctx["invoices"][l["invoice_document_id"]].get("total_amount"))
                         for l in ctx["active_links"]
-                        if l["link_type"] == "po_invoice" and l.get("po_document_id") == pid and l.get("invoice_document_id") in ctx["invoices"]
+                        if l["link_type"] == "po_invoice"
+                        and l.get("status") != "conflict"
+                        and l.get("po_document_id") == pid
+                        and l.get("invoice_document_id") in ctx["invoices"]
                     ),
                     Decimal("0"),
                 )
