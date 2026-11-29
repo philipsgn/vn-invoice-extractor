@@ -11,35 +11,41 @@ Tài liệu này mô tả thiết kế thực nghiệm có kiểm soát (within-
   - **Control (`A` — Rà soát truyền thống)**: Đọc tài liệu nháp song song tập tài liệu tham chiếu gốc không có gợi ý verdict (`Supported`/`Contradicted`/`Unverified`) hay Focus Pulse định vị.
   - **Treatment (`B` — Workslop Guard Inspector)**: Sử dụng Split-View Inspector của VNExtract (Fast Offline BM25, 3 verdict badge, Focus Pulse BBox / ô bảng / đoạn trích dẫn, và phiếu xác nhận `confirmed`/`needs_edit`/`dismissed`).
 - **Phân bổ kịch bản tương đương & Latin Square**:
-  - Rút 16 kịch bản từ phân tập `test` của `WorkplaceFactBench-VN`. Mỗi bộ có tám kịch bản, hai kịch bản cho mỗi miền. Lịch xuất cơ cấu verdict để người tổ chức kiểm tra độ khó trước khi khóa thiết kế.
+  - Hỗ trợ cả bộ 120 kịch bản (`workplace_factbench_vn`, 8 kịch bản/bộ, 2 kịch bản/miền × 4 miền = 16 kịch bản) lẫn tập khóa **Blind Held-Out v2.2** (`workplace_factbench_vn_heldout`, 8 kịch bản/bộ phủ đủ cả 7 miền, 24 claims/bộ, có PDF `entities_bbox`, ô bảng và ca xung đột ADR-031). Chế độ `--balance-verdicts` cân bằng số verdict (`Supported`/`Contradicted`/`Unverified`: trên Held-Out v2.2 đạt chính xác `11/4/9` ở cả hai bộ `Set_X` và `Set_Y`).
   - Cân bằng đồng thời thứ tự (`AB` hoặc `BA`) và bộ được gán cho Control (`Set_X` hoặc `Set_Y`). Với 8 người, mỗi tổ hợp có 2 người. Với 6 hoặc 10 người, cỡ nhóm chênh tối đa 1, còn thứ tự và bộ gán Control vẫn cân bằng. Dùng seed `20261129` để tái lập phân bổ.
-  - **Bất biến**: Không bao giờ cho cùng một người duyệt xem lại cùng một kịch bản hay cùng một `source_family` giữa `A` và `B`.
+  - **Bất biến**: Không bao giờ cho cùng một người duyệt xem lại cùng một kịch bản hay cùng một `source_family` giữa `A` và `B`; các mã hồ sơ phát cho người duyệt được ẩn bằng mã `PKT_X*`/`PKT_Y*` trong `pilot/rq3_heldout_v22/`.
 
 ---
 
 ## 2. Biến Đo lường Chính (`Metrics`)
 
 1. **Thời gian soát xét trung bình (`triage_time_sec` / kịch bản)**: Bấm giờ từ lúc mở bản nháp đến khi hoàn tất quyết định cuối cùng.
-2. **Tỷ lệ lỗi còn sót (`missed_error_rate` = FN / tổng lỗi thực tế)**: Tỷ lệ claim `Contradicted` hoặc thiếu căn cứ trọng yếu mà người duyệt bỏ qua không gắn cờ.
+2. **Tỷ lệ lỗi còn sót (`missed_error_rate` = FN / tổng lỗi thực tế)**: Tỷ lệ claim `Contradicted` hoặc thiếu căn cứ trọng yếu (`Unverified`) mà người duyệt bỏ qua không gắn cờ.
 3. **Tỷ lệ báo động nhầm (`false_alarm_rate` = FP / tổng claim đúng)**: Tỷ lệ claim `Supported` bị người duyệt sửa nhầm thành sai.
-4. **Độ đồng thuận giữa hai người gán nhãn / duyệt độc lập (`Cohen's Kappa`)**: Đo trên tập con chéo `20%` kịch bản được chấm bởi ít nhất 2 người độc lập.
-5. **Số thao tác di chuyển / tìm kiếm (`nav_clicks`)** và điểm tải nhận thức **NASA-TLX rút gọn (1–7)**.
+4. **Độ đồng thuận giữa hai người gán nhãn / duyệt độc lập (`Cohen's Kappa`)**: Đo trên tập con chéo `>= 20%` kịch bản được gắn cờ `iaa_scenario_ids` (`4/16` kịch bản = `25%` trên Held-Out v2.2).
+5. **Số thao tác di chuyển / tìm kiếm (`nav_clicks`)**, điểm tải nhận thức **NASA-TLX rút gọn (1–7)** và kiểm định **Wilcoxon signed-rank** ghép cặp ở cấp người tham gia.
 
 ---
 
-## 3. Thực thi & Phân tích Số liệu
+## 3. Thực thi, Đóng gói Pilot Hybrid & Phân tích Số liệu
 
-Sử dụng công cụ [`scripts/eval_rq3_user_study.py`](../../scripts/eval_rq3_user_study.py):
+Sử dụng [`scripts/prepare_rq3_pilot_pack.py`](../../scripts/prepare_rq3_pilot_pack.py) và [`scripts/eval_rq3_user_study.py`](../../scripts/eval_rq3_user_study.py):
 
 ```powershell
-# 1. Sinh lịch phân công Latin Square cho 8 người duyệt từ tập test 120 kịch bản
-python scripts/eval_rq3_user_study.py generate-schedule --participants 8 --scenarios-per-set 8 --output rq3_schedule.json
+# 1. Sinh trọn bộ Pilot Hybrid Held-Out v2.2 (8 packet Control HTML + 8 guide Treatment B + DB cô lập Fast Offline BM25)
+python scripts/prepare_rq3_pilot_pack.py --output-dir pilot/rq3_heldout_v22 --seed-db data/pilot_rq3.db
 
-# 2. Chạy tính toán thống kê ghép cặp + Cohen's Kappa trên log người dùng (hoặc --dry-run mẫu)
+# 2. Hoặc sinh riêng lịch phân công Latin Square (tập 120 hoặc Held-Out v2.2)
+python scripts/eval_rq3_user_study.py generate-schedule --participants 8 --scenarios-per-set 8 --balance-verdicts --dataset data/benchmarks/workplace_factbench_vn_heldout/scenarios.jsonl --output rq3_schedule.json
+
+# 3. Chấm bài nộp thực tế (JSON Control + Timing/DB Treatment) đối chiếu manifest của ban tổ chức
+python scripts/eval_rq3_user_study.py score-pilot --manifest pilot/rq3_heldout_v22/pilot_manifest_organizer.json --submissions-dir pilot/rq3_heldout_v22/submissions --pilot-db data/pilot_rq3.db
+
+# 4. Chạy kiểm thử pipeline thống kê ghép cặp + Wilcoxon + Cohen's Kappa trên fixture mô phỏng
 python scripts/eval_rq3_user_study.py analyze --dry-run
 ```
 
-Analyzer tính chênh lệch Treatment − Control ở cấp người tham gia. Tỷ lệ bỏ sót và báo động nhầm dùng tổng số lần tương ứng chia tổng số cơ hội của từng người trong từng điều kiện. Báo cáo hiển thị số cặp đủ dữ liệu cho mỗi tỷ lệ. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
+Analyzer tính chênh lệch Treatment − Control ở cấp người tham gia (gồm thời gian, lỗi còn sót, báo động nhầm, `nav_clicks`, `NASA-TLX` và Wilcoxon signed-rank hai phía). Tỷ lệ bỏ sót và báo động nhầm dùng tổng số lần tương ứng chia tổng số cơ hội của từng người trong từng điều kiện. Báo cáo hiển thị số cặp đủ dữ liệu cho mỗi tỷ lệ. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
 
 ---
 

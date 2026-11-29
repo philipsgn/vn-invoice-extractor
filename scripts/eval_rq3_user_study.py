@@ -33,15 +33,83 @@ def _load_test_scenarios(path: Path) -> List[Dict[str, Any]]:
     return rows
 
 
+def _partition_score(sets: Dict[str, List[Dict[str, Any]]]) -> Tuple[int, int]:
+    """Scores verdict-count imbalance across Set_X and Set_Y (smaller is better)."""
+    counts_x = Counter(c["gold_verdict"] for s in sets["Set_X"] for c in s.get("gold_claims", []))
+    counts_y = Counter(c["gold_verdict"] for s in sets["Set_Y"] for c in s.get("gold_claims", []))
+    diffs = [abs(counts_x[v] - counts_y[v]) for v in ("Contradicted", "Supported", "Unverified")]
+    return (sum(diffs), max(diffs))
+
+
+def _select_sets_balanced(
+    families_by_domain: Dict[str, Dict[str, List[Dict[str, Any]]]],
+    scenarios_per_set: int,
+    design_seed: int,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Selects disjoint-family Set_X/Set_Y matched by domain quota and balanced by verdict counts."""
+    names = ("Set_X", "Set_Y")
+    domain_options: List[List[Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]]] = []
+    base, extra = divmod(scenarios_per_set, len(families_by_domain))
+    rng = random.Random(design_seed)
+    for i, (domain, family_map) in enumerate(sorted(families_by_domain.items())):
+        quota = base + int(i < extra)
+        if not quota:
+            continue
+        families = list(family_map.values())
+        candidates: List[Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]] = []
+        seen_pairs = set()
+        for mask in range(1, (1 << len(families)) - 1):
+            pools: Tuple[List[Dict[str, Any]], List[Dict[str, Any]]] = ([], [])
+            for j, family in enumerate(families):
+                pools[(mask >> j) & 1].extend(family)
+            if min(len(pools[0]), len(pools[1])) >= quota:
+                for _ in range(8):
+                    sx = rng.sample(pools[0], quota)
+                    sy = rng.sample(pools[1], quota)
+                    key = (tuple(sorted(s["scenario_id"] for s in sx)), tuple(sorted(s["scenario_id"] for s in sy)))
+                    if key not in seen_pairs:
+                        seen_pairs.add(key)
+                        candidates.append((sx, sy))
+        if not candidates:
+            raise ValueError(f"Cannot select {quota} scenarios per set from disjoint families in {domain}.")
+        domain_options.append(candidates)
+
+    best_sets: Optional[Dict[str, List[Dict[str, Any]]]] = None
+    best_score: Optional[Tuple[int, int]] = None
+    # Deterministic coordinate/greedy beam across domains keeps selection fast and balanced.
+    beam: List[Tuple[Tuple[int, int], Dict[str, List[Dict[str, Any]]]]] = [
+        ((0, 0), {"Set_X": [], "Set_Y": []})
+    ]
+    for opts in domain_options:
+        next_beam: List[Tuple[Tuple[int, int], Dict[str, List[Dict[str, Any]]]]] = []
+        for _, cur in beam:
+            for sx, sy in opts:
+                merged = {"Set_X": cur["Set_X"] + sx, "Set_Y": cur["Set_Y"] + sy}
+                next_beam.append((_partition_score(merged), merged))
+        next_beam.sort(key=lambda item: (item[0], [s["scenario_id"] for s in item[1]["Set_X"]]))
+        beam = next_beam[:24]
+    if beam:
+        best_score, best_sets = beam[0]
+    assert best_sets is not None and best_score is not None
+    for selection in best_sets.values():
+        rng.shuffle(selection)
+    return best_sets
+
+
 def generate_schedule(
     num_participants: int,
     scenarios_per_set: int,
     dataset_path: Path = DEFAULT_DATASET,
+    *,
+    balance_verdicts: bool = False,
+    iaa_fraction: float = 0.2,
 ) -> Dict[str, Any]:
     if num_participants < 2 or num_participants % 2 != 0:
         raise ValueError("num_participants must be an even integer >= 2 for balanced AB/BA counterbalancing.")
     if scenarios_per_set < 1:
         raise ValueError("scenarios_per_set must be positive.")
+    if not 0.0 <= iaa_fraction <= 1.0:
+        raise ValueError("iaa_fraction must be between 0.0 and 1.0.")
     test_scenarios = _load_test_scenarios(dataset_path)
     if len(test_scenarios) < scenarios_per_set * 2:
         raise ValueError(f"Need at least {scenarios_per_set * 2} test scenarios, found {len(test_scenarios)}.")
@@ -59,28 +127,35 @@ def generate_schedule(
     design_seed = 20261129
     rng = random.Random(design_seed)
     names = ("Set_X", "Set_Y")
-    sets = {name: [] for name in names}
-    base, extra = divmod(scenarios_per_set, len(families_by_domain))
-    for i, (domain, family_map) in enumerate(sorted(families_by_domain.items())):
-        quota = base + int(i < extra)
-        if not quota:
-            continue
-        families = list(family_map.values())
-        # Each domain contributes the same number of scenarios to both sets.
-        for mask in range(1, (1 << len(families)) - 1):
-            pools = ([], [])
-            for j, family in enumerate(families):
-                pools[(mask >> j) & 1].extend(family)
-            if min(map(len, pools)) >= quota:
-                for name, pool in zip(names, pools):
-                    sets[name].extend(rng.sample(pool, quota))
-                break
-        else:
-            raise ValueError(f"Cannot select {quota} scenarios per set from disjoint families in {domain}.")
-    for selection in sets.values():
-        rng.shuffle(selection)
+    if balance_verdicts:
+        sets = _select_sets_balanced(families_by_domain, scenarios_per_set, design_seed)
+    else:
+        sets = {name: [] for name in names}
+        base, extra = divmod(scenarios_per_set, len(families_by_domain))
+        for i, (domain, family_map) in enumerate(sorted(families_by_domain.items())):
+            quota = base + int(i < extra)
+            if not quota:
+                continue
+            families = list(family_map.values())
+            # Each domain contributes the same number of scenarios to both sets.
+            for mask in range(1, (1 << len(families)) - 1):
+                pools = ([], [])
+                for j, family in enumerate(families):
+                    pools[(mask >> j) & 1].extend(family)
+                if min(map(len, pools)) >= quota:
+                    for name, pool in zip(names, pools):
+                        sets[name].extend(rng.sample(pool, quota))
+                    break
+            else:
+                raise ValueError(f"Cannot select {quota} scenarios per set from disjoint families in {domain}.")
+        for selection in sets.values():
+            rng.shuffle(selection)
     x_families, y_families = ({s["source_family"] for s in sets[name]} for name in names)
     scenario_ids = {name: [s["scenario_id"] for s in sets[name]] for name in names}
+
+    # Explicit IAA overlap subset (split cleanly across Set_X and Set_Y for double-coding Cohen's Kappa)
+    iaa_per_set = max(1, math.ceil(scenarios_per_set * iaa_fraction)) if iaa_fraction > 0 else 0
+    iaa_scenario_ids = sorted(scenario_ids["Set_X"][:iaa_per_set] + scenario_ids["Set_Y"][:iaa_per_set])
 
     # Balance order and which set is assigned to control. Shuffle group allocation by participant.
     groups = (("AB", "Set_X"), ("BA", "Set_Y"), ("AB", "Set_Y"), ("BA", "Set_X"))
@@ -99,11 +174,13 @@ def generate_schedule(
         "num_participants": num_participants,
         "scenarios_per_set": scenarios_per_set,
         "design_seed": design_seed,
+        "balance_verdicts": balance_verdicts,
         "set_domains": {name: dict(Counter(s["domain"] for s in rows)) for name, rows in sets.items()},
         "set_verdicts": {
             name: dict(Counter(c["gold_verdict"] for s in rows for c in s["gold_claims"]))
             for name, rows in sets.items()
         },
+        "iaa_scenario_ids": iaa_scenario_ids,
         "scenario_overlap_count": len(set(scenario_ids["Set_X"]) & set(scenario_ids["Set_Y"])),
         "set_x_families": sorted(x_families),
         "set_y_families": sorted(y_families),
@@ -125,11 +202,45 @@ def compute_cohens_kappa(labels_a: List[str], labels_b: List[str]) -> Optional[f
     return round((p_o - p_e) / (1.0 - p_e), 6)
 
 
+def _wilcoxon_signed_rank(deltas: List[float]) -> Optional[Dict[str, Any]]:
+    """Computes pure-Python two-sided Wilcoxon signed-rank summary (W+ / W- / z / approx p)."""
+    nonzero = [d for d in deltas if abs(d) > 1e-12]
+    n = len(nonzero)
+    if n < 2:
+        return None
+    ranked = sorted(enumerate(nonzero), key=lambda item: abs(item[1]))
+    ranks = [0.0] * n
+    i = 0
+    tie_adj = 0.0
+    while i < n:
+        j = i + 1
+        while j < n and abs(abs(ranked[j][1]) - abs(ranked[i][1])) <= 1e-12:
+            j += 1
+        avg_rank = (i + 1 + j) / 2.0
+        for k in range(i, j):
+            ranks[ranked[k][0]] = avg_rank
+        t = j - i
+        if t > 1:
+            tie_adj += t * (t * t - 1)
+        i = j
+    w_pos = sum(r for r, d in zip(ranks, nonzero) if d > 0)
+    w_neg = sum(r for r, d in zip(ranks, nonzero) if d < 0)
+    w_stat = min(w_pos, w_neg)
+    mean_w = n * (n + 1) / 4.0
+    var_w = (n * (n + 1) * (2 * n + 1) - tie_adj / 2.0) / 24.0
+    if var_w <= 0:
+        return {"n_nonzero": n, "w_stat": round(w_stat, 4), "z": 0.0, "p_approx": 1.0}
+    z = (w_stat - mean_w) / math.sqrt(var_w)
+    p_approx = math.erfc(abs(z) / math.sqrt(2.0))
+    return {"n_nonzero": n, "w_stat": round(w_stat, 4), "z": round(z, 4), "p_approx": round(min(1.0, max(0.0, p_approx)), 6)}
+
+
 def analyze_paired_logs(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     """
     Computes paired differences (Treatment - Control) across participants.
     Expected record keys: participant_id, condition ('control' | 'treatment'),
-    triage_time_sec, missed_errors, total_errors, false_alarms, total_supported.
+    triage_time_sec, missed_errors, total_errors, false_alarms, total_supported,
+    and optional nav_clicks / nasa_tlx.
     """
     by_p: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
     for row in records:
@@ -145,6 +256,8 @@ def analyze_paired_logs(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     trt_times = []
     paired_misses = []
     paired_false_alarms = []
+    paired_nav_clicks: List[Tuple[float, float]] = []
+    paired_nasa_tlx: List[Tuple[float, float]] = []
 
     def rate(rows, numerator, denominator):
         counts = []
@@ -157,6 +270,10 @@ def analyze_paired_logs(records: List[Dict[str, Any]]) -> Dict[str, Any]:
             counts.append((num, denom))
         total = sum(denom for _, denom in counts)
         return sum(num for num, _ in counts) / total if total else None
+
+    def optional_mean(rows, field):
+        vals = [float(r[field]) for r in rows if r.get(field) is not None and math.isfinite(float(r[field]))]
+        return statistics.mean(vals) if vals else None
 
     for grp in by_p.values():
         if not grp["control"] or not grp["treatment"]:
@@ -176,6 +293,11 @@ def analyze_paired_logs(records: List[Dict[str, Any]]) -> Dict[str, Any]:
             treatment = rate(grp["treatment"], num, den)
             if control is not None and treatment is not None:
                 pairs.append((control, treatment))
+        for field, pairs in (("nav_clicks", paired_nav_clicks), ("nasa_tlx", paired_nasa_tlx)):
+            c_val = optional_mean(grp["control"], field)
+            t_val = optional_mean(grp["treatment"], field)
+            if c_val is not None and t_val is not None:
+                pairs.append((c_val, t_val))
 
     if not paired_time_deltas:
         raise ValueError("No complete paired participant records found.")
@@ -195,6 +317,8 @@ def analyze_paired_logs(records: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     ctrl_miss, trt_miss, miss_delta = summarize_rates(paired_misses)
     ctrl_false, trt_false, false_delta = summarize_rates(paired_false_alarms)
+    ctrl_nav, trt_nav, nav_delta = summarize_rates(paired_nav_clicks)
+    ctrl_tlx, trt_tlx, tlx_delta = summarize_rates(paired_nasa_tlx)
     return {
         "paired_participants": len(paired_time_deltas),
         "control_mean_sec": round(mean_ctrl_t, 3),
@@ -209,6 +333,169 @@ def analyze_paired_logs(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         "control_false_alarm_rate": ctrl_false,
         "treatment_false_alarm_rate": trt_false,
         "mean_paired_false_alarm_delta": false_delta,
+        "paired_nav_clicks_participants": len(paired_nav_clicks),
+        "control_mean_nav_clicks": ctrl_nav,
+        "treatment_mean_nav_clicks": trt_nav,
+        "mean_paired_nav_clicks_delta": nav_delta,
+        "paired_nasa_tlx_participants": len(paired_nasa_tlx),
+        "control_mean_nasa_tlx": ctrl_tlx,
+        "treatment_mean_nasa_tlx": trt_tlx,
+        "mean_paired_nasa_tlx_delta": tlx_delta,
+        "wilcoxon_signed_rank": {
+            "triage_time_sec": _wilcoxon_signed_rank(paired_time_deltas),
+            "missed_error_rate": _wilcoxon_signed_rank([t - c for c, t in paired_misses]),
+            "false_alarm_rate": _wilcoxon_signed_rank([t - c for c, t in paired_false_alarms]),
+            "nasa_tlx": _wilcoxon_signed_rank([t - c for c, t in paired_nasa_tlx]),
+        },
+    }
+
+
+def _resolve_human_verdict(claim_sub: Dict[str, Any], system_verdict: Optional[str] = None) -> str:
+    """Normalizes explicit Control label or Treatment inspector review_status into 3-way verdict."""
+    hv = str(claim_sub.get("human_verdict") or "").strip()
+    if hv in ("Supported", "Contradicted", "Unverified"):
+        return hv
+    rs = str(claim_sub.get("review_status") or "").strip().lower()
+    sys_v = str(claim_sub.get("system_verdict") or system_verdict or "").strip()
+    if rs == "dismissed":
+        return "Supported"
+    if rs == "needs_edit":
+        return "Contradicted" if sys_v in ("Supported", "") else sys_v
+    if rs == "confirmed":
+        return sys_v if sys_v in ("Supported", "Contradicted", "Unverified") else "Supported"
+    return "Unverified"
+
+
+def _extract_nasa_tlx_mean(sub: Dict[str, Any]) -> Optional[float]:
+    if sub.get("nasa_tlx_mean") is not None:
+        return round(float(sub["nasa_tlx_mean"]), 4)
+    scores = sub.get("nasa_tlx_scores")
+    if isinstance(scores, dict) and scores:
+        vals = [float(v) for v in scores.values() if v is not None and math.isfinite(float(v))]
+        if vals:
+            return round(statistics.mean(vals), 4)
+    return None
+
+
+def _load_db_treatment_reviews(db_path: Path) -> Dict[Tuple[str, str, int], Dict[str, Any]]:
+    """Reads real Treatment claim reviews from an isolated pilot SQLite database."""
+    import sqlite3
+
+    out: Dict[Tuple[str, str, int], Dict[str, Any]] = {}
+    if not db_path.is_file():
+        return out
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT vr.workspace_id, d.filename, dc.ordinal, dc.verdict AS system_verdict,
+                   dc.review_status, dc.review_note, dc.reviewed_by, dc.reviewed_at
+            FROM document_claims dc
+            JOIN verification_runs vr ON vr.id = dc.run_id AND vr.workspace_id = dc.workspace_id
+            JOIN documents d ON d.id = vr.draft_document_id AND d.workspace_id = vr.workspace_id
+            WHERE dc.review_status IN ('confirmed', 'needs_edit', 'dismissed')
+            """
+        ).fetchall()
+        for r in rows:
+            # Workspace name or user id carries participant tag (e.g., rq3_p01 -> P01)
+            reviewer = str(r["reviewed_by"] or "")
+            pid = reviewer.upper() if reviewer.upper().startswith("P") else ""
+            if not pid:
+                # Try workspace naming convention `rq3_p01_treatment`
+                for part in str(r["workspace_id"]).split("_"):
+                    if len(part) == 3 and part.lower().startswith("p") and part[1:].isdigit():
+                        pid = part.upper()
+                        break
+            stem = Path(str(r["filename"])).stem
+            if pid:
+                out[(pid, stem, int(r["ordinal"]))] = dict(r)
+    finally:
+        conn.close()
+    return out
+
+
+def score_pilot_submissions(
+    manifest_path: Path,
+    submissions: List[Path],
+    pilot_db_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Scores Control JSON submissions and Treatment JSON/DB inspector reviews against
+    `pilot_manifest_organizer.json`, outputting paired records + 20% IAA Cohen's Kappa.
+    """
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    truth_by_id: Dict[str, Dict[str, Any]] = manifest["scenarios"]
+    packet_to_scenario: Dict[str, str] = manifest.get("packet_code_to_scenario", {})
+    iaa_ids = set(manifest.get("iaa_scenario_ids", []))
+    db_reviews = _load_db_treatment_reviews(pilot_db_path) if pilot_db_path else {}
+
+    parsed_logs: List[Dict[str, Any]] = []
+    iaa_votes: Dict[Tuple[str, int], List[Tuple[str, str]]] = {}
+
+    for sub_path in submissions:
+        sub = json.loads(sub_path.read_text(encoding="utf-8"))
+        pid = str(sub["participant_id"]).upper()
+        cond = str(sub["condition"])
+        tlx_mean = _extract_nasa_tlx_mean(sub)
+        for item in sub.get("scenario_reviews", []):
+            raw_sid = str(item.get("scenario_id") or "")
+            sid = packet_to_scenario.get(raw_sid, raw_sid)
+            if sid not in truth_by_id:
+                raise ValueError(f"Unknown scenario/packet id in submission {sub_path}: {raw_sid}")
+            gold_claims = truth_by_id[sid]["gold_claims"]
+            claim_map = {int(c["ordinal"]): c for c in item.get("claims", [])}
+            missed = 0
+            total_err = 0
+            false_alm = 0
+            total_sup = 0
+            for idx, gold in enumerate(gold_claims):
+                c_sub = claim_map.get(idx) or db_reviews.get((pid, sid, idx), {})
+                verdict = _resolve_human_verdict(c_sub, system_verdict=c_sub.get("system_verdict"))
+                gold_v = gold["gold_verdict"]
+                if gold_v in ("Contradicted", "Unverified"):
+                    total_err += 1
+                    if verdict == "Supported":
+                        missed += 1
+                elif gold_v == "Supported":
+                    total_sup += 1
+                    if verdict in ("Contradicted", "Unverified"):
+                        false_alm += 1
+                if sid in iaa_ids:
+                    iaa_votes.setdefault((sid, idx), []).append((pid, verdict))
+            parsed_logs.append(
+                {
+                    "participant_id": pid,
+                    "condition": cond,
+                    "scenario_id": sid,
+                    "triage_time_sec": float(item["triage_time_sec"]),
+                    "missed_errors": missed,
+                    "total_errors": total_err,
+                    "false_alarms": false_alm,
+                    "total_supported": total_sup,
+                    "nav_clicks": item.get("nav_clicks"),
+                    "nasa_tlx": tlx_mean,
+                }
+            )
+
+    ann_a: List[str] = []
+    ann_b: List[str] = []
+    for key in sorted(iaa_votes):
+        votes = sorted(iaa_votes[key], key=lambda pair: pair[0])
+        if len(votes) >= 2:
+            ann_a.append(votes[0][1])
+            ann_b.append(votes[1][1])
+
+    summary = analyze_paired_logs(parsed_logs)
+    kappa = compute_cohens_kappa(ann_a, ann_b) if ann_a and ann_b else None
+    return {
+        "mode": "empirical_pilot_scored",
+        "dataset_version": manifest.get("dataset_version"),
+        "dataset_hash": manifest.get("dataset_hash"),
+        "logs": parsed_logs,
+        "paired_summary": summary,
+        "iaa_claims_paired": len(ann_a),
+        "iaa_cohens_kappa": kappa,
     }
 
 
@@ -232,22 +519,36 @@ def _sample_dry_run_logs() -> Tuple[List[Dict[str, Any]], List[str], List[str]]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="RQ3 User Study Schedule & Paired Analysis Tool.")
+    parser = argparse.ArgumentParser(description="RQ3 User Study Schedule, Scorer & Paired Analysis Tool.")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_sched = sub.add_parser("generate-schedule", help="Generate balanced AB/BA Latin-square schedule.")
     p_sched.add_argument("--participants", type=int, default=8)
     p_sched.add_argument("--scenarios-per-set", type=int, default=8)
     p_sched.add_argument("--dataset", default=str(DEFAULT_DATASET))
+    p_sched.add_argument("--balance-verdicts", action="store_true", help="Minimize verdict imbalance between Set_X and Set_Y.")
+    p_sched.add_argument("--iaa-fraction", type=float, default=0.2, help="Fraction of scenarios tagged for IAA double-coding.")
     p_sched.add_argument("--output", default=None)
 
     p_ana = sub.add_parser("analyze", help="Analyze paired Control vs Treatment logs and Cohen's Kappa.")
     p_ana.add_argument("--input", default=None, help="JSON file containing logs and optional kappa labels.")
     p_ana.add_argument("--dry-run", action="store_true", help="Verify statistical pipeline on synthetic fixture.")
 
+    p_score = sub.add_parser("score-pilot", help="Score Control/Treatment JSON submissions (+ optional pilot DB) against organizer gold.")
+    p_score.add_argument("--manifest", required=True, help="Path to pilot_manifest_organizer.json")
+    p_score.add_argument("--submissions-dir", required=True, help="Directory with participant submission JSON files.")
+    p_score.add_argument("--pilot-db", default=None, help="Optional isolated SQLite DB containing Treatment claim reviews.")
+    p_score.add_argument("--output", default=None, help="Optional path to write scored summary JSON.")
+
     args = parser.parse_args(argv)
     if args.cmd == "generate-schedule":
-        out = generate_schedule(args.participants, args.scenarios_per_set, Path(args.dataset))
+        out = generate_schedule(
+            args.participants,
+            args.scenarios_per_set,
+            Path(args.dataset),
+            balance_verdicts=args.balance_verdicts,
+            iaa_fraction=args.iaa_fraction,
+        )
         payload = json.dumps(out, ensure_ascii=False, indent=2) + "\n"
         if args.output:
             Path(args.output).write_text(payload, encoding="utf-8")
@@ -268,6 +569,23 @@ def main(argv: Optional[List[str]] = None) -> int:
             if data.get("ann_a") and data.get("ann_b"):
                 out["iaa_cohens_kappa"] = compute_cohens_kappa(data["ann_a"], data["ann_b"])
         print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.cmd == "score-pilot":
+        sub_dir = Path(args.submissions_dir)
+        sub_files = sorted(p for p in sub_dir.glob("*.json") if p.is_file())
+        if not sub_files:
+            print(f"[ERROR] No submission *.json files found in {sub_dir}", file=sys.stderr)
+            return 2
+        out = score_pilot_submissions(
+            Path(args.manifest),
+            sub_files,
+            Path(args.pilot_db) if args.pilot_db else None,
+        )
+        payload = json.dumps(out, ensure_ascii=False, indent=2) + "\n"
+        if args.output:
+            Path(args.output).write_text(payload, encoding="utf-8")
+        print(payload)
         return 0
 
     return 2
