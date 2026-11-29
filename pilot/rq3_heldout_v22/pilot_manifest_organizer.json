@@ -9,6 +9,184 @@
     "ho2_test_012",
     "ho2_test_026"
   ],
+  "expected_assignments": {
+    "P01": {
+      "control": [
+        "ho2_test_007",
+        "ho2_test_005",
+        "ho2_test_014",
+        "ho2_test_004",
+        "ho2_test_002",
+        "ho2_test_027",
+        "ho2_test_001",
+        "ho2_test_016"
+      ],
+      "treatment": [
+        "ho2_test_026",
+        "ho2_test_012",
+        "ho2_test_011",
+        "ho2_test_013",
+        "ho2_test_010",
+        "ho2_test_022",
+        "ho2_test_009",
+        "ho2_test_018"
+      ]
+    },
+    "P02": {
+      "control": [
+        "ho2_test_026",
+        "ho2_test_012",
+        "ho2_test_011",
+        "ho2_test_013",
+        "ho2_test_010",
+        "ho2_test_022",
+        "ho2_test_009",
+        "ho2_test_018"
+      ],
+      "treatment": [
+        "ho2_test_007",
+        "ho2_test_005",
+        "ho2_test_014",
+        "ho2_test_004",
+        "ho2_test_002",
+        "ho2_test_027",
+        "ho2_test_001",
+        "ho2_test_016"
+      ]
+    },
+    "P03": {
+      "control": [
+        "ho2_test_007",
+        "ho2_test_005",
+        "ho2_test_014",
+        "ho2_test_004",
+        "ho2_test_002",
+        "ho2_test_027",
+        "ho2_test_001",
+        "ho2_test_016"
+      ],
+      "treatment": [
+        "ho2_test_026",
+        "ho2_test_012",
+        "ho2_test_011",
+        "ho2_test_013",
+        "ho2_test_010",
+        "ho2_test_022",
+        "ho2_test_009",
+        "ho2_test_018"
+      ]
+    },
+    "P04": {
+      "control": [
+        "ho2_test_026",
+        "ho2_test_012",
+        "ho2_test_011",
+        "ho2_test_013",
+        "ho2_test_010",
+        "ho2_test_022",
+        "ho2_test_009",
+        "ho2_test_018"
+      ],
+      "treatment": [
+        "ho2_test_007",
+        "ho2_test_005",
+        "ho2_test_014",
+        "ho2_test_004",
+        "ho2_test_002",
+        "ho2_test_027",
+        "ho2_test_001",
+        "ho2_test_016"
+      ]
+    },
+    "P05": {
+      "control": [
+        "ho2_test_026",
+        "ho2_test_012",
+        "ho2_test_011",
+        "ho2_test_013",
+        "ho2_test_010",
+        "ho2_test_022",
+        "ho2_test_009",
+        "ho2_test_018"
+      ],
+      "treatment": [
+        "ho2_test_007",
+        "ho2_test_005",
+        "ho2_test_014",
+        "ho2_test_004",
+        "ho2_test_002",
+        "ho2_test_027",
+        "ho2_test_001",
+        "ho2_test_016"
+      ]
+    },
+    "P06": {
+      "control": [
+        "ho2_test_026",
+        "ho2_test_012",
+        "ho2_test_011",
+        "ho2_test_013",
+        "ho2_test_010",
+        "ho2_test_022",
+        "ho2_test_009",
+        "ho2_test_018"
+      ],
+      "treatment": [
+        "ho2_test_007",
+        "ho2_test_005",
+        "ho2_test_014",
+        "ho2_test_004",
+        "ho2_test_002",
+        "ho2_test_027",
+        "ho2_test_001",
+        "ho2_test_016"
+      ]
+    },
+    "P07": {
+      "control": [
+        "ho2_test_007",
+        "ho2_test_005",
+        "ho2_test_014",
+        "ho2_test_004",
+        "ho2_test_002",
+        "ho2_test_027",
+        "ho2_test_001",
+        "ho2_test_016"
+      ],
+      "treatment": [
+        "ho2_test_026",
+        "ho2_test_012",
+        "ho2_test_011",
+        "ho2_test_013",
+        "ho2_test_010",
+        "ho2_test_022",
+        "ho2_test_009",
+        "ho2_test_018"
+      ]
+    },
+    "P08": {
+      "control": [
+        "ho2_test_007",
+        "ho2_test_005",
+        "ho2_test_014",
+        "ho2_test_004",
+        "ho2_test_002",
+        "ho2_test_027",
+        "ho2_test_001",
+        "ho2_test_016"
+      ],
+      "treatment": [
+        "ho2_test_026",
+        "ho2_test_012",
+        "ho2_test_011",
+        "ho2_test_013",
+        "ho2_test_010",
+        "ho2_test_022",
+        "ho2_test_009",
+        "ho2_test_018"
+      ]
+    }
+  },
   "packet_code_to_scenario": {
     "PKT_X01": "ho2_test_007",
     "PKT_X02": "ho2_test_005",

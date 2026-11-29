@@ -3692,7 +3692,7 @@ def _before():
         g.user = None
 
     # Public endpoint whitelist
-    public_prefixes = ("/static/", "/api/v1/auth/", "/docs")
+    public_prefixes = ("/static/", "/api/v1/auth/", "/docs", "/pilot/rq3/")
     public_paths = ("/login", "/register", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/health", "/api/v1/ready")
     path = request.path
 
@@ -3707,6 +3707,22 @@ def _before():
                 "message": "Phiên làm việc đã hết hạn hoặc chưa đăng nhập. Vui lòng đăng nhập lại."
             }), 401
         return redirect(f"/login?next={request.path}")
+
+
+@app.route("/pilot/rq3/<mode>/<participant_id>", methods=["GET"])
+def serve_rq3_pilot_packet(mode: str, participant_id: str):
+    """Serves strictly whitelisted RQ3 Control/Treatment HTML packets on the same HTTP origin as Inspector."""
+    if mode not in ("control", "treatment") or not re.fullmatch(r"P\d{2}", participant_id or ""):
+        return jsonify({"error": "NOT_FOUND", "message": "Không tìm thấy gói pilot."}), 404
+    base_dir = Path(os.environ.get("VN_RQ3_PILOT_DIR", str(PROJECT_ROOT / "pilot" / "rq3_heldout_v22"))).resolve()
+    target = (base_dir / f"{mode}_packets" / f"{participant_id}_{mode}.html").resolve()
+    try:
+        target.relative_to(base_dir)
+    except ValueError:
+        return jsonify({"error": "FORBIDDEN", "message": "Đường dẫn không hợp lệ."}), 403
+    if not target.is_file():
+        return jsonify({"error": "NOT_FOUND", "message": "Chưa sinh gói pilot tương ứng."}), 404
+    return send_file(str(target), mimetype="text/html")
 
 
 @app.context_processor

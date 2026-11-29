@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import random
+import re
 import statistics
 import sys
 from collections import Counter
@@ -350,6 +351,14 @@ def analyze_paired_logs(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+_HUMAN_VERDICT_TAG_RE = re.compile(r"\[HUMAN_VERDICT:(Supported|Contradicted|Unverified)\]")
+
+
+def _parse_verdict_from_note(note: Any) -> str:
+    m = _HUMAN_VERDICT_TAG_RE.search(str(note or ""))
+    return m.group(1) if m else ""
+
+
 def _resolve_human_verdict(
     claim_sub: Dict[str, Any],
     *,
@@ -358,21 +367,31 @@ def _resolve_human_verdict(
     context_label: str = "",
 ) -> str:
     """
-    Normalizes explicit Control label or Treatment inspector review_status into 3-way verdict.
-    When `strict=True`, rejects missing or unreviewed (`pending`) claims cleanly instead of
-    silently defaulting them to `Unverified`.
+    Normalizes explicit Control label or Treatment inspector verdict/review_note into 3-way verdict.
+    Priority: explicit `human_verdict` > `[HUMAN_VERDICT:...]` tag in `review_note` >
+    unambiguous `confirmed`/`dismissed` status. When `strict=True`, rejects pending/missing
+    claims AND ambiguous `needs_edit` lacking an explicit 3-class human verdict.
     """
     hv = str(claim_sub.get("human_verdict") or "").strip()
     if hv in ("Supported", "Contradicted", "Unverified"):
         return hv
+    note_hv = _parse_verdict_from_note(claim_sub.get("review_note"))
+    if note_hv in ("Supported", "Contradicted", "Unverified"):
+        return note_hv
     rs = str(claim_sub.get("review_status") or "").strip().lower()
     sys_v = str(claim_sub.get("system_verdict") or system_verdict or "").strip()
     if rs == "dismissed":
         return "Supported"
     if rs == "needs_edit":
+        if strict:
+            raise ValueError(
+                f"Ambiguous Treatment 'needs_edit' without explicit 3-class human_verdict / "
+                f"[HUMAN_VERDICT:...] tag ({context_label or 'unknown'})."
+            )
         return "Contradicted" if sys_v in ("Supported", "") else sys_v
     if rs == "confirmed":
-        return sys_v if sys_v in ("Supported", "Contradicted", "Unverified") else "Supported"
+        if sys_v in ("Supported", "Contradicted", "Unverified"):
+            return sys_v
     if strict:
         raise ValueError(
             f"Incomplete/unreviewed claim ({context_label or 'unknown'}): "
@@ -563,11 +582,46 @@ def score_pilot_submissions(
     cross_kappa = compute_cohens_kappa(cross_a, cross_b) if cross_a else None
 
     summary = analyze_paired_logs(parsed_logs)
+
+    # Check batch completeness against manifest expected_assignments (or sibling rq3_schedule.json)
+    expected_pairs = set()
+    expected_map = manifest.get("expected_assignments")
+    if isinstance(expected_map, dict):
+        for exp_pid, conds in expected_map.items():
+            for exp_cond, sids in (conds or {}).items():
+                for sid in sids or []:
+                    expected_pairs.add((str(exp_pid).upper(), str(exp_cond), str(sid)))
+    else:
+        sched_path = manifest_path.parent / "rq3_schedule.json"
+        if sched_path.is_file():
+            sched = json.loads(sched_path.read_text(encoding="utf-8"))
+            for a in sched.get("assignments", []):
+                exp_pid = str(a["participant_id"]).upper()
+                for blk in (a["block_1"], a["block_2"]):
+                    exp_cond = {"control_manual": "control", "treatment_workslop_guard": "treatment"}.get(
+                        blk["condition"], blk["condition"]
+                    )
+                    for sid in blk["scenario_ids"]:
+                        expected_pairs.add((exp_pid, exp_cond, str(sid)))
+
+    submitted_pairs = set(seen_pairs.keys())
+    missing_pairs = sorted(expected_pairs - submitted_pairs)
+    if strict_complete and expected_pairs and missing_pairs:
+        sample = ", ".join(f"{p}/{c}/{s}" for p, c, s in missing_pairs[:4])
+        raise ValueError(
+            f"Incomplete pilot batch: missing {len(missing_pairs)}/{len(expected_pairs)} expected "
+            f"scenario reviews (e.g., {sample})."
+        )
+
     return {
         "mode": "empirical_pilot_scored",
         "dataset_version": manifest.get("dataset_version"),
         "dataset_hash": manifest.get("dataset_hash"),
         "strict_complete": strict_complete,
+        "batch_complete": (len(missing_pairs) == 0) if expected_pairs else True,
+        "expected_reviews": len(expected_pairs) if expected_pairs else len(submitted_pairs),
+        "submitted_reviews": len(submitted_pairs),
+        "missing_reviews_count": len(missing_pairs),
         "logs": parsed_logs,
         "paired_summary": summary,
         "iaa_scope": "within_condition_paired (first two sorted reviewers per IAA scenario within same condition)",

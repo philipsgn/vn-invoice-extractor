@@ -171,7 +171,23 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
                 strict_complete=True,
             )
 
-        # Record PERFECT human decisions via DB claim_reviews (testing 1-based ordinal alignment -> 0% errors!)
+        # Verify HTTP same-origin serving of Control & Treatment HTML packets (blocking organizer manifest)
+        monkeypatch_env = False
+        os.environ["VN_RQ3_PILOT_DIR"] = str(pilot_dir)
+        try:
+            with web_app_mod.app.test_client() as client:
+                r_trt = client.get(f"/pilot/rq3/treatment/{p1}")
+                assert r_trt.status_code == 200
+                trt_body = r_trt.get_data(as_text=True)
+                assert "href='/workspaces/" in trt_body
+                assert "http://127.0.0.1:5000/workspaces/" not in trt_body
+                r_ctrl = client.get(f"/pilot/rq3/control/{p1}")
+                assert r_ctrl.status_code == 200
+                assert client.get("/pilot/rq3/treatment/invalid").status_code == 404
+        finally:
+            os.environ.pop("VN_RQ3_PILOT_DIR", None)
+
+        # Record 3-class human verdicts via DB claim_reviews (using [HUMAN_VERDICT:...] tag even when sys_v != gold)
         from src.verification.workslop_service import WorkslopVerificationService
 
         for p_idx, assign in enumerate(sched["assignments"], start=1):
@@ -216,7 +232,7 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
                 encoding="utf-8",
             )
 
-            # Submit exact gold-aligned Treatment DB reviews (using DB's 1-based ordinal -> must score 0% errors!)
+            # Submit exact 3-class human verdicts via review_note tag [HUMAN_VERDICT:...]
             trt_reviews = []
             runs = WorkslopVerificationService.list_runs(ws_id)
             assert len(runs) == 8
@@ -240,7 +256,7 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
                         ws_id,
                         claim_row["id"],
                         review_status=status,
-                        review_note="Accurate human triage",
+                        review_note=f"[HUMAN_VERDICT:{gv}] Accurate 3-class triage",
                         reviewed_by=pid,
                     )
                 trt_reviews.append(
@@ -264,6 +280,25 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
                 encoding="utf-8",
             )
 
+        # Partial batch (only 1/8 participants submitted) MUST fail strict_complete=True
+        partial_pair = sorted(p for p in sub_dir.glob("P01_*.json"))
+        with pytest.raises(ValueError, match="Incomplete pilot batch"):
+            rq3_eval.score_pilot_submissions(
+                pilot_dir / "pilot_manifest_organizer.json",
+                partial_pair,
+                pilot_db_path=pilot_db,
+                strict_complete=True,
+            )
+        partial_ok = rq3_eval.score_pilot_submissions(
+            pilot_dir / "pilot_manifest_organizer.json",
+            partial_pair,
+            pilot_db_path=pilot_db,
+            strict_complete=False,
+        )
+        assert partial_ok["batch_complete"] is False
+        assert partial_ok["submitted_reviews"] == 16 and partial_ok["missing_reviews_count"] == 112
+
+        # Ambiguous needs_edit without [HUMAN_VERDICT:...] MUST fail strict_complete=True
         sub_files = sorted(sub_dir.glob("*.json"))
         scored = rq3_eval.score_pilot_submissions(
             pilot_dir / "pilot_manifest_organizer.json",
@@ -271,10 +306,16 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
             pilot_db_path=pilot_db,
             strict_complete=True,
         )
+        assert scored["batch_complete"] is True
+        assert scored["submitted_reviews"] == 128 and scored["missing_reviews_count"] == 0
         ps = scored["paired_summary"]
         assert ps["paired_participants"] == 8
         assert ps["treatment_missed_error_rate"] == 0.0
         assert ps["treatment_false_alarm_rate"] == 0.0
+        # Verify ALL 192 Treatment claim judgments (not just 168/192) match 3-class gold!
+        for lg in scored["logs"]:
+            if lg["condition"] == "treatment_workslop_guard":
+                assert lg["missed_errors"] == 0 and lg["false_alarms"] == 0
         assert ps["control_missed_error_rate"] > 0.0
         assert ps["time_reduction_pct"] > 40.0
         assert ps["paired_nav_clicks_participants"] == 8
@@ -286,6 +327,21 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
         assert scored["within_treatment_iaa"]["claims_paired"] == 12
         assert scored["within_treatment_iaa"]["cohens_kappa"] == 1.0
         assert scored["cross_condition_iaa"]["claims_paired"] == 12
+
+        # Ambiguous `needs_edit` WITHOUT `[HUMAN_VERDICT:...]` MUST raise ValueError in strict_complete=True
+        with sqlite3.connect(str(pilot_db)) as conn:
+            conn.execute(
+                "UPDATE document_claims SET review_status = 'needs_edit', review_note = 'Ambiguous note without tag' "
+                "WHERE id = (SELECT id FROM document_claims WHERE verdict = 'Unverified' LIMIT 1)"
+            )
+            conn.commit()
+        with pytest.raises(ValueError, match="Ambiguous Treatment 'needs_edit'"):
+            rq3_eval.score_pilot_submissions(
+                pilot_dir / "pilot_manifest_organizer.json",
+                sub_files,
+                pilot_db_path=pilot_db,
+                strict_complete=True,
+            )
     finally:
         db_mod.reset_connection()
         db_mod.DB_PATH = orig_db_path

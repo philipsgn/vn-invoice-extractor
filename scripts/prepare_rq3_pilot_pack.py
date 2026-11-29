@@ -406,7 +406,7 @@ def _render_treatment_html(
             f"<td><strong>{idx}</strong></td>"
             f"<td><span class='badge'>{html.escape(code)}</span></td>"
             f"<td>{html.escape(row['domain'])}</td>"
-            f"<td><a href='http://127.0.0.1:5000{html.escape(rel_url)}' target='_blank' rel='noopener' onclick='recordLaunch(\"{code}\")'>Mở Split-View Inspector</a></td>"
+            f"<td><a href='{html.escape(rel_url)}' target='_blank' rel='noopener' onclick='recordLaunch(\"{code}\")'>Mở Split-View Inspector</a></td>"
             f"<td><span class='timer-val' id='t_{code}'>0.0s</span> "
             f"<button type='button' class='btn btn-sec' id='btn_{code}' onclick='toggleTimer(\"{code}\")'>Bắt đầu</button></td>"
             f"<td><input type='number' min='0' value='0' readonly id='clk_{code}' style='width:72px;padding:4px;background:#f5f5f7' title='Tự động đếm từ Inspector Focus Pulse'></td>"
@@ -420,6 +420,10 @@ const PACKET_META = {json.dumps(packet_meta)};
 const timers = {{}};
 const launchClicks = {{}};
 PACKET_META.forEach(m => {{ timers[m.code] = {{elapsed: 0, start: null, iv: null}}; launchClicks[m.code] = 0; }});
+if (window.location.protocol === 'file:') {{
+  const warn = document.getElementById('origin-warning');
+  if (warn) warn.style.display = 'block';
+}}
 function syncNavCounts() {{
   PACKET_META.forEach(m => {{
     let insp = 0;
@@ -453,11 +457,16 @@ function exportTreatmentTiming() {{
   const reviews = PACKET_META.map(m => {{
     const code = m.code;
     if (timers[code].start !== null) toggleTimer(code);
+    let savedClaims = [];
+    try {{
+      const vMap = JSON.parse(window.localStorage.getItem(`rq3_claim_verdicts_${{m.draft_id}}`) || '{{}}');
+      savedClaims = Object.keys(vMap).sort((a, b) => Number(a) - Number(b)).map(k => vMap[k]);
+    }} catch (_e) {{}}
     return {{
       scenario_id: code,
       triage_time_sec: Number(timers[code].elapsed.toFixed(2)),
       nav_clicks: Number(document.getElementById('clk_' + code)?.value || 0),
-      claims: []
+      claims: savedClaims
     }};
   }});
   const tlx = {{}};
@@ -475,6 +484,10 @@ function exportTreatmentTiming() {{
         "<!doctype html><html lang='vi'><head><meta charset='utf-8'>"
         f"<title>RQ3 Treatment B — {html.escape(participant_id)}</title>"
         f"<style>{_COMMON_CSS}</style></head><body><div class='wrap'>"
+        "<div id='origin-warning' class='card' style='display:none;background:#fff4e5;border-color:#f59e0b;color:#92400e;'>"
+        "<strong>Cảnh báo origin:</strong> Trang đang mở qua <code>file://</code> nên bộ đếm Focus Pulse và phán quyết 3 lớp từ Inspector sẽ không đồng bộ được. "
+        f"Hãy mở qua HTTP server VNExtract cùng origin: <code>/pilot/rq3/treatment/{html.escape(participant_id)}</code>."
+        "</div>"
         "<div class='card'><div class='actions'><div>"
         "<h1>VNExtract RQ3 Pilot · Điều kiện Treatment B (Workslop Guard Inspector)</h1>"
         f"<p style='margin:4px 0;color:#6e6e73'>Người duyệt: <strong>{html.escape(participant_id)}</strong> · Block: <strong>{html.escape(block_name)}</strong> · Workspace: <code>{html.escape(ws_id)}</code></p>"
@@ -482,8 +495,9 @@ function exportTreatmentTiming() {{
         "</div><button type='button' class='btn btn-primary' onclick='exportTreatmentTiming()'>Tải JSON Timing &amp; NASA-TLX</button>"
         "</div></div>"
         "<div class='card'><h2>Danh sách 8 hồ sơ trong VNExtract Inspector</h2>"
-        "<p style='font-size:13px;color:#6e6e73'>Bấm <em>Bắt đầu</em>, mở link Split-View Inspector (cùng trình duyệt/origin để tự động ghi nhận số lượt điều hướng Focus Pulse), rà soát từng claim rồi bấm <em>Chốt giờ</em>.</p>"
-        f"<table class='ref-table'><thead><tr><th>#</th><th>Mã hồ sơ</th><th>Lĩnh vực</th><th>Link Inspector (cổng 5000)</th><th>Bấm giờ</th><th>Lượt điều hướng nguồn (tự động)</th></tr></thead>"
+        "<p style='font-size:13px;color:#6e6e73'>Mở trang này tại <code>/pilot/rq3/treatment/"
+        f"{html.escape(participant_id)}</code> trên cùng server VNExtract. Bấm <em>Bắt đầu</em>, mở Inspector, chọn cả <strong>Phán quyết 3 lớp (Supported / Contradicted / Unverified)</strong> và trạng thái rà soát trước khi bấm <em>Lưu rà soát</em>, rồi bấm <em>Chốt giờ</em>.</p>"
+        f"<table class='ref-table'><thead><tr><th>#</th><th>Mã hồ sơ</th><th>Lĩnh vực</th><th>Link Split-View Inspector (cùng origin)</th><th>Bấm giờ</th><th>Lượt điều hướng nguồn (tự động)</th></tr></thead>"
         f"<tbody>{''.join(items_html)}</tbody></table></div>"
         f"{_render_nasa_tlx_section('trt')}"
         "</div>"
@@ -793,12 +807,23 @@ def prepare_pilot_pack(
             "gold_claims": sc["gold_claims"],
         }
 
+    expected_assignments = {}
+    for assign in schedule["assignments"]:
+        pid = assign["participant_id"]
+        c_blk = assign["block_1"] if assign["block_1"]["condition"] == "control_manual" else assign["block_2"]
+        t_blk = assign["block_1"] if assign["block_1"]["condition"] == "treatment_workslop_guard" else assign["block_2"]
+        expected_assignments[pid] = {
+            "control": list(c_blk["scenario_ids"]),
+            "treatment": list(t_blk["scenario_ids"]),
+        }
+
     manifest_organizer = {
         "protocol": schedule["protocol"],
         "dataset_version": meta["dataset_version"],
         "dataset_hash": meta["dataset_hash"],
         "design_seed": schedule["design_seed"],
         "iaa_scenario_ids": schedule["iaa_scenario_ids"],
+        "expected_assignments": expected_assignments,
         "packet_code_to_scenario": packet_to_scenario,
         "scenarios": selected_truth,
     }
@@ -868,10 +893,10 @@ def prepare_pilot_pack(
         f"   $env:VN_STORAGE_DIR = \"{storage_hint}\"\n"
         "   python inference/web_app/app.py\n"
         "   ```\n"
-        "2. **Phát bài đúng thứ tự `AB`/`BA` trong `rq3_schedule.json`**:\n"
-        "   - Điều kiện **Control A**: mở trực tiếp `control_packets/P0X_control.html` trên trình duyệt, bấm giờ, mở/đọc tài liệu tham chiếu (hệ thống chỉ đếm lượt tra cứu nguồn) và tải `P0X_control.json`.\n"
-        "   - Điều kiện **Treatment B**: mở `treatment_packets/P0X_treatment.html`, đăng nhập VNExtract (`p0x@vnextract.pilot.vn`), rà soát từng claim bằng Focus Pulse trên Split-View Inspector và tải `P0X_treatment.json` (bắt buộc lưu đủ trạng thái `confirmed`/`needs_edit`/`dismissed`, không để `pending`).\n"
-        "3. **Gom bài nộp vào `submissions/` và chấm tự động**:\n"
+        "2. **Phát bài đúng thứ tự `AB`/`BA` trong `rq3_schedule.json` qua cùng HTTP origin**:\n"
+        "   - Điều kiện **Control A**: mở `http://127.0.0.1:5000/pilot/rq3/control/P0X` (hoặc tệp HTML offline), bấm giờ, mở/đọc tài liệu tham chiếu (chỉ đếm lượt tra cứu nguồn) và tải `P0X_control.json`.\n"
+        "   - Điều kiện **Treatment B**: bắt buộc mở **`http://127.0.0.1:5000/pilot/rq3/treatment/P0X`** (cùng HTTP origin với Inspector để đồng bộ `localStorage`, KHÔNG mở qua `file://`), đăng nhập VNExtract (`p0x@vnextract.pilot.vn`), rà soát từng claim bằng Focus Pulse, chọn **Phán quyết 3 lớp (`Supported`/`Contradicted`/`Unverified`)** + trạng thái rà soát (`confirmed`/`needs_edit`/`dismissed`), và tải `P0X_treatment.json`.\n"
+        "3. **Gom đủ toàn bộ bài nộp (`8/8` người · `128/128` lượt) vào `submissions/` và chấm tự động**:\n"
         "   ```powershell\n"
         f"   python scripts/eval_rq3_user_study.py score-pilot --manifest \"{output_dir / 'pilot_manifest_organizer.json'}\" --submissions-dir \"{sub_dir}\" --pilot-db \"{db_hint}\" --output \"{output_dir / 'rq3_empirical_summary.json'}\"\n"
         "   ```\n"

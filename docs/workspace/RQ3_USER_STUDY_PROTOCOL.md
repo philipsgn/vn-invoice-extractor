@@ -39,14 +39,18 @@ python scripts/prepare_rq3_pilot_pack.py --output-dir pilot/rq3_heldout_v22 --se
 # 2. Hoặc sinh riêng lịch phân công Latin Square (tập 120 hoặc Held-Out v2.2)
 python scripts/eval_rq3_user_study.py generate-schedule --participants 8 --scenarios-per-set 8 --balance-verdicts --dataset data/benchmarks/workplace_factbench_vn_heldout/scenarios.jsonl --output rq3_schedule.json
 
-# 3. Chấm bài nộp thực tế (JSON Control + Timing/DB Treatment) đối chiếu manifest; mặc định từ chối claim còn pending/thiếu
+# 3. Phát bài cùng HTTP origin:
+#    Mở http://127.0.0.1:5000/pilot/rq3/treatment/P0X (bắt buộc cùng HTTP origin với Inspector, KHÔNG mở qua file://)
+#    Trong Inspector, chọn đủ Phán quyết 3 lớp (Supported / Contradicted / Unverified) + trạng thái rà soát ([HUMAN_VERDICT:...])
+
+# 4. Chấm bài nộp thực tế (mặc định kiểm tra đủ 8/8 người · 128/128 lượt, không thiếu claim pending/ambiguous)
 python scripts/eval_rq3_user_study.py score-pilot --manifest pilot/rq3_heldout_v22/pilot_manifest_organizer.json --submissions-dir pilot/rq3_heldout_v22/submissions --pilot-db data/pilot_rq3.db
 
-# 4. Chạy kiểm thử pipeline thống kê ghép cặp + Wilcoxon + Cohen's Kappa trên fixture mô phỏng
+# 5. Chạy kiểm thử pipeline thống kê ghép cặp + Wilcoxon + Cohen's Kappa trên fixture mô phỏng
 python scripts/eval_rq3_user_study.py analyze --dry-run
 ```
 
-Analyzer đối chiếu claim theo văn bản chuẩn hóa và ánh xạ `ordinal` chuẩn hóa từ DB (`1-based` → `0-based`), từ chối mặc định mọi claim còn `pending` hoặc bị bỏ sót (trừ khi truyền rõ `--allow-incomplete` khi rà soát thử). Chênh lệch Treatment − Control được tính ở cấp người tham gia cho thời gian, lỗi còn sót, báo động nhầm, `nav_clicks`, `NASA-TLX` và kiểm định Wilcoxon signed-rank hai phía. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
+Analyzer đối chiếu claim theo văn bản chuẩn hóa và ánh xạ `ordinal` chuẩn hóa từ DB (`1-based` → `0-based`), đọc trực tiếp phán quyết 3 lớp (`human_verdict` JSON hoặc thẻ `[HUMAN_VERDICT:...]` trong `review_note` DB) và từ chối mặc định mọi batch thiếu người/thiếu lượt, mọi claim còn `pending` hoặc trạng thái `needs_edit` mơ hồ chưa gắn phán quyết 3 lớp (trừ khi truyền rõ `--allow-incomplete` khi rà soát thử). Chênh lệch Treatment − Control được tính ở cấp người tham gia cho thời gian, lỗi còn sót, báo động nhầm, `nav_clicks`, `NASA-TLX` và kiểm định Wilcoxon signed-rank hai phía. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
 
 ---
 
