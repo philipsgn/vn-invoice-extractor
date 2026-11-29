@@ -2,11 +2,13 @@
 """
 Regression & End-to-End Tests for RQ3 Held-Out v2.2 Hybrid Pilot Pack.
 ========================================================================
-Runs strictly against isolated `tmp_path` directories and SQLite databases
-(never mutating production `data/app.db` or `data/storage/`).
+Runs strictly against isolated `tmp_path` directories, CAS storage, and SQLite
+databases (never mutating production `data/app.db` or `data/storage/`).
 """
 import json
 import os
+import re
+import sqlite3
 import sys
 from collections import Counter
 from pathlib import Path
@@ -16,10 +18,12 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
+sys.path.insert(0, str(PROJECT_ROOT / "inference" / "web_app"))
 
 import eval_rq3_user_study as rq3_eval  # noqa: E402
 import prepare_rq3_pilot_pack as rq3_pack  # noqa: E402
 import src.database as db_mod  # noqa: E402
+import src.services.storage as storage_mod  # noqa: E402
 
 HELDOUT_DATASET = PROJECT_ROOT / "data" / "benchmarks" / "workplace_factbench_vn_heldout" / "scenarios.jsonl"
 
@@ -46,11 +50,25 @@ def test_heldout_v22_balanced_schedule_and_iaa():
     assert len(groups) == 4 and set(groups.values()) == {2}
 
 
-def test_prepare_pilot_pack_seed_and_score_end_to_end(tmp_path):
+def test_seed_db_safety_guards(tmp_path):
+    prod_db = PROJECT_ROOT / "data" / "app.db"
+    with pytest.raises(ValueError, match="production database"):
+        rq3_pack._assert_safe_seed_db_path(prod_db, overwrite_db=True)
+
+    existing = tmp_path / "already_here.db"
+    existing.write_bytes(b"sqlite-placeholder")
+    with pytest.raises(FileExistsError, match="--overwrite-db"):
+        rq3_pack._assert_safe_seed_db_path(existing, overwrite_db=False)
+
+
+def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_path):
     orig_db_path = db_mod.DB_PATH
+    orig_storage_dir = storage_mod.BASE_STORAGE_DIR
     orig_env_db = os.environ.get("VN_INVOICE_DB_PATH")
+    orig_env_storage = os.environ.get("VN_STORAGE_DIR")
     pilot_dir = tmp_path / "pilot_pack"
     pilot_db = tmp_path / "pilot_rq3.db"
+    pilot_storage = tmp_path / "pilot_storage"
     sub_dir = pilot_dir / "submissions"
 
     try:
@@ -62,13 +80,15 @@ def test_prepare_pilot_pack_seed_and_score_end_to_end(tmp_path):
             balance_verdicts=True,
             iaa_fraction=0.2,
             seed_db_path=pilot_db,
+            storage_dir=pilot_storage,
         )
         assert summary["dataset_version"] == "workplace_factbench_vn_heldout_v2.2"
         assert summary["control_packets"] == 8
         assert summary["treatment_guides"] == 8
         assert pilot_db.is_file()
+        assert pilot_storage.is_dir()
 
-        # Verify zero leaked truth tokens across all Control A HTML packets
+        # Verify zero leaked truth tokens and standardized nav_click instrumentation
         leaked_tokens = (
             "gold_verdict",
             "gold_reason",
@@ -82,16 +102,76 @@ def test_prepare_pilot_pack_seed_and_score_end_to_end(tmp_path):
             pid = f"P{p_idx:02d}"
             ctrl_html = (pilot_dir / "control_packets" / f"{pid}_control.html").read_text(encoding="utf-8")
             trt_html = (pilot_dir / "treatment_packets" / f"{pid}_treatment.html").read_text(encoding="utf-8")
-            assert f"PKT_" in ctrl_html
+            assert "PKT_" in ctrl_html
             for tok in leaked_tokens:
                 assert tok not in ctrl_html, f"Leaked {tok} in {pid}_control.html"
+            # Verdict radios must never increment nav_clicks
+            for radio_tag in re.findall(r"<input[^>]+type=['\"]radio['\"][^>]+name=['\"]v_[^>]+>", ctrl_html):
+                assert "onclick" not in radio_tag.lower()
+            assert "toggleSourceDoc" in ctrl_html
+            # Treatment guide keeps nav_clicks readonly & auto-synced from Inspector localStorage
+            assert "readonly" in trt_html and "rq3_nav_clicks_" in trt_html
             assert f"/workspaces/ws_rq3_{pid.lower()}_treatment/documents/" in trt_html
             assert "?run_id=" in trt_html
+
+        # Verify real PDF previews return HTTP 200 image/png from seeded isolated storage
+        os.environ["VN_INVOICE_DB_PATH"] = str(pilot_db)
+        os.environ["VN_STORAGE_DIR"] = str(pilot_storage)
+        db_mod.reset_connection()
+        db_mod.DB_PATH = pilot_db
+        storage_mod.BASE_STORAGE_DIR = pilot_storage
+
+        conn = sqlite3.connect(str(pilot_db))
+        conn.row_factory = sqlite3.Row
+        try:
+            pdf_row = conn.execute(
+                "SELECT id, workspace_id FROM documents WHERE doc_type = 'pdf_invoice' LIMIT 1"
+            ).fetchone()
+        finally:
+            conn.close()
+        assert pdf_row is not None
+        uid_owner = pdf_row["workspace_id"].split("_")[2].upper()  # P0x
+
+        import app as web_app_mod
+        with web_app_mod.app.test_client() as client:
+            resp = client.get(
+                f"/api/v1/workspaces/{pdf_row['workspace_id']}/documents/{pdf_row['id']}/preview?page=0",
+                headers={"X-User-ID": uid_owner},
+            )
+            assert resp.status_code == 200, f"Unexpected status {resp.status_code}: {resp.data[:200]!r}"
+            assert resp.mimetype == "image/png"
+            assert resp.data.startswith(b"\x89PNG")
 
         manifest = json.loads((pilot_dir / "pilot_manifest_organizer.json").read_text(encoding="utf-8"))
         sched = json.loads((pilot_dir / "rq3_schedule.json").read_text(encoding="utf-8"))
 
-        # Record real Treatment claim reviews inside isolated pilot DB + Control submissions
+        # Strict mode must reject incomplete / pending Treatment submissions cleanly
+        first_assign = sched["assignments"][0]
+        p1 = first_assign["participant_id"]
+        trt_b1 = first_assign["block_1"] if first_assign["block_1"]["condition"] == "treatment_workslop_guard" else first_assign["block_2"]
+        pending_file = tmp_path / "pending_only.json"
+        pending_file.write_text(
+            json.dumps(
+                {
+                    "participant_id": p1,
+                    "condition": "treatment_workslop_guard",
+                    "scenario_reviews": [
+                        {"scenario_id": manifest["scenarios"][sid]["packet_code"], "triage_time_sec": 45.0, "nav_clicks": 3, "claims": []}
+                        for sid in trt_b1["scenario_ids"]
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="Incomplete/unreviewed claim"):
+            rq3_eval.score_pilot_submissions(
+                pilot_dir / "pilot_manifest_organizer.json",
+                [pending_file],
+                pilot_db_path=pilot_db,
+                strict_complete=True,
+            )
+
+        # Record PERFECT human decisions via DB claim_reviews (testing 1-based ordinal alignment -> 0% errors!)
         from src.verification.workslop_service import WorkslopVerificationService
 
         for p_idx, assign in enumerate(sched["assignments"], start=1):
@@ -104,11 +184,17 @@ def test_prepare_pilot_pack_seed_and_score_end_to_end(tmp_path):
             for sid in ctrl_blk["scenario_ids"]:
                 pkt = manifest["scenarios"][sid]["packet_code"]
                 gold_claims = manifest["scenarios"][sid]["gold_claims"]
-                claims_out = []
-                for idx, g in enumerate(gold_claims):
-                    # Introduce realistic occasional misses in Control
-                    hv = "Supported" if (idx == 0 and g["gold_verdict"] == "Contradicted" and p_idx % 2 == 1) else g["gold_verdict"]
-                    claims_out.append({"ordinal": idx, "human_verdict": hv})
+                claims_out = [
+                    {
+                        "ordinal": idx,
+                        "human_verdict": (
+                            "Supported"
+                            if (idx == 0 and g["gold_verdict"] == "Contradicted" and p_idx % 2 == 1)
+                            else g["gold_verdict"]
+                        ),
+                    }
+                    for idx, g in enumerate(gold_claims)
+                ]
                 ctrl_reviews.append(
                     {
                         "scenario_id": pkt,
@@ -130,7 +216,7 @@ def test_prepare_pilot_pack_seed_and_score_end_to_end(tmp_path):
                 encoding="utf-8",
             )
 
-            # Treatment: submit reviews directly via WorkslopVerificationService into pilot_db + export timing JSON
+            # Submit exact gold-aligned Treatment DB reviews (using DB's 1-based ordinal -> must score 0% errors!)
             trt_reviews = []
             runs = WorkslopVerificationService.list_runs(ws_id)
             assert len(runs) == 8
@@ -139,8 +225,10 @@ def test_prepare_pilot_pack_seed_and_score_end_to_end(tmp_path):
                 sid = next(s for s in trt_blk["scenario_ids"] if s in str(full_run["draft_document_id"]))
                 pkt = manifest["scenarios"][sid]["packet_code"]
                 gold_claims = manifest["scenarios"][sid]["gold_claims"]
-                for idx, claim_row in enumerate(full_run["claims"]):
-                    gv = gold_claims[idx]["gold_verdict"]
+                assert [int(c["ordinal"]) for c in full_run["claims"]] == [1, 2, 3]
+                for claim_row in full_run["claims"]:
+                    idx0 = int(claim_row["ordinal"]) - 1
+                    gv = gold_claims[idx0]["gold_verdict"]
                     sys_v = claim_row["verdict"]
                     if gv == sys_v:
                         status = "confirmed"
@@ -152,7 +240,7 @@ def test_prepare_pilot_pack_seed_and_score_end_to_end(tmp_path):
                         ws_id,
                         claim_row["id"],
                         review_status=status,
-                        review_note="Pilot DB review",
+                        review_note="Accurate human triage",
                         reviewed_by=pid,
                     )
                 trt_reviews.append(
@@ -181,21 +269,32 @@ def test_prepare_pilot_pack_seed_and_score_end_to_end(tmp_path):
             pilot_dir / "pilot_manifest_organizer.json",
             sub_files,
             pilot_db_path=pilot_db,
+            strict_complete=True,
         )
         ps = scored["paired_summary"]
         assert ps["paired_participants"] == 8
+        assert ps["treatment_missed_error_rate"] == 0.0
+        assert ps["treatment_false_alarm_rate"] == 0.0
+        assert ps["control_missed_error_rate"] > 0.0
         assert ps["time_reduction_pct"] > 40.0
         assert ps["paired_nav_clicks_participants"] == 8
         assert ps["mean_paired_nav_clicks_delta"] < 0
         assert ps["paired_nasa_tlx_participants"] == 8
         assert ps["mean_paired_nasa_tlx_delta"] == pytest.approx(-2.6667, abs=0.01)
         assert ps["wilcoxon_signed_rank"]["triage_time_sec"]["p_approx"] < 0.05
-        assert scored["iaa_claims_paired"] > 0
-        assert scored["iaa_cohens_kappa"] is not None
+        assert scored["within_control_iaa"]["claims_paired"] == 12
+        assert scored["within_treatment_iaa"]["claims_paired"] == 12
+        assert scored["within_treatment_iaa"]["cohens_kappa"] == 1.0
+        assert scored["cross_condition_iaa"]["claims_paired"] == 12
     finally:
         db_mod.reset_connection()
         db_mod.DB_PATH = orig_db_path
+        storage_mod.BASE_STORAGE_DIR = orig_storage_dir
         if orig_env_db is None:
             os.environ.pop("VN_INVOICE_DB_PATH", None)
         else:
             os.environ["VN_INVOICE_DB_PATH"] = orig_env_db
+        if orig_env_storage is None:
+            os.environ.pop("VN_STORAGE_DIR", None)
+        else:
+            os.environ["VN_STORAGE_DIR"] = orig_env_storage

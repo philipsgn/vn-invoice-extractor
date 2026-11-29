@@ -24,8 +24,17 @@ ALLOWED_EXTENSIONS = {
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024       # 25 MB max upload
 MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024   # 100 MB max uncompressed for zip
 
-BASE_STORAGE_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "storage"
+_DEFAULT_STORAGE_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "storage"
+BASE_STORAGE_DIR = Path(os.environ.get("VN_STORAGE_DIR", str(_DEFAULT_STORAGE_DIR)))
 BASE_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _active_storage_dir() -> Path:
+    """Returns active CAS directory honoring test monkeypatches or VN_STORAGE_DIR env."""
+    if BASE_STORAGE_DIR != _DEFAULT_STORAGE_DIR:
+        return BASE_STORAGE_DIR
+    env_dir = os.environ.get("VN_STORAGE_DIR", "").strip()
+    return Path(env_dir) if env_dir else BASE_STORAGE_DIR
 
 class StorageError(Exception):
     pass
@@ -143,13 +152,15 @@ class StorageService:
         ext = cls.validate_file(clean_filename, file_bytes)
         sha256 = cls.compute_sha256(file_bytes)
 
-        # Folder layout: data/storage/<ws>/<sha256[:2]>/<sha256>.<ext>
+        # Folder layout: <storage>/<ws>/<sha256[:2]>/<sha256>.<ext>
+        storage_root = _active_storage_dir()
+        storage_root.mkdir(parents=True, exist_ok=True)
         prefix = sha256[:2]
-        ws_dir = (BASE_STORAGE_DIR / workspace_id / prefix).resolve()
+        ws_dir = (storage_root / workspace_id / prefix).resolve()
 
         # Path traversal prevention
         try:
-            ws_dir.relative_to(BASE_STORAGE_DIR.resolve())
+            ws_dir.relative_to(storage_root.resolve())
         except ValueError:
             raise StorageError("Phát hiện lỗi bảo mật: Path traversal attempt.")
 
@@ -160,13 +171,13 @@ class StorageService:
         if not is_duplicate:
             target_path.write_bytes(file_bytes)
 
-        rel_path = str(target_path.relative_to(BASE_STORAGE_DIR.parent))
+        rel_path = str(target_path.relative_to(storage_root.parent))
         return rel_path, sha256, ext, is_duplicate
 
     @classmethod
     def get_absolute_path(cls, relative_storage_path: str) -> Path:
         """Converts relative storage path back to an absolute Path securely."""
-        base_parent = BASE_STORAGE_DIR.parent.resolve()
+        base_parent = _active_storage_dir().parent.resolve()
         abs_path = (base_parent / relative_storage_path).resolve()
         try:
             abs_path.relative_to(base_parent)

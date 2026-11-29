@@ -961,6 +961,16 @@ function renderWorkslopClaimDetail(claim, runId, preferredEvidenceId = null) {
   `;
 }
 
+function _recordWorkslopNavClick() {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage && InspectorState.documentId) {
+      const key = `rq3_nav_clicks_${InspectorState.documentId}`;
+      const next = Number(window.localStorage.getItem(key) || '0') + 1;
+      window.localStorage.setItem(key, String(next));
+    }
+  } catch (_e) {}
+}
+
 async function openLockedEvidenceSource(runId, claimId, evidenceId) {
   const wsId = InspectorState.workspaceId;
   const runData = InspectorState.workslopRun;
@@ -969,6 +979,7 @@ async function openLockedEvidenceSource(runId, claimId, evidenceId) {
   if (!claim) return;
   const ev = (claim.evidences || []).find(e => e.id === evidenceId) || (claim.evidences || [])[0];
   if (!ev) return;
+  _recordWorkslopNavClick();
   const sourceRequest = ++InspectorState.sourceRequest;
   const isActive = () => sourceRequest === InspectorState.sourceRequest;
 
@@ -1070,6 +1081,7 @@ async function navigateToEvidenceLocator(ev, rawObj = {}, lockedVersion = 1, isA
 }
 
 async function returnToDraftDocument() {
+  _recordWorkslopNavClick();
   ++InspectorState.sourceRequest;
   ++InspectorState.previewRequest;
   document.getElementById('workslop-source-tables')?.replaceChildren();

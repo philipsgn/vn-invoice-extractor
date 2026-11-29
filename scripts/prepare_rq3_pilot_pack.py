@@ -4,15 +4,17 @@ RQ3 Real-Human Pilot Pack Generator & Isolated Treatment Seeder (SP27AI28).
 ===========================================================================
 Builds the end-to-end hybrid RQ3 pilot bundle from Blind Held-Out v2.2:
 1. Generates balanced AB/BA Latin-square schedule (`N=8`, `8 scenarios/set` across
-   all 7 domains, verdict-balanced `Set_X`/`Set_Y`, explicit 20% IAA subset).
+   all 7 domains, verdict-balanced `Set_X`/`Set_Y`, explicit 25% IAA subset).
 2. Writes `pilot_manifest_organizer.json` (blind packet codes <-> gold truth).
 3. Renders standalone offline Control A review packets (`control_packets/P01..P08`)
-   with stopwatch, click tracking, 3-class judgment radios, NASA-TLX (1-7), and
-   JSON download — zero leaked verdicts or Focus Pulse hints.
+   with stopwatch, standardized source-navigation click tracking (never counting
+   verdict radio selections), 3-class judgment radios, NASA-TLX (1-7), and JSON export.
 4. Renders Treatment B Inspector companion guides (`treatment_packets/P01..P08`)
-   with deep-links to isolated VNExtract workspaces, timer, NASA-TLX, and JSON export.
-5. Optionally seeds an isolated pilot SQLite database (`--seed-db`, never touching
-   `data/app.db` or production `data/storage/`) running Fast Offline BM25.
+   with live VNExtract deep-links, read-only localStorage navigation counter synced
+   from `inspector.js`, timer, NASA-TLX, and JSON timing export.
+5. Optionally seeds an isolated pilot SQLite database (`--seed-db`) with real
+   PyMuPDF PDFs in an isolated `--storage-dir` (never touching `data/app.db`,
+   production `data/storage/`, or silently overwriting existing DBs).
 """
 import argparse
 import hashlib
@@ -22,7 +24,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -60,8 +62,73 @@ def _load_manifest_meta(dataset_path: Path) -> Dict[str, Any]:
     return meta
 
 
-def _render_reference_html(ref: Dict[str, Any]) -> str:
-    """Renders neutral raw reference evidence without highlighting gold locators or hints."""
+def _build_reference_pdf_bytes(ref: Dict[str, Any]) -> Tuple[bytes, int]:
+    """Builds a genuine renderable PyMuPDF PDF matching reference fields, entities_bbox, and items."""
+    import fitz
+
+    content = dict(ref.get("content") or {})
+    entities_bbox = dict(content.get("entities_bbox") or {})
+    max_page = max(1, int(content.get("page_count") or ref.get("page_count") or 1))
+    for entry in entities_bbox.values():
+        items = entry if isinstance(entry, list) else [entry]
+        for box in items:
+            if isinstance(box, dict) and box.get("page"):
+                max_page = max(max_page, int(box["page"]))
+
+    pdf_doc = fitz.open()
+    page_w, page_h = 595.0, 842.0
+    pages = [pdf_doc.new_page(width=page_w, height=page_h) for _ in range(max_page)]
+
+    def _to_pt(box_1000: List[float]) -> Tuple[float, float]:
+        if len(box_1000) >= 2:
+            return (float(box_1000[0]) / 1000.0 * page_w, max(24.0, float(box_1000[1]) / 1000.0 * page_h + 12.0))
+        return (50.0, 120.0)
+
+    p0 = pages[0]
+    title = str(ref.get("filename") or ref.get("doc_id") or "Tài liệu PDF")
+    p0.insert_text((45, 48), f"{title} (v{ref.get('source_version', 1)})", fontsize=13)
+    p0.insert_text(
+        (45, 68),
+        f"Loai: {ref.get('invoice_type') or ref.get('doc_type') or ''} | Ngay: {ref.get('invoice_date') or ''}",
+        fontsize=10,
+    )
+
+    for key in ("net_amount", "vat_amount", "total_amount"):
+        val = ref.get(key)
+        if val is None:
+            continue
+        box_meta = entities_bbox.get(key)
+        if isinstance(box_meta, dict) and isinstance(box_meta.get("bbox"), list):
+            pg_idx = max(0, min(max_page - 1, int(box_meta.get("page", 1)) - 1))
+            x, y = _to_pt(box_meta["bbox"])
+            pages[pg_idx].insert_text((x, y), f"{key}: {val:,.0f} VND" if isinstance(val, (int, float)) else f"{key}: {val}", fontsize=10)
+        else:
+            p0.insert_text((45, 95 + 16 * ("net_amount", "vat_amount", "total_amount").index(key)), f"{key}: {val}", fontsize=10)
+
+    item_boxes = entities_bbox.get("items") if isinstance(entities_bbox.get("items"), list) else []
+    for idx, item in enumerate(ref.get("line_items") or []):
+        if idx < len(item_boxes) and isinstance(item_boxes[idx], dict) and isinstance(item_boxes[idx].get("bbox"), list):
+            pg_idx = max(0, min(max_page - 1, int(item_boxes[idx].get("page", 1)) - 1))
+            x, y = _to_pt(item_boxes[idx]["bbox"])
+            target_pg = pages[pg_idx]
+        else:
+            x, y = (45.0, 160.0 + idx * 18.0)
+            target_pg = p0
+        line_str = f"{item.get('line_no', idx + 1)}. {item.get('description', '')} | SL: {item.get('quantity', '')} | Thanh tien: {item.get('total_amount', '')}"
+        target_pg.insert_text((x, y), line_str[:95], fontsize=9)
+
+    y_cursor = 520.0
+    for para in content.get("paragraphs") or []:
+        p0.insert_text((45, min(page_h - 40.0, y_cursor)), str(para)[:105], fontsize=9)
+        y_cursor += 18.0
+
+    pdf_bytes = pdf_doc.tobytes()
+    pdf_doc.close()
+    return pdf_bytes, max_page
+
+
+def _render_reference_html(pkt_code: str, ref_idx: int, ref: Dict[str, Any]) -> str:
+    """Renders neutral raw reference evidence inside collapsible/tracked source container."""
     content = dict(ref.get("content") or {})
     blocks: List[str] = []
 
@@ -110,10 +177,14 @@ def _render_reference_html(ref: Dict[str, Any]) -> str:
             trs.append(f"<tr>{tds}</tr>")
         blocks.append(f"<table class='ref-table'><thead><tr>{th}</tr></thead><tbody>{''.join(trs)}</tbody></table>")
 
+    body_id = f"refbody_{pkt_code}_{ref_idx}"
     return (
         f"<div class='ref-doc'>"
+        f"<div class='actions'>"
         f"<div class='ref-title'>{html.escape(str(ref.get('filename') or ref.get('doc_id') or 'Tài liệu'))}</div>"
-        f"{meta_html}{''.join(blocks)}"
+        f"<button type='button' class='btn btn-sec' onclick='toggleSourceDoc(\"{pkt_code}\", \"{body_id}\")'>Mở / Đóng nguồn</button>"
+        f"</div>"
+        f"{meta_html}<div id='{body_id}' class='ref-body' style='display:none' onclick='recordSourceInspect(\"{pkt_code}\")'>{''.join(blocks)}</div>"
         f"</div>"
     )
 
@@ -181,14 +252,21 @@ def _render_control_html(
     block_name: str,
     packet_items: List[Dict[str, Any]],
 ) -> str:
-    """Renders standalone blinded Control A HTML packet (zero system verdict/Focus Pulse hints)."""
+    """
+    Renders standalone blinded Control A HTML packet.
+    Standardized telemetry: `nav_clicks` ONLY counts source inspection / document toggle
+    interactions — never verdict selection radio clicks.
+    """
     scenario_cards = []
     packet_codes = []
     for idx, item in enumerate(packet_items, start=1):
         pkt_code = item["packet_code"]
         packet_codes.append(pkt_code)
         sc = item["scenario"]
-        refs_html = "".join(_render_reference_html(r) for r in sc.get("reference_documents", []))
+        refs_html = "".join(
+            _render_reference_html(pkt_code, r_idx, r)
+            for r_idx, r in enumerate(sc.get("reference_documents", []), start=1)
+        )
         claim_rows = []
         for c_ord, c in enumerate(sc.get("gold_claims", [])):
             name = f"v_{pkt_code}_{c_ord}"
@@ -196,9 +274,9 @@ def _render_control_html(
                 f"<div class='claim-box'>"
                 f"<div><strong>Phát biểu {c_ord + 1}:</strong> {html.escape(c['claim_text'])}</div>"
                 f"<div class='radios'>"
-                f"<label><input type='radio' name='{name}' value='Supported' onclick='countClick(\"{pkt_code}\")'> Supported (Đúng)</label>"
-                f"<label><input type='radio' name='{name}' value='Contradicted' onclick='countClick(\"{pkt_code}\")'> Contradicted (Sai / Mâu thuẫn)</label>"
-                f"<label><input type='radio' name='{name}' value='Unverified' onclick='countClick(\"{pkt_code}\")'> Unverified (Thiếu căn cứ / Xung đột)</label>"
+                f"<label><input type='radio' name='{name}' value='Supported'> Supported (Đúng)</label>"
+                f"<label><input type='radio' name='{name}' value='Contradicted'> Contradicted (Sai / Mâu thuẫn)</label>"
+                f"<label><input type='radio' name='{name}' value='Unverified'> Unverified (Thiếu căn cứ / Xung đột)</label>"
                 f"</div>"
                 f"<input class='note-in' id='note_{pkt_code}_{c_ord}' placeholder='Ghi chú ngắn (tuỳ chọn)...'>"
                 f"</div>"
@@ -206,14 +284,14 @@ def _render_control_html(
         scenario_cards.append(
             f"<section class='card' id='card_{pkt_code}' data-claims='{len(sc.get('gold_claims', []))}'>"
             f"<div class='actions'><div><span class='badge'>Hồ sơ {idx}/{len(packet_items)} · {html.escape(pkt_code)}</span>"
-            f" <span style='color:#6e6e73;font-size:13px'>Lĩnh vực: {html.escape(sc['domain'])}</span></div>"
+            f" <span style='color:#6e6e73;font-size:13px'>Lĩnh vực: {html.escape(sc['domain'])} · Tra cứu nguồn: <strong id='nav_{pkt_code}'>0</strong> lượt</span></div>"
             f"<div class='timer-bar'><span class='timer-val' id='t_{pkt_code}'>0.0s</span>"
             f"<button type='button' class='btn btn-sec' onclick='toggleTimer(\"{pkt_code}\")' id='btn_{pkt_code}'>Bắt đầu bấm giờ</button>"
             f"</div></div>"
             f"<div class='grid-2'>"
             f"<div><h3>Bản nháp cần kiểm tra</h3><div class='ref-doc'>{html.escape(sc['draft_document']['text'])}</div>"
             f"<h3>Từng phát biểu</h3>{''.join(claim_rows)}</div>"
-            f"<div><h3>Tài liệu tham chiếu gốc (Đọc thủ công)</h3><div onclick='countClick(\"{pkt_code}\")'>{refs_html}</div></div>"
+            f"<div><h3>Tài liệu tham chiếu gốc (Đọc thủ công)</h3>{refs_html}</div>"
             f"</div></section>"
         )
 
@@ -223,9 +301,20 @@ const PARTICIPANT_ID = {json.dumps(participant_id)};
 const CONDITION = "control_manual";
 const PACKET_CODES = {json.dumps(packet_codes)};
 const timers = {{}};
-const clicks = {{}};
-PACKET_CODES.forEach(c => {{ timers[c] = {{elapsed: 0, start: null, iv: null}}; clicks[c] = 0; }});
-function countClick(code) {{ clicks[code] = (clicks[code] || 0) + 1; }}
+const navClicks = {{}};
+PACKET_CODES.forEach(c => {{ timers[c] = {{elapsed: 0, start: null, iv: null}}; navClicks[c] = 0; }});
+function bumpNavClick(code) {{
+  navClicks[code] = (navClicks[code] || 0) + 1;
+  const el = document.getElementById('nav_' + code);
+  if (el) el.textContent = String(navClicks[code]);
+}}
+function toggleSourceDoc(code, bodyId) {{
+  const el = document.getElementById(bodyId);
+  if (!el) return;
+  el.style.display = (el.style.display === 'none') ? 'block' : 'none';
+  bumpNavClick(code);
+}}
+function recordSourceInspect(code) {{ bumpNavClick(code); }}
 function toggleTimer(code) {{
   const t = timers[code]; const btn = document.getElementById('btn_' + code);
   if (t.start === null) {{
@@ -261,7 +350,7 @@ function exportSubmission() {{
     reviews.push({{
       scenario_id: code,
       triage_time_sec: Number(timers[code].elapsed.toFixed(2)),
-      nav_clicks: clicks[code] || 0,
+      nav_clicks: navClicks[code] || 0,
       claims
     }});
   }}
@@ -304,34 +393,47 @@ def _render_treatment_html(
     reviewer_pass: str,
     treatment_rows: List[Dict[str, Any]],
 ) -> str:
-    """Renders Treatment B guide page linking to live VNExtract Split-View Inspector runs."""
+    """Renders Treatment B guide page with automatic cross-tab Inspector nav_click counter."""
     items_html = []
-    packet_codes = []
+    packet_meta = []
     for idx, row in enumerate(treatment_rows, start=1):
         code = row["packet_code"]
-        packet_codes.append(code)
+        draft_id = row.get("draft_id") or row["scenario_id"]
+        packet_meta.append({"code": code, "draft_id": draft_id})
         rel_url = row["inspector_path"]
         items_html.append(
             f"<tr id='row_{code}'>"
             f"<td><strong>{idx}</strong></td>"
             f"<td><span class='badge'>{html.escape(code)}</span></td>"
             f"<td>{html.escape(row['domain'])}</td>"
-            f"<td><a href='http://127.0.0.1:5000{html.escape(rel_url)}' target='_blank' rel='noopener' onclick='countClick(\"{code}\")'>Mở Split-View Inspector</a></td>"
+            f"<td><a href='http://127.0.0.1:5000{html.escape(rel_url)}' target='_blank' rel='noopener' onclick='recordLaunch(\"{code}\")'>Mở Split-View Inspector</a></td>"
             f"<td><span class='timer-val' id='t_{code}'>0.0s</span> "
             f"<button type='button' class='btn btn-sec' id='btn_{code}' onclick='toggleTimer(\"{code}\")'>Bắt đầu</button></td>"
-            f"<td><input type='number' min='0' value='0' id='clk_{code}' style='width:72px;padding:4px'></td>"
+            f"<td><input type='number' min='0' value='0' readonly id='clk_{code}' style='width:72px;padding:4px;background:#f5f5f7' title='Tự động đếm từ Inspector Focus Pulse'></td>"
             f"</tr>"
         )
     js = f"""
 <script>
 const PARTICIPANT_ID = {json.dumps(participant_id)};
 const CONDITION = "treatment_workslop_guard";
-const PACKET_CODES = {json.dumps(packet_codes)};
+const PACKET_META = {json.dumps(packet_meta)};
 const timers = {{}};
-PACKET_CODES.forEach(c => {{ timers[c] = {{elapsed: 0, start: null, iv: null}}; }});
-function countClick(code) {{
-  const el = document.getElementById('clk_' + code);
-  if (el) el.value = Number(el.value || 0) + 1;
+const launchClicks = {{}};
+PACKET_META.forEach(m => {{ timers[m.code] = {{elapsed: 0, start: null, iv: null}}; launchClicks[m.code] = 0; }});
+function syncNavCounts() {{
+  PACKET_META.forEach(m => {{
+    let insp = 0;
+    try {{ insp = Number(window.localStorage.getItem(`rq3_nav_clicks_${{m.draft_id}}`) || '0'); }} catch (_e) {{}}
+    const total = (launchClicks[m.code] || 0) + insp;
+    const el = document.getElementById('clk_' + m.code);
+    if (el) el.value = String(total);
+  }});
+}}
+window.addEventListener('storage', syncNavCounts);
+setInterval(syncNavCounts, 1000);
+function recordLaunch(code) {{
+  launchClicks[code] = (launchClicks[code] || 0) + 1;
+  syncNavCounts();
 }}
 function toggleTimer(code) {{
   const t = timers[code]; const btn = document.getElementById('btn_' + code);
@@ -347,7 +449,9 @@ function toggleTimer(code) {{
   }}
 }}
 function exportTreatmentTiming() {{
-  const reviews = PACKET_CODES.map(code => {{
+  syncNavCounts();
+  const reviews = PACKET_META.map(m => {{
+    const code = m.code;
     if (timers[code].start !== null) toggleTimer(code);
     return {{
       scenario_id: code,
@@ -378,8 +482,8 @@ function exportTreatmentTiming() {{
         "</div><button type='button' class='btn btn-primary' onclick='exportTreatmentTiming()'>Tải JSON Timing &amp; NASA-TLX</button>"
         "</div></div>"
         "<div class='card'><h2>Danh sách 8 hồ sơ trong VNExtract Inspector</h2>"
-        "<p style='font-size:13px;color:#6e6e73'>Bấm <em>Bắt đầu</em>, mở link Split-View Inspector, dùng Focus Pulse kiểm chứng bằng chứng, chọn trạng thái rà soát (Xác nhận / Cần sửa / Bỏ qua) cho từng claim rồi bấm <em>Chốt giờ</em>.</p>"
-        f"<table class='ref-table'><thead><tr><th>#</th><th>Mã hồ sơ</th><th>Lĩnh vực</th><th>Link Inspector (cổng 5000)</th><th>Bấm giờ</th><th>Lượt click điều hướng</th></tr></thead>"
+        "<p style='font-size:13px;color:#6e6e73'>Bấm <em>Bắt đầu</em>, mở link Split-View Inspector (cùng trình duyệt/origin để tự động ghi nhận số lượt điều hướng Focus Pulse), rà soát từng claim rồi bấm <em>Chốt giờ</em>.</p>"
+        f"<table class='ref-table'><thead><tr><th>#</th><th>Mã hồ sơ</th><th>Lĩnh vực</th><th>Link Inspector (cổng 5000)</th><th>Bấm giờ</th><th>Lượt điều hướng nguồn (tự động)</th></tr></thead>"
         f"<tbody>{''.join(items_html)}</tbody></table></div>"
         f"{_render_nasa_tlx_section('trt')}"
         "</div>"
@@ -387,192 +491,253 @@ function exportTreatmentTiming() {{
     )
 
 
+def _assert_safe_seed_db_path(db_path: Path, *, overwrite_db: bool) -> None:
+    """Prevents ever clobbering production `data/app.db` or silently wiping an existing DB."""
+    resolved = db_path.resolve()
+    prod_db = (PROJECT_ROOT / "data" / "app.db").resolve()
+    if resolved == prod_db or resolved.name.lower() == "app.db":
+        raise ValueError(f"Refusing to seed/overwrite production database path: {resolved}")
+    companions = [db_path, Path(f"{db_path}-wal"), Path(f"{db_path}-shm")]
+    if any(p.exists() for p in companions) and not overwrite_db:
+        raise FileExistsError(
+            f"Target pilot DB already exists ({db_path}). Pass --overwrite-db explicitly or use a fresh path."
+        )
+
+
+def _default_storage_dir_for_db(db_path: Path) -> Path:
+    resolved_parent = db_path.resolve().parent
+    data_dir = (PROJECT_ROOT / "data").resolve()
+    if resolved_parent == data_dir:
+        return PROJECT_ROOT / "data" / "pilot_rq3_storage"
+    return db_path.parent / f"{db_path.stem}_storage"
+
+
 def _seed_isolated_pilot_db(
     db_path: Path,
     assignments: List[Dict[str, Any]],
     scenarios_by_id: Dict[str, Dict[str, Any]],
     packet_map: Dict[str, str],
-) -> Dict[str, Dict[str, Any]]:
+    *,
+    storage_dir: Optional[Path] = None,
+    overwrite_db: bool = False,
+) -> Tuple[Dict[str, Dict[str, Any]], Path]:
     """
-    Seeds isolated SQLite database (`db_path`) with per-participant workspaces and
-    completed Fast Offline BM25 verification runs. Never modifies `data/app.db` or `data/storage/`.
+    Seeds isolated SQLite database (`db_path`) and isolated CAS storage (`storage_dir`)
+    with completed Fast Offline BM25 runs and genuine PyMuPDF PDFs.
+    Never modifies `data/app.db` or production `data/storage/`.
     """
+    _assert_safe_seed_db_path(db_path, overwrite_db=overwrite_db)
+
     os.environ["VN_INVOICE_DB_PATH"] = str(db_path)
     import src.database as db_mod
+    import src.services.storage as storage_mod
     from src.services.auth_service import AuthService
+    from src.services.storage import StorageService
     from src.verification.evidence_store import EvidenceStore
     from src.verification.workslop_service import WorkslopVerificationService
 
+    active_storage = (storage_dir or _default_storage_dir_for_db(db_path)).resolve()
+    prod_storage = (PROJECT_ROOT / "data" / "storage").resolve()
+    if active_storage == prod_storage:
+        raise ValueError(f"Refusing to write pilot files into production data/storage: {active_storage}")
+
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    if db_path.exists():
-        db_path.unlink()
+    active_storage.mkdir(parents=True, exist_ok=True)
+
+    for p in (db_path, Path(f"{db_path}-wal"), Path(f"{db_path}-shm")):
+        if p.exists():
+            p.unlink()
+
+    orig_db_path = db_mod.DB_PATH
+    orig_storage_dir = storage_mod.BASE_STORAGE_DIR
     db_mod.reset_connection()
     db_mod.DB_PATH = db_path
-    db_mod.run_migrations()
+    storage_mod.BASE_STORAGE_DIR = active_storage
+    os.environ["VN_STORAGE_DIR"] = str(active_storage)
 
-    admin_id = "usr_rq3_admin"
-    admin_pw = AuthService.hash_password("PilotAdmin@2026!")
-    treatment_links: Dict[str, Dict[str, Any]] = {}
+    try:
+        db_mod.run_migrations()
 
-    with db_mod.get_db_cursor(commit=True) as cur:
-        cur.execute(
-            "INSERT INTO users (id, email, password_hash, full_name, role) VALUES (?, ?, ?, ?, ?)",
-            (admin_id, "admin@vnextract.pilot.vn", admin_pw, "RQ3 Facilitator", "admin"),
-        )
-
-    for assign in assignments:
-        pid = assign["participant_id"]
-        trt_block = assign["block_1"] if assign["block_1"]["condition"] == "treatment_workslop_guard" else assign["block_2"]
-        ws_id = f"ws_rq3_{pid.lower()}_treatment"
-        uid = pid  # Exact P01..P08 id makes DB review attribution explicit
-        pw_plain = f"Pilot{pid}@2026!"
-        pw_hash = AuthService.hash_password(pw_plain)
-        email = f"{pid.lower()}@vnextract.pilot.vn"
+        admin_id = "usr_rq3_admin"
+        admin_pw = AuthService.hash_password("PilotAdmin@2026!")
+        treatment_links: Dict[str, Dict[str, Any]] = {}
 
         with db_mod.get_db_cursor(commit=True) as cur:
             cur.execute(
                 "INSERT INTO users (id, email, password_hash, full_name, role) VALUES (?, ?, ?, ?, ?)",
-                (uid, email, pw_hash, f"Pilot Reviewer {pid}", "accountant"),
-            )
-            cur.execute(
-                "INSERT INTO workspaces (id, name, slug, owner_id) VALUES (?, ?, ?, ?)",
-                (ws_id, f"RQ3 Pilot {pid} (Workslop Guard)", ws_id, uid),
-            )
-            cur.execute(
-                "INSERT INTO memberships (id, workspace_id, user_id, role) VALUES (?, ?, ?, ?)",
-                (f"mem_{uuid.uuid4().hex[:8]}", ws_id, uid, "accountant"),
+                (admin_id, "admin@vnextract.pilot.vn", admin_pw, "RQ3 Facilitator", "admin"),
             )
 
-        rows_for_guide: List[Dict[str, Any]] = []
-        for sid in trt_block["scenario_ids"]:
-            sc = scenarios_by_id[sid]
-            pkt_code = packet_map[sid]
-            ref_doc_ids: List[str] = []
-            for r_idx, ref in enumerate(sc.get("reference_documents", []), start=1):
-                rdoc_id = f"doc_{pid.lower()}_{sid}_r{r_idx}"
-                content = dict(ref.get("content") or {})
-                ver = int(ref.get("source_version") or 1)
-                mime_type = "application/pdf" if str(ref.get("doc_type", "")).startswith("pdf") else "application/json"
-                filename = str(ref.get("filename") or f"{ref['doc_id']}.json")
+        for assign in assignments:
+            pid = assign["participant_id"]
+            trt_block = assign["block_1"] if assign["block_1"]["condition"] == "treatment_workslop_guard" else assign["block_2"]
+            ws_id = f"ws_rq3_{pid.lower()}_treatment"
+            uid = pid
+            pw_plain = f"Pilot{pid}@2026!"
+            pw_hash = AuthService.hash_password(pw_plain)
+            email = f"{pid.lower()}@vnextract.pilot.vn"
+
+            with db_mod.get_db_cursor(commit=True) as cur:
+                cur.execute(
+                    "INSERT INTO users (id, email, password_hash, full_name, role) VALUES (?, ?, ?, ?, ?)",
+                    (uid, email, pw_hash, f"Pilot Reviewer {pid}", "accountant"),
+                )
+                cur.execute(
+                    "INSERT INTO workspaces (id, name, slug, owner_id) VALUES (?, ?, ?, ?)",
+                    (ws_id, f"RQ3 Pilot {pid} (Workslop Guard)", ws_id, uid),
+                )
+                cur.execute(
+                    "INSERT INTO memberships (id, workspace_id, user_id, role) VALUES (?, ?, ?, ?)",
+                    (f"mem_{uuid.uuid4().hex[:8]}", ws_id, uid, "accountant"),
+                )
+
+            rows_for_guide: List[Dict[str, Any]] = []
+            for sid in trt_block["scenario_ids"]:
+                sc = scenarios_by_id[sid]
+                pkt_code = packet_map[sid]
+                ref_doc_ids: List[str] = []
+                for r_idx, ref in enumerate(sc.get("reference_documents", []), start=1):
+                    rdoc_id = f"doc_{pid.lower()}_{sid}_r{r_idx}"
+                    content = dict(ref.get("content") or {})
+                    ver = int(ref.get("source_version") or 1)
+                    is_pdf = str(ref.get("doc_type", "")).lower().startswith("pdf") or str(ref.get("filename", "")).lower().endswith(".pdf")
+                    mime_type = "application/pdf" if is_pdf else "application/json"
+                    filename = str(ref.get("filename") or f"{ref['doc_id']}.json")
+
+                    if is_pdf:
+                        pdf_bytes, page_count = _build_reference_pdf_bytes(ref)
+                        rel_path, file_hash, _, _ = StorageService.save_file(ws_id, filename, pdf_bytes)
+                        file_size = len(pdf_bytes)
+                    else:
+                        page_count = max(1, int(content.get("page_count") or 1))
+                        rel_path = f"pilot_virtual/{ws_id}/{rdoc_id}/{filename}"
+                        file_hash = hashlib.sha256(f"{ws_id}:{rdoc_id}:{ver}".encode("utf-8")).hexdigest()
+                        file_size = len(json.dumps(content, ensure_ascii=False).encode("utf-8"))
+
+                    with db_mod.get_db_cursor(commit=True) as cur:
+                        cur.execute(
+                            """
+                            INSERT INTO documents (
+                                id, workspace_id, filename, file_path, file_size,
+                                mime_type, file_hash, doc_type, page_count, status
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'extracted')
+                            """,
+                            (
+                                rdoc_id,
+                                ws_id,
+                                filename,
+                                rel_path,
+                                file_size,
+                                mime_type,
+                                file_hash,
+                                ref.get("doc_type", "docx_knowledge"),
+                                page_count,
+                            ),
+                        )
+                        rext_id = f"ext_{uuid.uuid4().hex[:8]}"
+                        cur.execute(
+                            """
+                            INSERT INTO extractions (
+                                id, document_id, version, is_current, engine, invoice_type,
+                                invoice_date, net_amount, vat_amount, total_amount, raw_json
+                            ) VALUES (?, ?, ?, 1, 'rq3_pilot_seeder', ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                rext_id,
+                                rdoc_id,
+                                ver,
+                                ref.get("invoice_type", "TAI_LIEU_NOI_BO"),
+                                ref.get("invoice_date", "2026-03-31"),
+                                ref.get("net_amount", 0.0),
+                                ref.get("vat_amount", 0.0),
+                                ref.get("total_amount", 0.0),
+                                json.dumps(content, ensure_ascii=False),
+                            ),
+                        )
+                        for li in ref.get("line_items") or []:
+                            cur.execute(
+                                """
+                                INSERT INTO line_items (
+                                    id, extraction_id, line_no, description, unit,
+                                    quantity, unit_price, total_amount, vat_amount
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                """,
+                                (
+                                    f"li_{uuid.uuid4().hex[:8]}",
+                                    rext_id,
+                                    li.get("line_no", 1),
+                                    li.get("description", ""),
+                                    li.get("unit", ""),
+                                    li.get("quantity", 1),
+                                    li.get("unit_price", 0.0),
+                                    li.get("total_amount", 0.0),
+                                    li.get("vat_amount", 0.0),
+                                ),
+                            )
+                    EvidenceStore.index_document(ws_id, rdoc_id, force=True)
+                    ref_doc_ids.append(rdoc_id)
+
+                draft_id = f"doc_{pid.lower()}_{sid}_draft"
+                draft_text = sc["draft_document"]["text"]
                 with db_mod.get_db_cursor(commit=True) as cur:
                     cur.execute(
                         """
                         INSERT INTO documents (
                             id, workspace_id, filename, file_path, file_size,
                             mime_type, file_hash, doc_type, page_count, status
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'extracted')
+                        ) VALUES (?, ?, ?, ?, ?, 'application/json', ?, 'docx_knowledge', 1, 'extracted')
                         """,
                         (
-                            rdoc_id,
+                            draft_id,
                             ws_id,
-                            filename,
-                            f"pilot_virtual/{ws_id}/{rdoc_id}/{filename}",
-                            128,
-                            mime_type,
-                            hashlib.sha256(f"{ws_id}:{rdoc_id}:{ver}".encode("utf-8")).hexdigest(),
-                            ref.get("doc_type", "docx_knowledge"),
-                            1,
+                            f"{sid}.txt",
+                            f"pilot_virtual/{ws_id}/{draft_id}/{sid}.txt",
+                            len(draft_text.encode("utf-8")),
+                            hashlib.sha256(f"{ws_id}:{draft_id}".encode("utf-8")).hexdigest(),
                         ),
                     )
-                    rext_id = f"ext_{uuid.uuid4().hex[:8]}"
                     cur.execute(
                         """
                         INSERT INTO extractions (
-                            id, document_id, version, is_current, engine, invoice_type,
-                            invoice_date, net_amount, vat_amount, total_amount, raw_json
-                        ) VALUES (?, ?, ?, 1, 'rq3_pilot_seeder', ?, ?, ?, ?, ?, ?)
+                            id, document_id, version, is_current, engine, invoice_type, raw_json
+                        ) VALUES (?, ?, 1, 1, 'rq3_pilot_seeder', 'TAI_LIEU_NOI_BO', ?)
                         """,
                         (
-                            rext_id,
-                            rdoc_id,
-                            ver,
-                            ref.get("invoice_type", "TAI_LIEU_NOI_BO"),
-                            ref.get("invoice_date", "2026-03-31"),
-                            ref.get("net_amount", 0.0),
-                            ref.get("vat_amount", 0.0),
-                            ref.get("total_amount", 0.0),
-                            json.dumps(content, ensure_ascii=False),
+                            f"ext_{uuid.uuid4().hex[:8]}",
+                            draft_id,
+                            json.dumps({"paragraphs": [draft_text], "full_text": draft_text}, ensure_ascii=False),
                         ),
                     )
-                    for li in ref.get("line_items") or []:
-                        cur.execute(
-                            """
-                            INSERT INTO line_items (
-                                id, extraction_id, line_no, description, unit,
-                                quantity, unit_price, total_amount, vat_amount
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                            (
-                                f"li_{uuid.uuid4().hex[:8]}",
-                                rext_id,
-                                li.get("line_no", 1),
-                                li.get("description", ""),
-                                li.get("unit", ""),
-                                li.get("quantity", 1),
-                                li.get("unit_price", 0.0),
-                                li.get("total_amount", 0.0),
-                                li.get("vat_amount", 0.0),
-                            ),
-                        )
-                EvidenceStore.index_document(ws_id, rdoc_id, force=True)
-                ref_doc_ids.append(rdoc_id)
 
-            draft_id = f"doc_{pid.lower()}_{sid}_draft"
-            draft_text = sc["draft_document"]["text"]
-            with db_mod.get_db_cursor(commit=True) as cur:
-                cur.execute(
-                    """
-                    INSERT INTO documents (
-                        id, workspace_id, filename, file_path, file_size,
-                        mime_type, file_hash, doc_type, page_count, status
-                    ) VALUES (?, ?, ?, ?, ?, 'application/json', ?, 'docx_knowledge', 1, 'extracted')
-                    """,
-                    (
-                        draft_id,
-                        ws_id,
-                        f"{sid}.txt",
-                        f"pilot_virtual/{ws_id}/{draft_id}/{sid}.txt",
-                        len(draft_text.encode("utf-8")),
-                        hashlib.sha256(f"{ws_id}:{draft_id}".encode("utf-8")).hexdigest(),
-                    ),
+                run_data = WorkslopVerificationService.run_verification(
+                    workspace_id=ws_id,
+                    draft_document_id=draft_id,
+                    reference_document_ids=ref_doc_ids,
+                    created_by=uid,
+                    draft_text_override=draft_text,
+                    use_embedding_rrf=False,
+                    use_selective_nli=False,
                 )
-                cur.execute(
-                    """
-                    INSERT INTO extractions (
-                        id, document_id, version, is_current, engine, invoice_type, raw_json
-                    ) VALUES (?, ?, 1, 1, 'rq3_pilot_seeder', 'TAI_LIEU_NOI_BO', ?)
-                    """,
-                    (
-                        f"ext_{uuid.uuid4().hex[:8]}",
-                        draft_id,
-                        json.dumps({"paragraphs": [draft_text], "full_text": draft_text}, ensure_ascii=False),
-                    ),
+                rows_for_guide.append(
+                    {
+                        "packet_code": pkt_code,
+                        "scenario_id": sid,
+                        "draft_id": draft_id,
+                        "domain": sc["domain"],
+                        "inspector_path": f"/workspaces/{ws_id}/documents/{draft_id}/inspector?run_id={run_data['id']}",
+                    }
                 )
-
-            run_data = WorkslopVerificationService.run_verification(
-                workspace_id=ws_id,
-                draft_document_id=draft_id,
-                reference_document_ids=ref_doc_ids,
-                created_by=uid,
-                draft_text_override=draft_text,
-                use_embedding_rrf=False,
-                use_selective_nli=False,
-            )
-            rows_for_guide.append(
-                {
-                    "packet_code": pkt_code,
-                    "scenario_id": sid,
-                    "domain": sc["domain"],
-                    "inspector_path": f"/workspaces/{ws_id}/documents/{draft_id}/inspector?run_id={run_data['id']}",
-                }
-            )
-        treatment_links[pid] = {
-            "workspace_id": ws_id,
-            "email": email,
-            "password": pw_plain,
-            "rows": rows_for_guide,
-        }
-    return treatment_links
+            treatment_links[pid] = {
+                "workspace_id": ws_id,
+                "email": email,
+                "password": pw_plain,
+                "rows": rows_for_guide,
+            }
+        return treatment_links, active_storage
+    finally:
+        db_mod.reset_connection()
+        db_mod.DB_PATH = orig_db_path
+        storage_mod.BASE_STORAGE_DIR = orig_storage_dir
 
 
 def prepare_pilot_pack(
@@ -584,6 +749,8 @@ def prepare_pilot_pack(
     balance_verdicts: bool = True,
     iaa_fraction: float = 0.2,
     seed_db_path: Optional[Path] = None,
+    storage_dir: Optional[Path] = None,
+    overwrite_db: bool = False,
 ) -> Dict[str, Any]:
     """Builds full RQ3 pilot artifacts inside `output_dir` and optionally seeds `seed_db_path`."""
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -603,7 +770,6 @@ def prepare_pilot_pack(
     scenarios_by_id = _load_scenarios_by_id(dataset_path)
     meta = _load_manifest_meta(dataset_path)
 
-    # Neutral blind packet codes prevent reviewers guessing Set_X/Set_Y difficulty or split
     packet_map: Dict[str, str] = {}
     packet_to_scenario: Dict[str, str] = {}
     first_x = next(b["scenario_ids"] for a in schedule["assignments"] for b in (a["block_1"], a["block_2"]) if b["set"] == "Set_X")
@@ -643,8 +809,16 @@ def prepare_pilot_pack(
     )
 
     trt_links: Dict[str, Dict[str, Any]] = {}
+    seeded_storage: Optional[Path] = None
     if seed_db_path is not None:
-        trt_links = _seed_isolated_pilot_db(seed_db_path, schedule["assignments"], scenarios_by_id, packet_map)
+        trt_links, seeded_storage = _seed_isolated_pilot_db(
+            seed_db_path,
+            schedule["assignments"],
+            scenarios_by_id,
+            packet_map,
+            storage_dir=storage_dir,
+            overwrite_db=overwrite_db,
+        )
 
     for assign in schedule["assignments"]:
         pid = assign["participant_id"]
@@ -668,6 +842,7 @@ def prepare_pilot_pack(
                 {
                     "packet_code": packet_map[sid],
                     "scenario_id": sid,
+                    "draft_id": f"doc_{pid.lower()}_{sid}_draft",
                     "domain": scenarios_by_id[sid]["domain"],
                     "inspector_path": f"/workspaces/ws_rq3_{pid.lower()}_treatment",
                 }
@@ -679,23 +854,26 @@ def prepare_pilot_pack(
             encoding="utf-8",
         )
 
+    storage_hint = str(seeded_storage or "data/pilot_rq3_storage")
+    db_hint = str(seed_db_path or "data/pilot_rq3.db")
     guide = (
         "# Hướng dẫn Tổ chức Pilot RQ3 (Blind Held-Out v2.2 Hybrid Pack)\n\n"
         f"- **Dataset**: `{meta['dataset_version']}` (`SHA-256: {meta['dataset_hash']}`)\n"
         f"- **Quy mô**: `{num_participants}` người duyệt (`P01`–`P08`) · `{scenarios_per_set}` kịch bản/bộ · `0` giao nhau mẫu gốc (`family_overlap_count = 0`)\n"
-        f"- **Tập con chấm chéo 20% IAA**: `{', '.join(schedule['iaa_scenario_ids'])}`\n\n"
+        f"- **Tập con chấm chéo 20% IAA**: `{', '.join(schedule['iaa_scenario_ids'])}` (tính riêng `within_control_iaa` và `within_treatment_iaa`)\n\n"
         "## 3 Bước Vận hành Thực tế\n\n"
-        "1. **Chạy VNExtract trên DB Pilot cô lập** (không đụng `data/app.db` thật):\n"
+        "1. **Chạy VNExtract trên DB & Storage Pilot cô lập** (không đụng `data/app.db` và `data/storage/` thật):\n"
         "   ```powershell\n"
-        f"   $env:VN_INVOICE_DB_PATH = \"{seed_db_path or (output_dir / 'pilot_rq3.db')}\"\n"
+        f"   $env:VN_INVOICE_DB_PATH = \"{db_hint}\"\n"
+        f"   $env:VN_STORAGE_DIR = \"{storage_hint}\"\n"
         "   python inference/web_app/app.py\n"
         "   ```\n"
         "2. **Phát bài đúng thứ tự `AB`/`BA` trong `rq3_schedule.json`**:\n"
-        "   - Điều kiện **Control A**: mở trực tiếp `control_packets/P0X_control.html` trên trình duyệt, bấm giờ và tải file `P0X_control.json`.\n"
-        "   - Điều kiện **Treatment B**: mở `treatment_packets/P0X_treatment.html`, đăng nhập VNExtract (`p0x@vnextract.pilot.vn`), rà soát từng claim bằng Focus Pulse trên Split-View Inspector và tải `P0X_treatment.json`.\n"
+        "   - Điều kiện **Control A**: mở trực tiếp `control_packets/P0X_control.html` trên trình duyệt, bấm giờ, mở/đọc tài liệu tham chiếu (hệ thống chỉ đếm lượt tra cứu nguồn) và tải `P0X_control.json`.\n"
+        "   - Điều kiện **Treatment B**: mở `treatment_packets/P0X_treatment.html`, đăng nhập VNExtract (`p0x@vnextract.pilot.vn`), rà soát từng claim bằng Focus Pulse trên Split-View Inspector và tải `P0X_treatment.json` (bắt buộc lưu đủ trạng thái `confirmed`/`needs_edit`/`dismissed`, không để `pending`).\n"
         "3. **Gom bài nộp vào `submissions/` và chấm tự động**:\n"
         "   ```powershell\n"
-        f"   python scripts/eval_rq3_user_study.py score-pilot --manifest \"{output_dir / 'pilot_manifest_organizer.json'}\" --submissions-dir \"{sub_dir}\" --pilot-db \"{seed_db_path or (output_dir / 'pilot_rq3.db')}\" --output \"{output_dir / 'rq3_empirical_summary.json'}\"\n"
+        f"   python scripts/eval_rq3_user_study.py score-pilot --manifest \"{output_dir / 'pilot_manifest_organizer.json'}\" --submissions-dir \"{sub_dir}\" --pilot-db \"{db_hint}\" --output \"{output_dir / 'rq3_empirical_summary.json'}\"\n"
         "   ```\n"
     )
     (output_dir / "FACILITATOR_GUIDE.md").write_text(guide, encoding="utf-8")
@@ -712,6 +890,7 @@ def prepare_pilot_pack(
         "control_packets": num_participants,
         "treatment_guides": num_participants,
         "pilot_db_seeded": str(seed_db_path) if seed_db_path else None,
+        "pilot_storage_dir": str(seeded_storage) if seeded_storage else None,
     }
 
 
@@ -724,6 +903,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--no-balance-verdicts", action="store_true")
     parser.add_argument("--iaa-fraction", type=float, default=0.2)
     parser.add_argument("--seed-db", default=None, help="Optional isolated SQLite DB path to seed Treatment B Inspector runs.")
+    parser.add_argument("--storage-dir", default=None, help="Optional isolated CAS storage directory for pilot PDF files.")
+    parser.add_argument("--overwrite-db", action="store_true", help="Explicitly overwrite an existing pilot DB (never app.db).")
     args = parser.parse_args(argv)
 
     summary = prepare_pilot_pack(
@@ -734,6 +915,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         balance_verdicts=not args.no_balance_verdicts,
         iaa_fraction=args.iaa_fraction,
         seed_db_path=Path(args.seed_db) if args.seed_db else None,
+        storage_dir=Path(args.storage_dir) if args.storage_dir else None,
+        overwrite_db=args.overwrite_db,
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0

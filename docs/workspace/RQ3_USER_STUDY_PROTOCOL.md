@@ -22,8 +22,8 @@ Tài liệu này mô tả thiết kế thực nghiệm có kiểm soát (within-
 1. **Thời gian soát xét trung bình (`triage_time_sec` / kịch bản)**: Bấm giờ từ lúc mở bản nháp đến khi hoàn tất quyết định cuối cùng.
 2. **Tỷ lệ lỗi còn sót (`missed_error_rate` = FN / tổng lỗi thực tế)**: Tỷ lệ claim `Contradicted` hoặc thiếu căn cứ trọng yếu (`Unverified`) mà người duyệt bỏ qua không gắn cờ.
 3. **Tỷ lệ báo động nhầm (`false_alarm_rate` = FP / tổng claim đúng)**: Tỷ lệ claim `Supported` bị người duyệt sửa nhầm thành sai.
-4. **Độ đồng thuận giữa hai người gán nhãn / duyệt độc lập (`Cohen's Kappa`)**: Đo trên tập con chéo `>= 20%` kịch bản được gắn cờ `iaa_scenario_ids` (`4/16` kịch bản = `25%` trên Held-Out v2.2).
-5. **Số thao tác di chuyển / tìm kiếm (`nav_clicks`)**, điểm tải nhận thức **NASA-TLX rút gọn (1–7)** và kiểm định **Wilcoxon signed-rank** ghép cặp ở cấp người tham gia.
+4. **Độ đồng thuận giữa hai người gán nhãn / duyệt độc lập (`Cohen's Kappa`)**: Đo trên tập con chéo `>= 20%` kịch bản được gắn cờ `iaa_scenario_ids` (`4/16` kịch bản = `25%` trên Held-Out v2.2). Báo cáo tách riêng **`within_control_iaa`** (giữa 2 người cùng điều kiện Control `A`) và **`within_treatment_iaa`** (giữa 2 người cùng điều kiện Treatment `B`), không trộn chéo nhãn Control–Treatment làm chỉ số IAA chính (chỉ lưu `cross_condition_iaa` để đối chiếu).
+5. **Số thao tác điều hướng tìm bằng chứng (`nav_clicks`)**, điểm tải nhận thức **NASA-TLX rút gọn (1–7)** và kiểm định **Wilcoxon signed-rank** ghép cặp ở cấp người tham gia. Ở cả hai điều kiện, `nav_clicks` **chỉ đếm thao tác mở/chuyển/điều hướng tới tài liệu nguồn** (mở khung tài liệu tham chiếu ở Control `A`; click link mở Inspector, nút `"Xem bằng chứng"` / `"Quay lại bản nháp"` tự động đồng bộ `localStorage` ở Treatment `B`), **không** đếm click chọn radio verdict.
 
 ---
 
@@ -32,20 +32,21 @@ Tài liệu này mô tả thiết kế thực nghiệm có kiểm soát (within-
 Sử dụng [`scripts/prepare_rq3_pilot_pack.py`](../../scripts/prepare_rq3_pilot_pack.py) và [`scripts/eval_rq3_user_study.py`](../../scripts/eval_rq3_user_study.py):
 
 ```powershell
-# 1. Sinh trọn bộ Pilot Hybrid Held-Out v2.2 (8 packet Control HTML + 8 guide Treatment B + DB cô lập Fast Offline BM25)
-python scripts/prepare_rq3_pilot_pack.py --output-dir pilot/rq3_heldout_v22 --seed-db data/pilot_rq3.db
+# 1. Sinh trọn bộ Pilot Hybrid Held-Out v2.2 (8 packet Control HTML + 8 guide Treatment B + DB & Storage cô lập kèm PDF preview thật)
+#    Seeder tự chặn đường dẫn app.db và từ chối ghi đè DB đã tồn tại nếu không truyền --overwrite-db
+python scripts/prepare_rq3_pilot_pack.py --output-dir pilot/rq3_heldout_v22 --seed-db data/pilot_rq3.db --storage-dir data/pilot_rq3_storage
 
 # 2. Hoặc sinh riêng lịch phân công Latin Square (tập 120 hoặc Held-Out v2.2)
 python scripts/eval_rq3_user_study.py generate-schedule --participants 8 --scenarios-per-set 8 --balance-verdicts --dataset data/benchmarks/workplace_factbench_vn_heldout/scenarios.jsonl --output rq3_schedule.json
 
-# 3. Chấm bài nộp thực tế (JSON Control + Timing/DB Treatment) đối chiếu manifest của ban tổ chức
+# 3. Chấm bài nộp thực tế (JSON Control + Timing/DB Treatment) đối chiếu manifest; mặc định từ chối claim còn pending/thiếu
 python scripts/eval_rq3_user_study.py score-pilot --manifest pilot/rq3_heldout_v22/pilot_manifest_organizer.json --submissions-dir pilot/rq3_heldout_v22/submissions --pilot-db data/pilot_rq3.db
 
 # 4. Chạy kiểm thử pipeline thống kê ghép cặp + Wilcoxon + Cohen's Kappa trên fixture mô phỏng
 python scripts/eval_rq3_user_study.py analyze --dry-run
 ```
 
-Analyzer tính chênh lệch Treatment − Control ở cấp người tham gia (gồm thời gian, lỗi còn sót, báo động nhầm, `nav_clicks`, `NASA-TLX` và Wilcoxon signed-rank hai phía). Tỷ lệ bỏ sót và báo động nhầm dùng tổng số lần tương ứng chia tổng số cơ hội của từng người trong từng điều kiện. Báo cáo hiển thị số cặp đủ dữ liệu cho mỗi tỷ lệ. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
+Analyzer đối chiếu claim theo văn bản chuẩn hóa và ánh xạ `ordinal` chuẩn hóa từ DB (`1-based` → `0-based`), từ chối mặc định mọi claim còn `pending` hoặc bị bỏ sót (trừ khi truyền rõ `--allow-incomplete` khi rà soát thử). Chênh lệch Treatment − Control được tính ở cấp người tham gia cho thời gian, lỗi còn sót, báo động nhầm, `nav_clicks`, `NASA-TLX` và kiểm định Wilcoxon signed-rank hai phía. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
 
 ---
 

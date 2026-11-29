@@ -350,8 +350,18 @@ def analyze_paired_logs(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def _resolve_human_verdict(claim_sub: Dict[str, Any], system_verdict: Optional[str] = None) -> str:
-    """Normalizes explicit Control label or Treatment inspector review_status into 3-way verdict."""
+def _resolve_human_verdict(
+    claim_sub: Dict[str, Any],
+    *,
+    system_verdict: Optional[str] = None,
+    strict: bool = True,
+    context_label: str = "",
+) -> str:
+    """
+    Normalizes explicit Control label or Treatment inspector review_status into 3-way verdict.
+    When `strict=True`, rejects missing or unreviewed (`pending`) claims cleanly instead of
+    silently defaulting them to `Unverified`.
+    """
     hv = str(claim_sub.get("human_verdict") or "").strip()
     if hv in ("Supported", "Contradicted", "Unverified"):
         return hv
@@ -363,6 +373,11 @@ def _resolve_human_verdict(claim_sub: Dict[str, Any], system_verdict: Optional[s
         return "Contradicted" if sys_v in ("Supported", "") else sys_v
     if rs == "confirmed":
         return sys_v if sys_v in ("Supported", "Contradicted", "Unverified") else "Supported"
+    if strict:
+        raise ValueError(
+            f"Incomplete/unreviewed claim ({context_label or 'unknown'}): "
+            f"review_status={rs or 'missing'!r}, human_verdict={hv or 'missing'!r}."
+        )
     return "Unverified"
 
 
@@ -377,81 +392,126 @@ def _extract_nasa_tlx_mean(sub: Dict[str, Any]) -> Optional[float]:
     return None
 
 
-def _load_db_treatment_reviews(db_path: Path) -> Dict[Tuple[str, str, int], Dict[str, Any]]:
-    """Reads real Treatment claim reviews from an isolated pilot SQLite database."""
+def _norm_claim_text(text: Any) -> str:
+    return " ".join(str(text or "").strip().lower().split())
+
+
+def _load_db_treatment_reviews(db_path: Path) -> Tuple[Dict[Tuple[str, str, int], Dict[str, Any]], Dict[Tuple[str, str, str], Dict[str, Any]]]:
+    """
+    Reads Treatment claim rows from an isolated pilot SQLite database (including pending rows).
+    Maps 1-based DB `ordinal` -> 0-based claim index (`ordinal - 1` when run starts at >= 1) AND
+    indexes by normalized `claim_text` to prevent ordinal off-by-one misalignment.
+    """
     import sqlite3
 
-    out: Dict[Tuple[str, str, int], Dict[str, Any]] = {}
+    by_idx: Dict[Tuple[str, str, int], Dict[str, Any]] = {}
+    by_text: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     if not db_path.is_file():
-        return out
+        return by_idx, by_text
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     try:
         rows = conn.execute(
             """
-            SELECT vr.workspace_id, d.filename, dc.ordinal, dc.verdict AS system_verdict,
+            SELECT vr.workspace_id, d.filename, dc.ordinal, dc.claim_text, dc.verdict AS system_verdict,
                    dc.review_status, dc.review_note, dc.reviewed_by, dc.reviewed_at
             FROM document_claims dc
             JOIN verification_runs vr ON vr.id = dc.run_id AND vr.workspace_id = dc.workspace_id
             JOIN documents d ON d.id = vr.draft_document_id AND d.workspace_id = vr.workspace_id
-            WHERE dc.review_status IN ('confirmed', 'needs_edit', 'dismissed')
+            ORDER BY vr.workspace_id ASC, d.filename ASC, dc.ordinal ASC
             """
         ).fetchall()
+        grouped: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
         for r in rows:
-            # Workspace name or user id carries participant tag (e.g., rq3_p01 -> P01)
             reviewer = str(r["reviewed_by"] or "")
             pid = reviewer.upper() if reviewer.upper().startswith("P") else ""
             if not pid:
-                # Try workspace naming convention `rq3_p01_treatment`
                 for part in str(r["workspace_id"]).split("_"):
                     if len(part) == 3 and part.lower().startswith("p") and part[1:].isdigit():
                         pid = part.upper()
                         break
             stem = Path(str(r["filename"])).stem
             if pid:
-                out[(pid, stem, int(r["ordinal"]))] = dict(r)
+                grouped.setdefault((pid, stem), []).append(dict(r))
+        for (pid, stem), group_rows in grouped.items():
+            min_ord = min(int(item["ordinal"]) for item in group_rows)
+            offset = 1 if min_ord >= 1 else 0
+            for item in group_rows:
+                idx0 = int(item["ordinal"]) - offset
+                by_idx[(pid, stem, idx0)] = item
+                nt = _norm_claim_text(item.get("claim_text"))
+                if nt:
+                    by_text[(pid, stem, nt)] = item
     finally:
         conn.close()
-    return out
+    return by_idx, by_text
 
 
 def score_pilot_submissions(
     manifest_path: Path,
     submissions: List[Path],
     pilot_db_path: Optional[Path] = None,
+    *,
+    strict_complete: bool = True,
 ) -> Dict[str, Any]:
     """
     Scores Control JSON submissions and Treatment JSON/DB inspector reviews against
-    `pilot_manifest_organizer.json`, outputting paired records + 20% IAA Cohen's Kappa.
+    `pilot_manifest_organizer.json`, computing paired metrics + condition-specific Cohen's Kappa.
     """
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     truth_by_id: Dict[str, Dict[str, Any]] = manifest["scenarios"]
     packet_to_scenario: Dict[str, str] = manifest.get("packet_code_to_scenario", {})
     iaa_ids = set(manifest.get("iaa_scenario_ids", []))
-    db_reviews = _load_db_treatment_reviews(pilot_db_path) if pilot_db_path else {}
+    db_by_idx, db_by_text = _load_db_treatment_reviews(pilot_db_path) if pilot_db_path else ({}, {})
 
     parsed_logs: List[Dict[str, Any]] = []
-    iaa_votes: Dict[Tuple[str, int], List[Tuple[str, str]]] = {}
+    iaa_votes_by_cond: Dict[str, Dict[Tuple[str, int], List[Tuple[str, str]]]] = {
+        "control": {},
+        "treatment": {},
+    }
+    seen_pairs: Dict[Tuple[str, str, str], Path] = {}
 
     for sub_path in submissions:
         sub = json.loads(sub_path.read_text(encoding="utf-8"))
         pid = str(sub["participant_id"]).upper()
-        cond = str(sub["condition"])
+        raw_cond = str(sub["condition"])
+        norm_cond = {"control_manual": "control", "treatment_workslop_guard": "treatment"}.get(raw_cond, raw_cond)
+        if norm_cond not in ("control", "treatment"):
+            raise ValueError(f"Unknown condition {raw_cond!r} in {sub_path}")
         tlx_mean = _extract_nasa_tlx_mean(sub)
         for item in sub.get("scenario_reviews", []):
             raw_sid = str(item.get("scenario_id") or "")
             sid = packet_to_scenario.get(raw_sid, raw_sid)
             if sid not in truth_by_id:
                 raise ValueError(f"Unknown scenario/packet id in submission {sub_path}: {raw_sid}")
+            pair_key = (pid, norm_cond, sid)
+            if pair_key in seen_pairs:
+                raise ValueError(f"Duplicate review entry for {pair_key} in {sub_path} and {seen_pairs[pair_key]}")
+            seen_pairs[pair_key] = sub_path
+
             gold_claims = truth_by_id[sid]["gold_claims"]
-            claim_map = {int(c["ordinal"]): c for c in item.get("claims", [])}
+            claim_list = item.get("claims", [])
+            claim_map = {int(c["ordinal"]): c for c in claim_list if c.get("ordinal") is not None}
+            claim_by_text = {_norm_claim_text(c.get("claim_text")): c for c in claim_list if c.get("claim_text")}
             missed = 0
             total_err = 0
             false_alm = 0
             total_sup = 0
             for idx, gold in enumerate(gold_claims):
-                c_sub = claim_map.get(idx) or db_reviews.get((pid, sid, idx), {})
-                verdict = _resolve_human_verdict(c_sub, system_verdict=c_sub.get("system_verdict"))
+                norm_gt = _norm_claim_text(gold.get("claim_text"))
+                c_sub = (
+                    claim_by_text.get(norm_gt)
+                    or claim_map.get(idx)
+                    or db_by_text.get((pid, sid, norm_gt))
+                    or db_by_idx.get((pid, sid, idx))
+                    or {}
+                )
+                verdict = _resolve_human_verdict(
+                    c_sub,
+                    system_verdict=c_sub.get("system_verdict"),
+                    strict=strict_complete,
+                    context_label=f"{pid}/{norm_cond}/{sid}#claim{idx}",
+                )
                 gold_v = gold["gold_verdict"]
                 if gold_v in ("Contradicted", "Unverified"):
                     total_err += 1
@@ -462,11 +522,11 @@ def score_pilot_submissions(
                     if verdict in ("Contradicted", "Unverified"):
                         false_alm += 1
                 if sid in iaa_ids:
-                    iaa_votes.setdefault((sid, idx), []).append((pid, verdict))
+                    iaa_votes_by_cond[norm_cond].setdefault((sid, idx), []).append((pid, verdict))
             parsed_logs.append(
                 {
                     "participant_id": pid,
-                    "condition": cond,
+                    "condition": raw_cond,
                     "scenario_id": sid,
                     "triage_time_sec": float(item["triage_time_sec"]),
                     "missed_errors": missed,
@@ -478,24 +538,44 @@ def score_pilot_submissions(
                 }
             )
 
-    ann_a: List[str] = []
-    ann_b: List[str] = []
-    for key in sorted(iaa_votes):
-        votes = sorted(iaa_votes[key], key=lambda pair: pair[0])
-        if len(votes) >= 2:
-            ann_a.append(votes[0][1])
-            ann_b.append(votes[1][1])
+    def _pairwise_kappa(vote_map: Dict[Tuple[str, int], List[Tuple[str, str]]]) -> Tuple[Optional[float], int]:
+        a_list: List[str] = []
+        b_list: List[str] = []
+        for key in sorted(vote_map):
+            votes = sorted(vote_map[key], key=lambda pair: pair[0])
+            if len(votes) >= 2:
+                a_list.append(votes[0][1])
+                b_list.append(votes[1][1])
+        if not a_list:
+            return None, 0
+        return compute_cohens_kappa(a_list, b_list), len(a_list)
+
+    ctrl_kappa, ctrl_pairs = _pairwise_kappa(iaa_votes_by_cond["control"])
+    trt_kappa, trt_pairs = _pairwise_kappa(iaa_votes_by_cond["treatment"])
+
+    cross_a: List[str] = []
+    cross_b: List[str] = []
+    for key in sorted(set(iaa_votes_by_cond["control"]) & set(iaa_votes_by_cond["treatment"])):
+        cv = sorted(iaa_votes_by_cond["control"][key], key=lambda p: p[0])[0][1]
+        tv = sorted(iaa_votes_by_cond["treatment"][key], key=lambda p: p[0])[0][1]
+        cross_a.append(cv)
+        cross_b.append(tv)
+    cross_kappa = compute_cohens_kappa(cross_a, cross_b) if cross_a else None
 
     summary = analyze_paired_logs(parsed_logs)
-    kappa = compute_cohens_kappa(ann_a, ann_b) if ann_a and ann_b else None
     return {
         "mode": "empirical_pilot_scored",
         "dataset_version": manifest.get("dataset_version"),
         "dataset_hash": manifest.get("dataset_hash"),
+        "strict_complete": strict_complete,
         "logs": parsed_logs,
         "paired_summary": summary,
-        "iaa_claims_paired": len(ann_a),
-        "iaa_cohens_kappa": kappa,
+        "iaa_scope": "within_condition_paired (first two sorted reviewers per IAA scenario within same condition)",
+        "iaa_claims_paired": ctrl_pairs,
+        "iaa_cohens_kappa": ctrl_kappa,
+        "within_control_iaa": {"claims_paired": ctrl_pairs, "cohens_kappa": ctrl_kappa},
+        "within_treatment_iaa": {"claims_paired": trt_pairs, "cohens_kappa": trt_kappa},
+        "cross_condition_iaa": {"claims_paired": len(cross_a), "cohens_kappa": cross_kappa},
     }
 
 
@@ -538,6 +618,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_score.add_argument("--manifest", required=True, help="Path to pilot_manifest_organizer.json")
     p_score.add_argument("--submissions-dir", required=True, help="Directory with participant submission JSON files.")
     p_score.add_argument("--pilot-db", default=None, help="Optional isolated SQLite DB containing Treatment claim reviews.")
+    p_score.add_argument("--allow-incomplete", action="store_true", help="Allow pending/missing claim decisions (defaults to strict check).")
     p_score.add_argument("--output", default=None, help="Optional path to write scored summary JSON.")
 
     args = parser.parse_args(argv)
@@ -581,6 +662,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             Path(args.manifest),
             sub_files,
             Path(args.pilot_db) if args.pilot_db else None,
+            strict_complete=not args.allow_incomplete,
         )
         payload = json.dumps(out, ensure_ascii=False, indent=2) + "\n"
         if args.output:
