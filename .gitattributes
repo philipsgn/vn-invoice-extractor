@@ -1,0 +1,4 @@
+data/benchmarks/** text eol=lf
+src/verification/** text eol=lf
+scripts/eval_workplace_factbench.py text eol=lf
+tests/test_sp27ai28_benchmark_suite.py text eol=lf

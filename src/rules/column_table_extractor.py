@@ -1,0 +1,225 @@
+# -*- coding: utf-8 -*-
+"""
+Column-Aware Table Extractor - Geometric Column & Row Engine for Vietnamese Invoices.
+Handles arbitrary column layouts (with/without STT, Mã hàng, Chiết khấu, Thuế suất),
+numbering sub-headers ('1 2 3 4 5 6=4x5'), multiline item descriptions, and
+produces coupled (item_fields, row_bbox) records.
+"""
+import re
+from typing import Any, Dict, List, Optional, Tuple
+from .heuristic_anchor_refiner import HeuristicAnchorRefiner, OCRLine
+from ..engine.table_row_rebuilder import TableRowRebuilder, _union_bbox
+
+
+COLUMN_PATTERNS: List[Tuple[str, str]] = [
+    ("stt",        r"^(?:STT|Stt|TT|No\.?)$"),
+    ("item_code",  r"(?:Mã\s*hàng|Mã\s*HH|Code)"),
+    ("name",       r"(?:Tên\s*hàng|Hàng\s*hóa|Diễn\s*giải|Mặt\s*hàng|Description)"),
+    ("unit",       r"^(?:ĐVT|Đơn\s*vị\s*tính|Unit)$"),
+    ("quantity",   r"(?:Số\s*lượng|^SL$|Qty|Quantity)"),
+    ("unit_price", r"(?:Đơn\s*giá|Unit\s*price)"),
+    ("discount",   r"(?:Chiết\s*khấu|^CK$|Discount)"),
+    ("vat_rate",   r"(?:Thuế\s*suất|^TS$|VAT\s*rate)"),
+    ("line_tax",   r"(?:Tiền\s*thuế)"),
+    ("total",      r"(?:Thành\s*tiền|Tổng\s*tiền|Amount)"),
+]
+
+
+class ColumnTableExtractor:
+    """Extracts structured line items + exact row bboxes using detected column X-bounds."""
+
+    @staticmethod
+    def _parse_num(raw: str) -> float:
+        if not raw:
+            return 0.0
+        s = re.sub(r"[^\d.,]", "", str(raw).strip())
+        if not s:
+            return 0.0
+        if re.match(r"^\d{1,3}(?:\.\d{3})+$", s):
+            s = s.replace(".", "")
+        elif re.match(r"^\d{1,3}(?:,\d{3})+$", s):
+            s = s.replace(",", "")
+        else:
+            s = s.replace(".", "").replace(",", "")
+        try:
+            return float(s)
+        except ValueError:
+            return 0.0
+
+    @classmethod
+    def _detect_columns(cls, header_tokens: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Maps table header tokens into ordered column definitions with X-bounds."""
+        if not header_tokens:
+            return []
+
+        # Group nearby header tokens horizontally by small X gap to form column labels
+        sorted_toks = sorted(header_tokens, key=lambda t: t["bbox"][0])
+        col_groups: List[Dict[str, Any]] = []
+        for t in sorted_toks:
+            txt = t["text"].strip()
+            if not txt:
+                continue
+            if col_groups and (t["bbox"][0] - col_groups[-1]["bbox"][2]) <= 18:
+                col_groups[-1]["text"] += " " + txt
+                col_groups[-1]["bbox"] = _union_bbox(col_groups[-1]["bbox"], t["bbox"])
+            else:
+                col_groups.append({"text": txt, "bbox": list(t["bbox"])})
+
+        detected: List[Dict[str, Any]] = []
+        seen_cols = set()
+        for grp in col_groups:
+            lbl = grp["text"]
+            for col_key, pat in COLUMN_PATTERNS:
+                if col_key not in seen_cols and re.search(pat, lbl, re.IGNORECASE):
+                    seen_cols.add(col_key)
+                    detected.append({
+                        "key": col_key,
+                        "x_center": (grp["bbox"][0] + grp["bbox"][2]) / 2.0,
+                        "bbox": grp["bbox"],
+                    })
+                    break
+
+        if len(detected) < 2:
+            return []
+
+        detected.sort(key=lambda c: c["x_center"])
+        # Compute Voronoi midpoint bounds
+        for i, col in enumerate(detected):
+            col["x_min"] = 0.0 if i == 0 else (detected[i - 1]["x_center"] + col["x_center"]) / 2.0
+            col["x_max"] = 1000.0 if i == len(detected) - 1 else (col["x_center"] + detected[i + 1]["x_center"]) / 2.0
+
+        return detected
+
+    @staticmethod
+    def _is_column_number_guide(row_tokens: List[Dict[str, Any]]) -> bool:
+        """Detects sub-header guide rows like '1  2  3  4  5  6=4x5' or '(1) (2) (3)...'."""
+        joined = " ".join(t["text"].strip() for t in row_tokens)
+        if re.search(r"=\s*\d+\s*[x×*]\s*\d+|\b\d+\s*[x×*]\s*\d+\b", joined, re.IGNORECASE):
+            return True
+        if re.search(r"\(\s*Description\s*\)|\(\s*Unit\s*price\s*\)|\(\s*Amount\s*\)", joined, re.IGNORECASE):
+            return True
+        digit_toks = sum(1 for t in row_tokens if re.match(r"^\(?\d{1,2}\)?$", t["text"].strip()))
+        if len(row_tokens) >= 3 and digit_toks >= len(row_tokens) - 1:
+            return True
+        return False
+
+    @classmethod
+    def extract_items(
+        cls,
+        tokens: List[str],
+        bboxes: List[List[int]],
+        confs: Optional[List[float]] = None,
+        y_table_top: Optional[float] = None,
+        y_table_bottom: Optional[float] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Extracts table line items + coupled row bboxes from OCR tokens.
+        """
+        lines = HeuristicAnchorRefiner.assemble_lines(tokens, bboxes, confs)
+        if not lines:
+            return []
+
+        if y_table_top is None or y_table_bottom is None:
+            y_table_top, y_table_bottom = HeuristicAnchorRefiner.detect_structural_zones(lines)
+
+        # Collect header tokens strictly on the table header row (including bilingual sub-header line)
+        header_tokens: List[Dict[str, Any]] = []
+        header_end_y = y_table_top
+        for line in lines:
+            if y_table_top - 6.0 <= line.y_center <= y_table_top + 38.0:
+                txt_l = line.text.strip()
+                is_bilingual_subhdr = bool(re.search(r"\((?:No|Description|Unit|Quantity|Unit\s*price|Amount)", txt_l, re.IGNORECASE))
+                if line.y_center > y_table_top + 22.0 and not is_bilingual_subhdr:
+                    break
+                if header_tokens and not is_bilingual_subhdr and re.match(r"^\d{1,2}\s+", txt_l):
+                    break
+                header_tokens.extend(line.tokens)
+                header_end_y = max(header_end_y, float(line.bbox[3]))
+
+        columns = cls._detect_columns(header_tokens)
+        if not columns:
+            return []
+
+        # Collect body tokens strictly inside (header_end_y, y_table_bottom)
+        body_tokens: List[Dict[str, Any]] = []
+        for line in lines:
+            if line.y_center <= header_end_y + 2.0:
+                continue
+            if line.y_center >= y_table_bottom - 2.0:
+                break
+            body_tokens.extend(line.tokens)
+
+        if not body_tokens:
+            return []
+
+        rebuilder = TableRowRebuilder(proximity_threshold_ratio=0.75)
+        raw_token_rows = rebuilder.rebuild_rows(body_tokens)
+
+        parsed_rows: List[Dict[str, Any]] = []
+        for r_toks in raw_token_rows:
+            if cls._is_column_number_guide(r_toks):
+                continue
+
+            row_dict: Dict[str, Any] = {
+                "stt": "", "name": "", "unit": "",
+                "quantity": "", "unit_price": "", "discount": "",
+                "vat_rate": "", "line_tax": "", "total": "",
+                "bbox": None,
+            }
+
+            for t in r_toks:
+                row_dict["bbox"] = _union_bbox(row_dict["bbox"], t["bbox"])
+                tx_mid = (t["bbox"][0] + t["bbox"][2]) / 2.0
+                matched_col = columns[0]["key"]
+                for col in columns:
+                    if col["x_min"] <= tx_mid <= col["x_max"]:
+                        matched_col = col["key"]
+                        break
+                # Guard: alphabetic descriptions never belong in STT column
+                if matched_col == "stt" and len(re.findall(r"[A-Za-zÀ-ỹ]", t["text"])) >= 2:
+                    matched_col = "name"
+                if matched_col in row_dict:
+                    row_dict[matched_col] = f"{row_dict[matched_col]} {t['text']}".strip()
+
+            # Check if this row is a continuation of previous description
+            has_stt = bool(re.match(r"^\d{1,3}$", row_dict["stt"].strip()))
+            has_num = any(cls._parse_num(row_dict[k]) > 0 for k in ("quantity", "unit_price", "total"))
+
+            if not has_stt and not has_num and row_dict["name"] and parsed_rows:
+                parsed_rows[-1]["name"] = f"{parsed_rows[-1]['name']} {row_dict['name']}".strip()
+                parsed_rows[-1]["bbox"] = _union_bbox(parsed_rows[-1]["bbox"], row_dict["bbox"])
+                continue
+
+            if not row_dict["name"] and not has_num:
+                continue
+
+            parsed_rows.append(row_dict)
+
+        # Convert to pipeline item format
+        final_items: List[Dict[str, Any]] = []
+        for r in parsed_rows:
+            qty = cls._parse_num(r["quantity"]) or (1.0 if cls._parse_num(r["total"]) > 0 else 0.0)
+            price = cls._parse_num(r["unit_price"])
+            disc = cls._parse_num(r["discount"])
+            tot = cls._parse_num(r["total"])
+            if tot == 0.0 and qty > 0 and price > 0:
+                tot = max(0.0, qty * price - disc)
+
+            name_clean = re.sub(r"^\d{1,2}\s+(?=[A-Za-zÀ-ỹ])", "", r["name"]).strip()
+            if not name_clean:
+                continue
+
+            final_items.append({
+                "name":       {"value": name_clean, "confidence": 0.94},
+                "unit":       {"value": r["unit"].strip(), "confidence": 0.90},
+                "quantity":   {"value": qty, "confidence": 0.95},
+                "unit_price": {"value": price, "confidence": 0.95},
+                "total":      {"value": tot, "confidence": 0.95},
+                "discount":   {"value": disc, "confidence": 0.90},
+                "line_tax":   {"value": cls._parse_num(r["line_tax"]), "confidence": 0.90},
+                "row_total":  {"value": tot, "confidence": 0.95},
+                "vat_rate":   {"value": r["vat_rate"].strip(), "confidence": 0.90},
+                "bbox":       r["bbox"],
+            })
+
+        return final_items

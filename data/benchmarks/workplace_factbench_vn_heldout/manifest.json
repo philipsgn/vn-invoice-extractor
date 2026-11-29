@@ -1,0 +1,44 @@
+{
+  "dataset_version": "workplace_factbench_vn_heldout_v2.0",
+  "seed": 202611293,
+  "scenarios_file": "scenarios.jsonl",
+  "dataset_hash": "fb12169827316323cbc9a9c0300efb15b726087ddfc8c21b08cbd2966db180d1",
+  "total_scenarios": 40,
+  "dev_scenarios": 10,
+  "test_scenarios": 30,
+  "total_claims": 120,
+  "unique_templates": 40,
+  "domains": [
+    "audit_governance",
+    "financial_report",
+    "marketing_kpi",
+    "procurement_ops",
+    "tax_compliance",
+    "technical_ops",
+    "vat_invoice"
+  ],
+  "protocol_lock": {
+    "bootstrap_resamples": 1000,
+    "bootstrap_seed": 20261129,
+    "verifier_baseline_sha256": {
+      "src/verification/evidence_store.py": "fc46678616214eddf76b689f330fdbd3321311e7c95742c76a53f605466b7506",
+      "src/verification/claim_extractor.py": "815ec34749423439cd4321dbce3e5d2b67bd568a2d783b64e5c67619bc16266d",
+      "src/verification/numeric_table_checker.py": "6c6f3bf922a7f72e13a04772b747472cae5fd0522439402bd3528266fcef3618",
+      "src/verification/workslop_service.py": "1148b29820494b10db55dcab1ba181bbc1f524cc7dfc24370f169d79ea813728",
+      "scripts/eval_workplace_factbench.py": "c61d01afe8e7a30e19c2e839f5f0aec79b851fee589f7142bd81c157d1669307"
+    },
+    "model_cache_revisions": {
+      "intfloat/multilingual-e5-small": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+      "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli": "8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c"
+    },
+    "commands": [
+      "python scripts/eval_workplace_factbench.py --dataset data/benchmarks/workplace_factbench_vn_heldout --split all --ablation full --retrieval bm25 --bootstrap 1000",
+      "python scripts/eval_workplace_factbench.py --dataset data/benchmarks/workplace_factbench_vn_heldout --split test --ablation full --retrieval bm25 --bootstrap 1000",
+      "python scripts/eval_workplace_factbench.py --dataset data/benchmarks/workplace_factbench_vn_heldout --split test --ablation full --retrieval native_rrf --bootstrap 1000",
+      "python scripts/eval_workplace_factbench.py --dataset data/benchmarks/workplace_factbench_vn_heldout --split test --ablation no_unit_norm --retrieval bm25 --bootstrap 1000",
+      "python scripts/eval_workplace_factbench.py --dataset data/benchmarks/workplace_factbench_vn_heldout --split test --ablation no_table_align --retrieval bm25 --bootstrap 1000",
+      "python scripts/eval_workplace_factbench.py --dataset data/benchmarks/workplace_factbench_vn_heldout --split test --ablation full --retrieval e5_rrf --ignore-ram-guard --bootstrap 1000",
+      "python scripts/eval_workplace_factbench.py --dataset data/benchmarks/workplace_factbench_vn_heldout --split test --ablation full --retrieval e5_rrf --selective-nli --ignore-ram-guard --bootstrap 1000"
+    ]
+  }
+}

@@ -328,7 +328,7 @@ class InvoiceSchema:
             _lt_val = InvoiceSchema._safe_int(_lt_val,  0)
             _rt_val = InvoiceSchema._safe_int(_rt_val,  0)
 
-            result.append({
+            item_out = {
                 "name":       InvoiceSchema._wrap(_n_val,  _n_conf),
                 "unit":       InvoiceSchema._wrap(_u_val,  _u_conf),
                 "quantity":   InvoiceSchema._wrap(_q_val,  _q_conf),
@@ -338,7 +338,10 @@ class InvoiceSchema:
                 "line_tax":   InvoiceSchema._wrap(_lt_val, _lt_conf),
                 "row_total":  InvoiceSchema._wrap(_rt_val, _rt_conf),
                 "vat_rate":   InvoiceSchema._wrap(_vr_val, _vr_conf),
-            })
+            }
+            if it.get("bbox"):
+                item_out["bbox"] = it.get("bbox")
+            result.append(item_out)
         return result
 
     # ──────────────────────────────────────────────────────────────
@@ -421,6 +424,9 @@ class InvoiceSchema:
 
             if error:
                 result["_error"] = InvoiceSchema._safe_str(error)
+
+            if "entities_bbox" in flat_data:
+                result["entities_bbox"] = flat_data["entities_bbox"]
 
             return result
 

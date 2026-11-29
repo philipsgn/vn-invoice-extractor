@@ -12,8 +12,24 @@ models/
 model_final_layoutlmv3/
 src/layoutlmv3-base/
 inference/output/
+kaggle_output/
 *.pth
 *.zip
+*.safetensors
+
+# Runtime SQLite DB & user artifacts (benchmarks explicitly tracked for Freeze Commits)
+/data/*
+!/data/benchmarks/
+/data/benchmarks/*
+!/data/benchmarks/workplace_factbench_vn_mini/
+!/data/benchmarks/workplace_factbench_vn/
+!/data/benchmarks/workplace_factbench_vn_heldout/
+extracted_json/
+
+# Synthetic / scratch / duplicate backup folders
+synthetic_invoices/
+scratch/
+invoice-ocr/
 
 # Logs
 logs/
@@ -23,6 +39,11 @@ inference/web_app/logs/
 # Temporary/Generated Files
 inference/web_app/static/temp_previews/
 inference/web_app/tmp_normalized/
+inference/tmp/
+inference/real_invoices/_normalized_tmp/
+inference/web_app/.env
+data/cache/
+src/layoutlmv3-base/.cache/
 
 # OS
 .DS_Store

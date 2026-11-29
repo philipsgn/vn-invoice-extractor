@@ -1,0 +1,10 @@
+{
+  "dataset_version": "workplace_factbench_vn_v1.0",
+  "seed": 20261129,
+  "scenarios_file": "scenarios.jsonl",
+  "dataset_hash": "d526094b5a60d376a14868dab66141b8894ca630bf71ce4dc0cef01115499587",
+  "total_scenarios": 120,
+  "dev_scenarios": 36,
+  "test_scenarios": 84,
+  "total_claims": 480
+}

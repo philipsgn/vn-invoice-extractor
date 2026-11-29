@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Comprehensive Health Check for VN-Invoice-Extractor.
+Inspects Database, Job Queue, Extraction & Embedding Models, Vector Store, and Storage Disk.
+Can be executed as CLI script or imported into Flask endpoint.
+"""
+import os
+import sys
+import shutil
+import sqlite3
+from pathlib import Path
+from datetime import datetime, timezone
+from typing import Dict, Any
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = PROJECT_ROOT / "data"
+DB_PATH = Path(os.environ.get("VN_INVOICE_DB_PATH", str(DATA_DIR / "app.db")))
+
+def check_system_health() -> Dict[str, Any]:
+    """Inspects all core components and aggregates status."""
+    health: Dict[str, Any] = {
+        "status": "healthy",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "components": {}
+    }
+    is_degraded = False
+
+    # 1. Database Check
+    db_status = {"status": "ok", "wal": False, "integrity": "unknown", "tables": 0}
+    try:
+        if not DB_PATH.exists():
+            db_status["status"] = "error"
+            db_status["error"] = "Database file missing"
+            is_degraded = True
+        else:
+            conn = sqlite3.connect(str(DB_PATH), timeout=3.0)
+            try:
+                cur = conn.cursor()
+                cur.execute("PRAGMA journal_mode;")
+                jm = cur.fetchone()[0]
+                db_status["wal"] = (jm.lower() == "wal")
+
+                cur.execute("PRAGMA integrity_check;")
+                ic = cur.fetchone()[0]
+                db_status["integrity"] = ic
+
+                cur.execute("SELECT count(*) FROM sqlite_master WHERE type='table';")
+                db_status["tables"] = cur.fetchone()[0]
+
+                if ic.lower() != "ok":
+                    db_status["status"] = "error"
+                    is_degraded = True
+            finally:
+                conn.close()
+    except Exception as e:
+        db_status["status"] = "error"
+        db_status["error"] = str(e)
+        is_degraded = True
+    health["components"]["database"] = db_status
+
+    # 2. Queue Check
+    queue_status = {"status": "ok", "pending": 0, "processing": 0, "failed": 0, "done": 0}
+    try:
+        if DB_PATH.exists():
+            conn = sqlite3.connect(str(DB_PATH), timeout=3.0)
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT status, count(*) FROM jobs GROUP BY status;")
+                for st, cnt in cur.fetchall():
+                    if st in queue_status:
+                        queue_status[st] = cnt
+            finally:
+                conn.close()
+    except Exception as e:
+        queue_status["status"] = "warning"
+        queue_status["error"] = str(e)
+    health["components"]["queue"] = queue_status
+
+    # 3. Models Check
+    model_dir = PROJECT_ROOT / "model_final_layoutlmv3"
+    models_status = {
+        "status": "ok",
+        "layoutlmv3_present": model_dir.exists() or (PROJECT_ROOT / "models").exists(),
+        "cpu_threads": 2,
+        "embedder": "intfloat/multilingual-e5-small (CPU lazy / 384D)",
+        "copilot": "Qwen 2.5 1.5B GGUF with Structured Template Fallback"
+    }
+    health["components"]["models"] = models_status
+
+    # 4. Vector Store Check
+    vector_status = {"status": "ok", "total_chunks": 0, "embedding_dim": 384}
+    try:
+        if DB_PATH.exists():
+            conn = sqlite3.connect(str(DB_PATH), timeout=3.0)
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT count(*) FROM rag_chunks;")
+                vector_status["total_chunks"] = cur.fetchone()[0]
+            finally:
+                conn.close()
+    except Exception as e:
+        vector_status["status"] = "warning"
+        vector_status["error"] = str(e)
+    health["components"]["vector_store"] = vector_status
+
+    # 5. Disk Space Check
+    disk_target = DATA_DIR if DATA_DIR.exists() else PROJECT_ROOT
+    try:
+        total, used, free = shutil.disk_usage(str(disk_target))
+        free_gb = round(free / (1024 ** 3), 2)
+        total_gb = round(total / (1024 ** 3), 2)
+        free_pct = round((free / total) * 100, 1)
+
+        disk_status = {
+            "status": "ok" if free_gb >= 1.0 else "warning",
+            "free_gb": free_gb,
+            "total_gb": total_gb,
+            "free_percent": free_pct
+        }
+        if free_gb < 0.5:
+            disk_status["status"] = "critical"
+            is_degraded = True
+    except Exception as e:
+        disk_status = {"status": "warning", "error": str(e)}
+    health["components"]["disk"] = disk_status
+
+    health["status"] = "degraded" if is_degraded else "healthy"
+    return health
+
+def print_health_report(health: Dict[str, Any]):
+    print("=" * 60)
+    print(f"VN-Invoice-Extractor Health Check — {health['status'].upper()}")
+    print(f"Timestamp: {health['timestamp']}")
+    print("=" * 60)
+    for comp, details in health["components"].items():
+        st = details.get("status", "unknown").upper()
+        print(f"[{st:<7}] {comp.capitalize()}: {details}")
+    print("=" * 60)
+
+if __name__ == "__main__":
+    report = check_system_health()
+    print_health_report(report)
+    sys.exit(0 if report["status"] == "healthy" else 1)

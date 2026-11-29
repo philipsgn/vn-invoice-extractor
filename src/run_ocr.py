@@ -254,6 +254,8 @@ class OCRRunner:
         print("✅ OCR models loaded successfully\n")
 
     def _init_paddleocr(self, lang: str, use_angle_cls: bool) -> Any:
+        import os
+        os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
         try:
             from paddleocr import PaddleOCR
         except ImportError as e:
@@ -275,12 +277,15 @@ class OCRRunner:
         except ImportError as e:
             raise RuntimeError("pip install vietocr") from e
 
-        cfg = Cfg.load_config_from_name(model_name)
-        
-        # [FIX PRODUCTION] Sử dụng đường dẫn tuyệt đối dựa trên vị trí file src/run_ocr.py
-        # Project root là thư mục cha của thư mục chứa file này (src/)
         project_root = Path(__file__).resolve().parent.parent
+        local_yml = project_root / "models" / "vietocr" / "vgg_transformer.yml"
         local_weight = project_root / "models" / "vietocr" / "vgg_transformer.pth"
+
+        if local_yml.exists():
+            cfg = Cfg.load_config_from_file(str(local_yml))
+            print(f"✅ [PRODUCTION] Loading local offline config: {local_yml}")
+        else:
+            cfg = Cfg.load_config_from_name(model_name)
 
         if local_weight.exists():
             cfg["weights"] = str(local_weight)
@@ -359,8 +364,15 @@ class OCRRunner:
 
         for det in detections:
             x1, y1, x2, y2 = det.xyxy
+            box_h = max(1, y2 - y1)
+            pad_x = min(6, max(2, int(round(box_h * 0.15))))
+            pad_y = min(4, max(1, int(round(box_h * 0.10))))
+            cx1 = max(0, x1 - pad_x)
+            cy1 = max(0, y1 - pad_y)
+            cx2 = min(width, x2 + pad_x)
+            cy2 = min(height, y2 + pad_y)
 
-            crop = img_bgr[y1:y2, x1:x2]
+            crop = img_bgr[cy1:cy2, cx1:cx2]
             if crop.size == 0:
                 continue
 

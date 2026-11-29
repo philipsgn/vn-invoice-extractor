@@ -1,22 +1,10 @@
 import re
 from typing import Dict, Any
+from src.pipeline.orchestrator import _safe_cast_to_numeric
 
 def _clean_number(val: Any) -> float:
-    if not val:
-        return 0.0
-    if isinstance(val, (int, float)):
-        return float(val)
-    if isinstance(val, str):
-        # Remove currency symbols and spaces
-        cleaned = re.sub(r'[^\d.,]', '', val)
-        if not cleaned: return 0.0
-        # Replace dots/commas safely
-        cleaned = cleaned.replace('.', '').replace(',', '.')
-        try:
-            return float(cleaned)
-        except ValueError:
-            return 0.0
-    return 0.0
+    """Safely cast numeric strings adhering to Zero Trust Data rules."""
+    return _safe_cast_to_numeric(val, default=0.0)
 
 class LayoutLMv3Adapter:
     """
