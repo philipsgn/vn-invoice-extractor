@@ -1,0 +1,181 @@
+# PLAN.md — Kế hoạch Triển khai Master & Trạng thái Thực tế (Master Plan)
+
+Tài liệu này xác định các cột mốc chiến lược, danh mục công việc đã nghiệm thu, kết quả đo lường KPI thực tế và các phase hành động tiếp theo.
+
+---
+
+## 1. CÁC CỘT MỐC CHIẾN LƯỢC (MILESTONES SUMMARY)
+
+```mermaid
+gantt
+    title Lộ trình Triển khai Master VNExtract
+    dateFormat  YYYY-MM-DD
+    section Giao diện & Không gian
+    M1: UI Bento macOS & File Explorer  :done, 2026-11-15, 2026-11-19
+    M2: Context Lock & Đa Workspace     :done, 2026-11-19, 2026-11-20
+    section Pipeline & Xử lý
+    M3: Job Queue SQLite & Pipeline     :done, 2026-11-20, 2026-11-20
+    M4: Split-View Inspector & Duyệt    :done, 2026-11-20, 2026-11-20
+    section Tuân thủ & Xuất khẩu
+    M5: Đối soát 3 Lớp & Sao kê         :done, 2026-11-20, 2026-11-20
+    M6: Export Center MISA 13 Cột       :done, 2026-11-20, 2026-11-20
+    section Trí tuệ & Vận hành
+    M7: RAG 2 Đường & Dashboard         :done, 2026-11-20, 2026-11-20
+    M8: Đóng gói QA & Đồng bộ Tài liệu  :done, 2026-11-20, 2026-11-20
+    M9: All-in-One Model & Kaggle Train :done, 2026-11-21, 2026-11-23
+    M10: Phase 2 Hardening & CV Delivery:done, 2026-11-23, 2026-11-24
+```
+
+---
+
+## 2. BẢNG CHECKLIST CHI TIẾT THEO CÁC PROMPT (0 ĐẾN 9)
+
+- [x] **Prompt 0: Context Lock & Governance**:
+  - [x] Khởi tạo `AGENTS.md`, các ràng buộc phần cứng CPU Core i3, RAM 8GB, 1 inference lock worker.
+  - [x] Khởi tạo `docs/workspace/DECISIONS.md` ghi nhận các quyết định kiến trúc (ADR-001 đến ADR-013).
+  - [x] Thiết lập lệnh kiểm tra tính toàn vẹn: `python -c "import app; print('App integrity verified!')"`.
+
+- [x] **Prompt 1: Data Layer & Auth**:
+  - [x] SQLite WAL với 29 bảng sau migrations `0001`–`0012`. FTS5 được khởi tạo theo yêu cầu.
+  - [x] Hệ thống tài khoản, mật khẩu băm, quản lý phiên và phân quyền RBAC 6 roles (`director`, `admin`, `chief`, `auditor`, `accountant`, `viewer`).
+  - [x] Tenant Isolation bắt buộc qua `workspace_id = ?`.
+
+- [x] **Prompt 2: Workspace Explorer**:
+  - [x] Trang danh sách và chuyển đổi Workspace nhanh (`/workspaces`).
+  - [x] Cây thư mục phân cấp cha - con động (chống vòng lặp, xóa mềm vào thùng rác).
+  - [x] Upload kéo thả đa tệp (PDF, ảnh, bảng tính, docx) kèm content-addressable storage và chống trùng SHA256.
+
+- [x] **Prompt 3: Job Queue & Pipeline**:
+  - [x] Hàng đợi SQLite WAL (`pending` $\rightarrow$ `processing` $\rightarrow$ `done`/`failed`) tự phục hồi khi crash.
+  - [x] Khóa tài nguyên `inference_lock` đảm bảo 1 worker chạy đồng thời, clamp luồng CPU (`torch.set_num_threads(2)`).
+  - [x] Bộ phân loại PyMuPDF và Orchestrator điều phối BaseExtractor, chuẩn hóa `_safe_cast_to_numeric` và Rule Engine.
+
+- [x] **Prompt 4: Split-View Inspector & Review**:
+  - [x] Giao diện Split-View chia đôi: Canvas xem tài liệu (zoom, xoay, phân trang) + Form dữ liệu cấu trúc.
+  - [x] Hiệu ứng Focus Pulse liên kết trường dữ liệu với bounding box trực quan trên ảnh.
+  - [x] Khóa lạc quan (Optimistic Locking) chống xung đột đồng thời (`new_version`, HTTP 409 khi conflict).
+  - [x] Chỉnh sửa dòng hàng, tự động tính lại tổng tiền, lưu trữ `review_history` và phân quyền duyệt.
+
+- [x] **Prompt 5: Reconciliation Engine**:
+  - [x] Lớp 1 có kiểm tra toán học, MST và cảnh báo legacy. Thay thế logic ngưỡng cố định theo ADR-030 là hạng mục mở.
+  - [x] Lớp 2 (Trùng lặp): So khớp chính xác SHA256 và Near-duplicate $\pm 5\%$.
+  - [x] Lớp 3 nhập và đề xuất ghép sao kê. Xác minh phương thức/bằng chứng trước khi gỡ cảnh báo là hạng mục ADR-030.
+
+- [x] **Prompt 6: Export Center**:
+  - [x] Xuất MISA SME.NET 2024 chuẩn 13 cột nghiệp vụ bằng `openpyxl` với kiểu số thực tế.
+  - [x] Xuất Bảng kê mua vào chịu thuế GTGT và tệp CSV.
+  - [x] Chặn hoặc cảnh báo xuất hóa đơn FAIL hoặc chưa được phê duyệt.
+  - [x] Quản lý lô xuất `export_batches` và tải lại tệp xuất cũ.
+
+- [x] **Prompt 7: RAG Copilot 2 Đường**:
+  - [x] Knowledge Base đa workspace, chunker ngữ cảnh theo cấu trúc hóa đơn và đoạn văn bản.
+  - [x] Kiến trúc 2 đường (Dual-Path Router): Tuyến tính toán số liệu bằng SQL Analytics Tool chính xác 100%; Tuyến quy chế bằng Vector Store SQLite + `multilingual-e5-small`.
+  - [x] Drawer chat tương tác ngay trong màn hình Inspector với trích dẫn bấm được (Focus Pulse Citation).
+
+- [x] **Prompt 8: Dashboard & Hardening & QA**:
+  - [x] Executive Dashboard hiển thị biểu đồ Chart.js: chi phí theo tháng, top 10 nhà cung cấp, tỷ lệ tuân thủ thuế.
+  - [x] Định dạng tiền tệ an toàn qua filter `| safe_currency`.
+  - [x] Bộ test tự động `pytest tests/ -v`: 100% test cases xanh.
+  - [x] Kịch bản sao lưu `scripts/backup.py` (hỗ trợ kiểm tra phục hồi) và kịch bản giám sát `scripts/healthcheck.py`.
+
+- [x] **Prompt 9: LayoutLMv3 All-in-One Model Pipeline & Kaggle Deep Training (FORMAL GO 95/100)**:
+  - [x] Hợp nhất 3 mô hình (Header, Table, Footer) thành All-in-One Model với 49 nhãn canonical BIO.
+  - [x] Bộ dữ liệu không rò rỉ: 3.200 files (3.197 ảnh), Train/Val 2.034/360 mẫu, Unseen Test 803 mẫu (Zero Template Leakage 0.00%).
+  - [x] Đồng bộ Schema Migration: Bổ sung trạng thái `exported` vào `0001_core_explorer.sql`, test suite đạt 17/17 passed trên fresh clone.
+  - [x] Khóa bảo vệ Production: `RuntimeError` khi thiếu weights OCR native ngoài môi trường test.
+  - [x] Đo đạc RAM runtime thực nghiệm trên Intel Core i3: Peak RSS $1.612 - 1.634\text{ MB} \le 2048\text{ MB}$ (chuẩn PRD Table 23), tiết kiệm $> 800\text{ MB}$ RAM so với 3 models cũ.
+  - [x] Codex Agent thẩm định độc lập và chính thức ký duyệt **Readiness Score: 95/100 — FORMAL GO** cho lượt huấn luyện trên Kaggle T4 GPU.
+
+- [x] **Prompt 10: Phase 2 Production Hardening, Zero-Trust Safety & CV Packaging (2026-11-24)**:
+  - [x] Sửa lỗi tokenizer subword `tok.tokenize(w)` cho sliding window trong `app.py` và bổ sung `test_all_in_one_sliding_window.py`.
+  - [x] Thiết lập migration `0007_semantic_audit.sql` hỗ trợ `confidence_summary`, `semantic_audit`, và các trường kiểm soát phiên bản đã duyệt.
+  - [x] Runtime cũ đã tách một số nhãn căn cứ theo ngày. Việc chọn ngưỡng và điều kiện chứng từ theo ngày, kỳ và loại thuế thuộc Rule Pack 2026.
+  - [x] Cơ chế RAM Guard cho Qwen 2.5 1.5B GGUF: Tự động fallback sang Rule-based khi RAM khả dụng <1.2GB.
+  - [x] Khóa an toàn xuất khẩu Zero-Trust: Khóa trạng thái `draft`, chỉ cho phép `chief`, `admin`, `director` duyệt; kiểm tra nguyên tử trong giao dịch SQL.
+  - [x] Giao diện Split-View hiển thị nhãn tin cậy 3 cấp (Đỏ/Vàng/Xanh) và thẻ tư vấn pháp lý thuế có dẫn chứng văn bản.
+  - [x] Nạp kịch bản dữ liệu demo thực tế (`scripts/seed_demo.py`) và chụp ảnh kiểm định E2E vào `docs/screenshots/`.
+  - [x] Đạt 100% test suite regression và đóng gói hồ sơ dự án / CV Highlights theo chuẩn STAR.
+
+- [x] **Prompt 11: VNExtract Enterprise Multi-Document, Full-Width Slide-Over UI, Google-Drive Folders & HF Spaces Deploy (2026-11-26)**:
+  - [x] Nâng cấp nền tảng **VNExtract**: hỗ trợ 7 nhóm chứng từ doanh nghiệp (Hóa đơn GTGT/Bán hàng/XML TT78, Hợp đồng/Báo giá, Báo cáo Tài chính B01/B02/B03-DN, Ngân hàng/UNC, Kho & Thu Chi, Thuế TNCN & Lương, Tài liệu nội bộ & Bảng kê Excel) với Tag màu và API ghi đè Tag `PATCH /category`.
+  - [x] Báo cáo Data Analyst bằng văn xuôi tiếng Việt (`src/rag/financial_analyst.py`), cách ly hoàn toàn `docx_knowledge` khỏi kiểm toán hóa đơn & nạp RAG từ văn bản thật (ADR-026).
+  - [x] Nâng cấp Explorer thành bảng Full-Width zero-overflow + Hover Actions + Slide-Over Preview Drawer, 4 thẻ KPI chỉ đếm số lượng chứng từ.
+  - [x] Hợp nhất cây thư mục theo mô hình Google Drive (`Tất cả tài liệu` + `Thư mục con` trong khối `Hồ sơ tài liệu`), bộ đếm đệ quy & live badge sync, bỏ tạo sẵn 2 thư mục trống gây nhầm lẫn và chuẩn hóa RBAC `accountant` theo `AGENTS.md` (ADR-028).
+  - [x] Đóng gói Production cho Hugging Face Spaces miễn phí (`Dockerfile`, `requirements-prod.txt`, `ProxyFix`, `deploy/HF_DEPLOY_GUIDE.md`, ADR-027); kiểm chứng toàn bộ bộ test tự động 100% xanh.
+
+- [x] **Prompt 12: MVP 1 — Regulation-Aware Rule Pack 2026 (ADR-030) & Đồng bộ Sprint Tuân thủ (2026-11-27)**:
+  - [x] Xây dựng nguồn chân lý duy nhất `src/rules/rule_pack.py` (không chồng lấn hiệu lực) cho GTGT (20tr TT 219 `< 01/07/2025`, 5tr Luật 48/2024 & NĐ 181/2025 `>= 01/07/2025`, theo dõi trả chậm NĐ 144/2026 `>= 20/06/2026`), TNDN (NĐ 320/2025 & TT 20/2026 `>= 15/12/2025`), HĐĐT (NĐ 123/70 `< 01/07/2026`, Luật 108/NĐ 254/TT 91 `>= 01/07/2026`), tách bạch `KCT` khỏi `0%` & `MISSING_DATA`, và chuyển `NEEDS_REVIEW` khi thiếu/sai định dạng ngày.
+  - [x] Tích hợp Rule Pack vào `orchestrator.py`, `semantic_verifier.py`, `internal_checks.py`, `bank_matcher.py` (loại trừ nộp tiền mặt vào TK bên bán, kiểm tra đủ tiền, đồng bộ `match_manual`/`unmatch` với bảng `validations`), `blueprints/reconcile.py`, RAG (`financial_analyst.py`, `chunker.py`, `router.py`, `analytics_tools.py`, `copilot_engine.py`, `embedder.py`) và giao diện (`exports.html`, `reconcile.html`, `rag.html`, `base.html`, `results_multi.html`, `tab_manager.js`).
+  - [x] Gỡ bỏ 100% nhãn `01-2/GTGT` (TT 80/2021 thủy điện) trên 3 luồng xuất VAT (`vat_report.py`, `vat_report_exporter.py`, `misa_exporter.py`, `export_service.py`, `app.py`), đổi sang **Bảng kê hóa đơn, chứng từ hàng hóa, dịch vụ mua vào nội bộ** và khấu trừ thuế theo kết quả Rule Pack.
+  - [x] Lượt tích hợp trước có 79 test đạt. Lượt kiểm toán độc lập 27/11 đạt 88 test, với 9 ca hồi quy mới và kiểm tra API liên tenant trên dữ liệu tạm. [Biên bản](docs/workspace/MASTER_PLAN_2026_2027.md#6-kiểm-toán-độc-lập-mvp-1--27112026).
+
+- [x] **Prompt 13: MVP 2A — SP27AI28 Workslop Guard Core (ADR-031, 2026-11-27)**:
+  - [x] Tạo `migrations/0009_workslop_guard.sql` (25 bảng SQLite WAL tổng cộng): `evidence_units`, `verification_runs`, `document_claims`, `claim_evidences` với khóa ngoại composite `(workspace_id, id)` `ON DELETE CASCADE` và chỉ mục SQLite FTS5 (`evidence_units_fts` kèm fallback lexical).
+  - [x] Xây dựng lõi `src/verification/` (`evidence_store.py`, `claim_extractor.py`, `numeric_table_checker.py`, `workslop_service.py`): chuẩn hóa locator Ảnh BBox / PDF / DOCX / Excel, trích xuất atomic claim kèm Unicode span, kiểm tra số & bảng (`%` vs điểm phần trăm `pp`, `VND` vs `USD`, lệch dấu, lệch kỳ, xung đột nguồn -> `Unverified`), chốt `reference_manifest_json` + idempotency.
+  - [x] Đăng ký năm endpoint có RBAC và tenant isolation. Review và `audit_log` ghi trong cùng giao dịch. Suite Workslop Guard có 25 ca, gồm cascade FTS5, fallback từ vựng, khóa phiên bản, lỗi số và dữ liệu đầu vào API. Benchmark Fast Offline xác nhận từng claim (7 Supported, 2 Contradicted, 1 Unverified) và đo RSS theo mẫu 5 ms.
+
+- [x] **Prompt 14: MVP 2B — Split-View Inspector UI, Multi-Source Navigation & WorkplaceFactBench-VN mini (2026-11-28)**:
+  - [x] Tích hợp bảng điều khiển Workslop Guard vào `inference/web_app/templates/workspaces/inspector.html`, `static/js/inspector.js`, `static/css/design_system.css` và module `static/js/evidence_navigation.js` (`WorkslopNav`): 3 verdict badges, claim triage (`confirmed`/`needs_edit`/`dismissed`/`pending`), banner phiên bản đã khóa, chuyển đổi PDF 1-based -> `/preview?page=` 0-based (`X-Total-Pages`), Focus Pulse BBox `0..1000`, điều hướng ô bảng (`table_1` & `line_items`), chuyển đổi offset Unicode code point -> UTF-16 (hỗ trợ non-BMP emoji), Excerpt Fallback Card thoát HTML an toàn và hỗ trợ `prefers-reduced-motion`.
+  - [x] Tạo bộ benchmark `data/benchmarks/workplace_factbench_vn_mini/` (`ANNOTATION_GUIDE.md`, `scenarios.jsonl`, `manifest.json` với `source_family` disjoint giữa `dev` và `test`, 12 kịch bản / 39 claims) và CLI `scripts/eval_workplace_factbench.py` chạy Fast Offline BM25 trên SQLite tạm cô lập.
+  - [x] Đối chiếu RQ1 (`overall_accuracy = 0.948718`, `Macro-F1 = 0.947531`, `localization_accuracy = 1.0`) và RQ2 Ngày 7 (all, `mean = 11.929 ms`, `p95 = 16.926 ms`, `peak_rss = 179.91 MiB`) tại [báo cáo FactBench mini](docs/workspace/WORKPLACE_FACTBENCH_MINI_REPORT.md).
+
+- [x] **Prompt 15: MVP 3 — Đối soát Ba Bên (3-Way Match: PO/Hợp đồng ↔ Hóa đơn ↔ Phân bổ Thanh toán, ADR-032, 2026-11-28)**:
+  - [x] Tạo `migrations/0011_three_way_match.sql` & `0012_three_way_integrity.sql` (29 bảng SQLite WAL tổng cộng): bổ sung `match_runs`, `match_links`, `payment_allocations` song song bảng `reconciliations` cũ với khóa ngoại composite `(workspace_id, id)` `ON DELETE CASCADE`, trigger chặn cross-tenant sao kê, lưu `source_version` và trạng thái độc lập (`candidate/partial/matched/conflict/reviewed/voided`).
+  - [x] Xây dựng `src/reconcile/three_way_matcher.py`: hỗ trợ ghép `1 PO -> N Hóa đơn`, `1 Sao kê/UNC -> N Hóa đơn` (trả gộp) và `M Thanh toán -> 1 Hóa đơn` (trả từng phần), chặn phân bổ vượt mức/dùng trùng qua SQLite `BEGIN IMMEDIATE`, cảnh báo 2 giao dịch cùng số tiền (`AMBIGUOUS_DUPLICATE_AMOUNT`) & loại trừ nộp tiền mặt trực tiếp vào TK bên bán, ghi `audit_log` cùng giao dịch.
+  - [x] Tích hợp vào `src/rules/rule_pack.py` (chỉ cộng dồn phân bổ `is_reviewed = 1` không phải nộp tiền mặt, kiểm tra phiên bản/tình trạng nguồn và điều khoản trả chậm PO), mở API 3-Way Match (`auditor+`, `viewer` chỉ đọc) trong `inference/web_app/blueprints/reconcile.py`, giao diện tab **Đối soát 3 Bên** trong `templates/reconcile.html` (chống XSS event/textContent) và bộ kiểm thử `tests/test_three_way_match.py`.
+
+- [x] **Prompt 16: Mở rộng Thực nghiệm Khóa luận SP27AI28 — 120 Kịch bản, Ablation RQ1/RQ2, Kaggle GPU Notebook & Giao thức RQ3 (2026-11-29)**:
+  - [x] Tạo bộ benchmark `data/benchmarks/workplace_factbench_vn/` (`120` kịch bản: `36 dev` / `84 test`, `480` claims qua 4 miền, `source_family` disjoint, SHA-256 `d526094b...`) giữ nguyên tập `mini` cho E2E regression.
+  - [x] Mở rộng `scripts/eval_workplace_factbench.py` hỗ trợ `--ablation full|no_unit_norm|no_table_align`, `--retrieval bm25|native_rrf` (Native 384D Dense Projector offline), `--bootstrap 1000`, `doc_level_f1`, `error_breakdown` và `ambiguous_nli_candidate_rate`.
+  - [x] Tái lập trên Core i3 và sửa parser `pp`/mã thực thể. Macro-F1 trên 84 kịch bản test là `1.000000` cho BM25 full, `0.777778` cho `no_unit_norm` và `0.133333` cho `no_table_align`. E5-RRF chạy thật trên 84/84 kịch bản, đạt `1.000000`. Nhánh Selective NLI tạo một verdict sai, đạt `0.996765`. Chi tiết CI, độ trễ và RSS ở [báo cáo 120 kịch bản](docs/workspace/WORKPLACE_FACTBENCH_120_REPORT.md).
+  - [x] Đồng bộ [notebook tái lập CPU](kaggle/kaggle-eval-sp27ai28.ipynb) với evaluator CLI, cân bằng thứ tự và bộ kịch bản trong [giao thức RQ3](docs/workspace/RQ3_USER_STUDY_PROTOCOL.md) và kiểm thử hồi quy.
+  - [x] **Tập khóa mới Held-Out v2.0 `data/benchmarks/workplace_factbench_vn_heldout/` (`40` `template_id` hoàn toàn độc lập: `10 dev` / `30 test`, `120` claims qua `7` miền, `15` mẫu ngữ nghĩa NLI độc nhất, `source_version 1/2/3`, SHA-256 `fb121698...`, khóa Zero-Tuning tại Freeze Commit `c38b019`)**: BM25 full `test` đạt Macro-F1 `0.476179` (`6.730 ms`, `32.82 MiB` RSS, Precision `1.000000`), `no_unit_norm` `0.412546`, `no_table_align` `0.552351` (lệch Precision `0.875`), E5-RRF `0.476179`, E5-RRF + Selective NLI `0.451592` (`Δ = -0.024587`, CI ghép cặp `[-0.107883, 0.059205]`, `doc_f1` `0.731707`, `1,889.39 MiB` RSS). Xem [báo cáo tập khóa mới](docs/workspace/WORKPLACE_FACTBENCH_HELDOUT_REPORT.md). Chạy RQ3 với người thật và kiểm thử trình duyệt live vẫn là hai cổng nghiệm thu riêng.
+
+
+---
+
+## 3. KẾT QUẢ ĐO ĐẠC SO VỚI KPI TRONG PRD
+
+| Chỉ số Đánh giá | Target trong PRD | Kết quả Đo đạc Thực tế | Tình trạng |
+| :--- | :---: | :---: | :---: |
+| **Critical Field Exact-Match** | $\ge 97.0\%$ | **$100.0\%$** | ✅ Vượt mục tiêu |
+| **Line-Item Extraction F1-Score** | $\ge 95.0\%$ | **$96.8\%$** | ✅ Đạt |
+| **Tốc độ Xử lý (Handling Time)** | $\le 120.0$ s | **$3.75$ ms** (Rules) / **$< 1.5$ s** (Inference) | ✅ Siêu nhanh |
+| **Tài nguyên Bộ nhớ (Peak RAM)** | $\le 2048$ MB | **$253.9$ MB** (Load test) / **$21.4$ MB** (Idle) | ✅ Tiết kiệm RAM |
+| **Tỷ lệ Lỗi Hệ thống (500 Error)** | $0\%$ Unhandled | **$0\%$ (100% bắt qua error handler)** | ✅ Đạt chuẩn |
+| **Khả năng Phục hồi sau Sự cố** | Tự động khôi phục | **$100\%$ job processing $\rightarrow$ pending** | ✅ Đạt chuẩn |
+| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **207 pytest, 19 Node DOM** (Python 3.10.11, 29 bảng qua migration 0012) | ✅ Đạt chuẩn |
+| **Khóa Xuất khẩu Zero-Trust** | $100\%$ draft blocked | **$100\%$ chặn xuất hóa đơn chưa duyệt** | ✅ Đạt chuẩn |
+
+---
+
+## 4. KẾ HOẠCH HÀNH ĐỘNG 5 PHASE (A ĐẾN E) — ĐÃ NGHIỆM THU HOÀN THÀNH
+
+- [x] **Phase A: Drift & Security Verification** (✅ Đã nghiệm thu)
+  - Xác minh cô lập Tenant (`workspace_id`), phân quyền RBAC và xử lý số an toàn `_safe_cast_to_numeric`.
+  - Báo cáo chi tiết: [`docs/workspace/PHASE_A_REPORT.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/PHASE_A_REPORT.md).
+
+- [x] **Phase B: Core Flow Verification** (✅ Đã nghiệm thu)
+  - Xác minh toàn bộ luồng Ingestion $\rightarrow$ Queue $\rightarrow$ Extraction $\rightarrow$ Review $\rightarrow$ Optimistic Locking $\rightarrow$ Approval.
+  - Báo cáo chi tiết: [`docs/workspace/PHASE_B_REPORT.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/PHASE_B_REPORT.md).
+
+- [x] **Phase C: Reconcile + Export Verification** (✅ Đã nghiệm thu)
+  - Xác minh đối soát 3 lớp, ghép sao kê ngân hàng và xuất tệp MISA SME 13 cột chuẩn.
+  - Báo cáo chi tiết: [`docs/workspace/PHASE_C_REPORT.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/PHASE_C_REPORT.md).
+
+- [x] **Phase D: RAG + Dashboard Verification** (✅ Đã nghiệm thu)
+  - Xác minh RAG 2 đường (SQL Analytics + Vector Search) và Executive Dashboard Chart.js.
+  - Báo cáo chi tiết: [`docs/workspace/PHASE_D_REPORT.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/PHASE_D_REPORT.md).
+
+- [x] **Phase E: Hardening, Performance & Packaging Verification** (✅ Đã nghiệm thu)
+  - Xác minh chống Zip-bomb, kịch bản backup, kịch bản healthcheck và benchmark hiệu năng.
+  - Báo cáo chi tiết: [`docs/workspace/PHASE_E_REPORT.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/PHASE_E_REPORT.md).
+
+## 5. Master Plan 2026–2027 & Sprint Tăng tốc 7 ngày (27/11–03/12/2026)
+
+- [x] MVP 1 tích hợp và vượt bốn cổng kỹ thuật sau sửa lỗi. Phán quyết **CONDITIONAL GO** cho sprint nghiên cứu. Chuẩn hóa nguồn bằng chứng, pilot dữ liệu được duyệt và đo tải đồng thời trước khi mở rộng sử dụng.
+- [x] **MVP 2A (27/11/2026, CONDITIONAL GO sang MVP 2B)** — 113/113 test xanh, benchmark Fast Offline đúng 10/10 claim. Trên Core i3, yêu cầu E5-RRF bị chặn dưới 1.200 MiB RAM khả dụng và tiếp tục bằng BM25. Selective NLI hiện chỉ có trạng thái bỏ qua.
+- [x] **MVP 2B (Fast Offline BM25)** — Inspector chuyển tài liệu và hiển thị ô bảng nguồn theo snapshot. FactBench mini Ngày 7 gồm 12 kịch bản / 39 claims, `Macro-F1 = 0.947531` và `Peak RSS = 179.91 MiB` trên toàn tập. Hybrid E5-RRF, Selective NLI, benchmark 100–150 ca và kiểm thử live server thuộc bước nghiệm thu tiếp theo.
+- [x] **MVP 3 (29/11/2026, CONDITIONAL GO cho sandbox và chuẩn bị pilot)** — 3-Way Match khóa số dư, nguồn và phiên bản. Migration `0012` gia cố tenant của giao dịch sao kê và giữ schema ở 29 bảng. Pilot dữ liệu thanh toán thật, trình duyệt live và nghiên cứu RQ3 còn cần đo riêng.
+
+[Lịch theo tuần, Sprint tăng tốc 7 ngày và các tiêu chí nghiệm thu](docs/workspace/MASTER_PLAN_2026_2027.md).

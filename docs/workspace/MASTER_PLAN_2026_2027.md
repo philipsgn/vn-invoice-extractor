@@ -1,0 +1,182 @@
+# VNExtract — Master Plan kỹ thuật và nghiên cứu 2026–2027
+
+Ngày đối chiếu gần nhất 28/11/2026. **MVP 1 đạt CONDITIONAL GO** trong kiểm toán 27/11 với 88 test đạt. Mục 1 lưu snapshot trước tích hợp và mục 6 ghi bằng chứng MVP 1. Mục 5 theo dõi nghiệm thu Fast Offline BM25 của MVP 2B và mốc thiết kế MVP 3.
+
+**Định vị** — VNExtract là nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam. Hướng nghiên cứu chính của SP27AI28 là *Numeric and Table-Aware Reference-Grounded Verification of LLM-Generated Vietnamese Enterprise Documents* (Direction 1).
+
+## 1. Kiểm kê
+
+### 1.1. Tài liệu và giao diện
+
+| Tệp | Điểm lệch trước kiểm toán | Cách đồng bộ |
+| --- | --- | --- |
+| `AGENTS.md` | Tên cũ, 19 bảng, thiếu chủ sở hữu Rule Pack và xác minh claim | VNExtract, 21 bảng hiện có, bổ sung VerificationGuardAgent và quy tắc hiệu lực |
+| `PRD.md` | FR-JOB-06 diễn giải ngưỡng 20 triệu như mặc định, đầu ra VAT mang nhãn TT80, thiếu yêu cầu kiểm chứng claim | Tách chức năng hiện có khỏi tiêu chí nghiệm thu của ba trụ cột |
+| `TECH_ARCHITECTURE.md` | ERD có tên bảng không tồn tại, cứng 20 triệu, chưa có dữ kiện hiệu lực và model claim | Đối chiếu danh mục SQLite, thêm luồng bằng chứng và liên kết hợp đồng Rule Pack |
+| `PHASES.md` | Phase 4 mô tả rule TT219 như hiện hành, Phase 7 chưa phân biệt đầu ra nội bộ | Ghi rõ baseline, thêm thứ tự bàn giao ba MVP |
+| `PLAN.md` | 19 bảng và danh mục migration cũ, checklist chuyển căn cứ chưa phân ngưỡng | Sửa baseline và liên kết lịch theo tuần, các mục mới để mở |
+| `README.md` | Badge 21 bảng mâu thuẫn sơ đồ 19 bảng/7 migration, tuyên bố chuyển kỳ chính xác, gắn tên mẫu cho export | Đồng nhất schema và nêu rõ hạn chế runtime |
+| `docs/INDEX.md` | Phạm vi ADR dừng ở 028, schema cũ | Cập nhật mốc ADR và thêm Master Plan |
+| `.agents/rules/ai-extraction-rules.md` | Ví dụ kiểm MST/toán học dễ bị hiểu là kết luận thuế | Tách tính toàn vẹn khỏi điều kiện thuế, yêu cầu provenance |
+| `docs/workspace/DECISIONS.md` | ADR-005/010 mô tả TT219 như mặc định, ADR-011 đặt nhầm tên biểu mẫu | Chú thích lịch sử, ghi ADR-030 và ADR-031 |
+| `DESIGN_SYSTEM.md` | Focus Pulse đã có nhưng thiếu verdict claim và thao tác đến ô bảng/span | Bổ sung đặc tả giao diện, giữ token màu hiện hành |
+| Runtime ngoài 10 mô-đun | `misa_exporter.py:163,386`, `export_service.py:225` và `templates/exports.html:133,357` gắn nhãn mẫu cũ; `templates/reconcile.html:350–353`, `rag.html:150`, `results_multi.html:985–986,1113`, `base.html:315` có copy lỗi thời; `src/rag/embedder.py:151` chứa anchor truy hồi lịch sử | Đổi mọi đường xuất, template và gợi ý trong cùng bản phát hành. Giữ truy vấn số tiền 20 triệu khi người dùng yêu cầu rõ. Anchor từ vựng chỉ có vai trò xếp hạng |
+
+### 1.2. Mười luồng nghiệp vụ còn dùng ngưỡng 20 triệu
+
+| # | Mô-đun và dòng tại thời điểm kiểm kê | Lỗi và hướng chuyển |
+| --- | --- | --- |
+| 1 | `src/pipeline/orchestrator.py:425–433` | `RULE_NON_CASH_VOUCHER` trộn căn cứ lịch sử với hiện hành; nhận nguyên kết quả Rule Pack có ngày và mã quy tắc |
+| 2 | `src/services/semantic_verifier.py:82–100,128–136` | Đổi citation nhưng giữ ngưỡng; dùng kết quả cấu trúc, tách KCT và 0%, xử lý thiếu ngày bằng trạng thái cần rà soát |
+| 3 | `src/reconcile/internal_checks.py:20,159–223` | Hằng toàn cục, đồng nhất KCT và 0%; giữ các phép toán/MST, chuyển chính sách sang Rule Pack; rà export tương thích của hằng ở `src/reconcile/__init__.py:2,11` |
+| 4 | `src/reconcile/bank_matcher.py:125–156,284–285` | Điều kiện ngưỡng ảnh hưởng cả gợi ý hạch toán; ghép tay luôn ghi đã đạt. Tách liên kết giao dịch và thẩm định chứng từ, chuyển tiếp trường tương thích `is_tt219_cleared` |
+| 5 | `src/rag/financial_analyst.py:132–146,248–265,295–302` | Văn xuôi cấp tài liệu và workspace dùng cùng ngưỡng; tổng hợp từ kết quả đã tính theo từng chế độ, không suy luận lại từ text hoặc `is_over_20m` |
+| 6 | `src/rag/chunker.py:218–264` | Chunk TT219 thiếu khoảng hiệu lực; sinh các chunk theo phiên bản, gắn ngày nguồn và tái lập chỉ mục |
+| 7 | `src/rag/analytics_tools.py:180–231` | Một truy vấn vừa lọc số tiền vừa kết luận pháp lý; tách lọc số và danh sách cần chứng từ, giữ truy vấn theo workspace |
+| 8 | `src/rag/copilot_engine.py:106` | Điền ngưỡng 20 triệu khi thiếu tham số; dispatch theo intent, đưa căn cứ và ngày đánh giá vào câu trả lời |
+| 9 | `src/rag/router.py:61–66` | Đồng nhất “hóa đơn lớn”, “ngưỡng 20” với yêu cầu pháp lý; tham số ngưỡng chỉ khi được yêu cầu, truy vấn pháp lý dùng ngày/kỳ hoặc hỏi lại |
+| 10 | `src/services/vat_report.py:165,250–259,320,362` và **đường xuất song song** `src/services/vat_report_exporter.py:48,212,279–280` | Hai exporter độc lập có ngưỡng riêng; chuẩn hóa mã cảnh báo và dữ liệu đầu ra, bỏ nhận diện lỗi qua chuỗi “20 triệu” và bỏ nhãn 01-2 |
+
+Bảng này gồm 10 bề mặt nghiệp vụ theo yêu cầu và **11 tệp** mã nguồn, vì báo cáo VAT có hai đường xuất. Chuỗi 20 triệu dùng trong căn cứ lịch sử, hồi quy và truy vấn số tiền tường minh phải được giữ.
+
+## 2. MVP 1 — Regulation-Aware Rule Pack 2026 (CONDITIONAL GO)
+
+### 2.1. Ma trận áp dụng
+
+Khoảng phiên bản trong phần mềm là `effective_from <= relevant_date < effective_to`, trong đó `effective_to = null` là mở. `invoice_date` là ngày lựa chọn phiên bản cho kiểm tra GTGT hóa đơn thông thường. Giao dịch chuyển tiếp, kỳ TNDN và hồ sơ trả chậm cần thêm ngày nghiệp vụ riêng. Ngày thiếu hoặc không hợp lệ dẫn đến `NEEDS_REVIEW`, không lấy ngày máy làm ngày hóa đơn.
+
+| Phạm vi | Mốc | Quy tắc thiết kế và nguồn |
+| --- | --- | --- |
+| GTGT lịch sử | Trước 01/07/2025 | Từ 20.000.000 VND gồm GTGT, lưu cả cộng dồn cùng ngày theo điều kiện của Điều 15 TT 219 đã sửa bởi TT 26/2015 và TT 173/2016. Căn cứ giáo dục là khoản 13 Điều 4 TT 219. Hồ sơ HĐĐT theo NĐ 123/2020 và TT 78/2021 ở thời kỳ tương ứng. [Bộ Tài chính về TT219/26](https://vbpq.mof.gov.vn/DKC.FileManagement/FileStorage/File/247083) |
+| GTGT | 01/07/2025–19/06/2026 | Từ 5.000.000 VND gồm GTGT, hoặc cộng các lần mua dưới ngưỡng cùng người bán cùng ngày đạt ngưỡng. Loại chứng từ người mua nộp tiền mặt vào tài khoản người bán. Các hình thức đặc thù cần đúng bộ chứng từ. Điểm b khoản 2 Điều 14 Luật 48 và Điều 26 NĐ 181 là căn cứ ngưỡng. TT 69 và Luật 149/NĐ 359 từ 01/01/2026 là các lớp nguồn theo điều khoản. [Luật 48](https://vanban.chinhphu.vn/?docid=212476&pageid=27160), [NĐ 181](https://vanban.chinhphu.vn/?docid=214336&pageid=27160), [TT 69](https://vanban.chinhphu.vn/?docid=214417&pageid=27160), [Luật 149](https://vanban.chinhphu.vn/?docid=216588&pageid=27160), [NĐ 359](https://vanban.chinhphu.vn/?docid=216388&pageid=27160) |
+| TNDN | Mốc riêng | Luật 67/2025/QH15 hiệu lực 01/10/2025, áp dụng từ kỳ tính thuế 2025. Theo hướng dẫn Bộ Tài chính, điều kiện chứng từ 5 triệu đối với khoản chi mua hàng hóa, dịch vụ và khoản thanh toán khác gắn với NĐ 320 hiệu lực 15/12/2025. Điểm c khoản 1 Điều 9 gồm cộng dồn cùng người bán trong ngày. TT 20 ban hành và hiệu lực 12/03/2026, áp dụng từ kỳ 2025 theo điều khoản thi hành, quy định hồ sơ, chuyển tiếp và phạm vi văn bản cũ được thay thế/bãi bỏ, gồm TT 78/2014 và TT 96/2015 theo điều khoản thi hành. Xét ngày thanh toán, kỳ tính thuế và loại chi, chuyển rà soát hồ sơ giao thời. [NĐ 320](https://chinhphu.vn/?docid=216219&pageid=27160), [TT 20](https://vanban.chinhphu.vn/?docid=217191&pageid=27160), [Giải đáp Bộ Tài chính](https://ttcg.mof.gov.vn/hoidapcstc/home/cthoidap/160280) |
+| GTGT sửa đổi | Từ 20/06/2026 | Ngưỡng 5 triệu tiếp tục. Điều 4 NĐ 144 sửa điểm g khoản 2 Điều 26. Theo dõi kỳ phát sinh nghĩa vụ thanh toán theo hợp đồng/phụ lục, điều chỉnh giảm phần chưa đủ chứng từ khi đến hạn, theo dõi khấu trừ phần đủ hồ sơ ở kỳ có chứng từ. Tách phân bổ GTGT đầu vào dùng chung thành rule riêng. [NĐ 144](https://vanban.chinhphu.vn/?docid=218020&pageid=27160), [Giải thích của Bộ Tài chính](https://www.mof.gov.vn/tin-tuc-tai-chinh/tin-chinh-sach-tai-chinh/nghi-dinh-1442026nd-cp-bo-sung-nhieu-doi-tuong-khong-chiu-thue-gtgt) |
+| HĐĐT | Từ 01/07/2026 | Luật 108, NĐ 254 và TT 91 điều chỉnh HĐĐT/chứng từ điện tử, tiếp nối NĐ 123 đã sửa bởi NĐ 70. Bộ kiểm tra định dạng phải có nhánh chuyển tiếp và lưu schema XML gốc. Khoản 5 Điều 8 NĐ 68, theo sửa đổi của NĐ 141, quy định hộ/cá nhân có doanh thu năm **trên** 1 tỷ đồng áp dụng HĐĐT, còn nhóm **từ 1 tỷ đồng trở xuống** có thể đăng ký nếu đủ điều kiện và có nhu cầu. Xét đối tượng, ngành nghề và quy định chuyển tiếp của NĐ 254 trước khi chọn loại có mã hay máy tính tiền. Điều 2 NĐ 141 quy định riêng về miễn TNDN với doanh nghiệp/tổ chức đủ điều kiện có doanh thu từ 1 tỷ trở xuống. Không suy ra doanh thu năm từ một hóa đơn. [Luật 108](https://vanban.chinhphu.vn/?docid=216541&pageid=27160), [NĐ 254](https://vanban.chinhphu.vn/?docid=218689&pageid=27160), [TT 91](https://vanban.chinhphu.vn/?docid=219006&pageid=27160), [NĐ 141](https://vanban.chinhphu.vn/?docid=217960&pageid=27160) |
+
+- **KCT và 0%**. Dạy học, dạy nghề thuộc KCT khi đáp ứng phạm vi theo khoản 13 Điều 5 Luật 48. Thuế suất 0% áp dụng cho các trường hợp đủ điều kiện theo Điều 9, chủ yếu liên quan xuất khẩu. Lưu `vat_treatment` độc lập với `vat_amount`; số thuế bằng 0 chưa xác định được chế độ. [Luật 48, Điều 5 và Điều 9](https://vanban.chinhphu.vn/?docid=212476&pageid=27160)
+- **Bảng kê nội bộ**. Đặt tên “Bảng kê hóa đơn, chứng từ hàng hóa, dịch vụ mua vào nội bộ” trên Excel, CSV, tên tệp và UI. Phân biệt 01-2/GTGT là phụ lục phân bổ cho hoạt động thủy điện theo hệ thống biểu mẫu TT 80 và TT 89/2026 (hiệu lực 01/07/2026), 01/GTGT [23]/[24]/[25] là chỉ tiêu tham chiếu, và 01-1/HT là mẫu hồ sơ hoàn thuế khi áp dụng. Không gắn nhãn tệp nội bộ như hồ sơ khai/hoàn thuế chính thức. Nếu bổ sung chức năng nộp tờ khai, chọn mẫu theo kỳ và điều khoản chuyển tiếp Điều 100 TT 89, kể cả trường hợp hệ thống thuế chưa cập nhật mẫu. [Danh mục Công báo](https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/31/373signed-17698505431021677253156.pdf), [TT 89 và bản đính chính](https://vanban.chinhphu.vn/?docid=218974&pageid=27160), [Thủ tục khai GTGT](https://vpcp.dichvucong.gov.vn/p/home/dvc-chi-tiet-thu-tuc-hanh-chinh.html?ma_thu_tuc=1.007014), [Thủ tục hoàn thuế của Bộ Tài chính](https://dichvucong.mof.gov.vn/en/web/guest/dichvucong/-/dvc-thutuchanhchinh/1105403.html)
+
+### 2.2. Hợp đồng triển khai và nghiệm thu
+
+- `src/rules/rule_pack.py` cung cấp `resolve_rule(rule_id, date, facts)` và evaluator thuần cho `VAT_INPUT_NON_CASH`, `CIT_EXPENSE_NON_CASH`, `VAT_TREATMENT`, `E_INVOICE_REGIME`. Mỗi phiên bản lưu citation đến điều/khoản, khoảng ngày, mốc nghiệp vụ, scope, ngưỡng và bằng chứng bắt buộc. Chặn khoảng chồng lấn trong cùng scope. Trả `rule_id, version, legal_basis, date_basis, effective_from, effective_to, threshold_vnd, trigger, status, evidence_ids, missing_facts`.
+- Đọc các bản extraction hiện hành, tài liệu còn hoạt động, khóa theo `workspace_id` và pháp nhân mua đã xác định, MST người bán đã chuẩn hóa (giữ mã chi nhánh và số 0 đầu), ngày mua địa phương. Nhóm các lần mua đã xác nhận; bỏ bản trùng và xử lý hóa đơn điều chỉnh/thay thế trước khi cộng. Dùng `_safe_cast_to_numeric` tại biên, giữ dấu vết giá trị gốc và sử dụng Decimal/VND nguyên trong điều kiện. Thiếu định danh/đơn vị tiền/ngày hoặc dữ liệu còn nháp thì gắn cảnh báo cần đối chiếu, không gộp theo tên gần giống.
+- Đánh giá lại cả nhóm khi nhập, sửa, xóa, thay thế chứng từ hoặc thay đổi bằng chứng thanh toán; snapshot nhóm có `document_ids`, tổng và phiên bản, sử dụng khóa đợt chạy để tránh lặp. Ghép sao kê là đề xuất, cần kiểm tra phương thức, đối tác, số tiền được phân bổ và bằng chứng đặc thù. Báo thiếu chứng từ, chờ đến hạn, chứng từ bị loại hoặc đạt điều kiện cụ thể theo dữ kiện.
+- Dùng cùng kết quả cho pipeline, reconcile, Copilot, văn xuôi và export. Reindex chunk pháp lý, giữ lịch sử và bộ lọc ngày; tính lại trên bản sao trước khi chuyển artifact cũ. Mọi quyết định xuất vẫn qua người có quyền và lưu audit.
+- Cổng hồi quy gồm 30/06 và 01/07/2025; ngay dưới/đúng ngưỡng 20M và 5M; 2M + 3M cùng ngày, khác ngày/MST/pháp nhân/workspace; mất hoặc sửa một hóa đơn trong nhóm; nộp tiền mặt vào tài khoản; ngày lỗi; ranh 15/12/2025, 20/06 và 01/07/2026; trả chậm trước/đúng hạn, thanh toán một phần và chứng từ tới sau; KCT và 0%; Excel/CSV/UI cùng tên; ghép tay không tự xác nhận đủ chứng từ. Chỉ phát hành khi toàn bộ bề mặt cùng dùng kết quả mới và mẫu kiểm toán được đối chiếu.
+
+## 3. MVP 2 — SP27AI28 Workslop Guard
+
+`Extractor → Evidence Store → Verifier → Severity Scorer → Split-View Inspector`. Hóa đơn dùng Rule Pack, bản nháp AI dùng claim verifier. Hai nhánh dùng cùng nguồn bằng chứng có phiên bản và vùng định vị. Quy ước bằng chứng gồm `workspace_id, document_id, source_version, page, bbox_0_1000` hoặc `table_id/row/column/header_path` hoặc `paragraph_id/start/end`, kèm nguyên văn, giá trị chuẩn, đơn vị và dấu kiểm nội dung. BBox gắn với phiên bản trang; span dùng offset Unicode nửa mở. Mỗi run khóa danh sách tài liệu nguồn và phiên bản tương ứng; không dùng nguồn ngoài danh sách đó.
+
+| Bảng SQLite đề xuất | Cột, ràng buộc và chỉ mục |
+| --- | --- |
+| `verification_runs` | `id, workspace_id, draft_document_id, draft_version, reference_manifest_json, pipeline_version, config_hash, created_by, status, created_at, finished_at`; trạng thái `pending/running/completed/failed`; unique idempotency key theo workspace và snapshot, index `(workspace_id, draft_document_id, created_at)` |
+| `document_claims` | `id, workspace_id, run_id, ordinal, claim_text, claim_type, anchor_json, normalized_value, unit, period, qualifier, verdict, severity, reason_code`; unique `(workspace_id, run_id, ordinal)`, FK về run cùng tenant |
+| `claim_evidences` | `id, workspace_id, claim_id, source_document_id, source_version, locator_json, excerpt, normalized_value, retrieval_method, rank, score, relation`; FK về claim và tài liệu cùng tenant, index `(workspace_id, claim_id, rank)`. Thêm unique parent key `(workspace_id,id)` ở nơi cần FK composite |
+
+1. **Atomic Claim Extractor** tách chủ thể, thuộc tính, giá trị, đơn vị, thời điểm và điều kiện. Ưu tiên pattern số/bảng; giữ span gốc. Claim hợp thành được chia thành mệnh đề độc lập; thiếu điều khoản đánh giá bằng danh sách điều kiện đã gán nhãn.
+2. **Retrieval** dùng SQLite FTS5/BM25 và `multilingual-e5-small` đã cache cục bộ, hợp nhất thứ hạng RRF trên tập nguồn của run. Kiểm tra FTS5 khi khởi động, có tuyến lexical cục bộ làm dự phòng và ghi chế độ thực tế. Giữ tiêu đề bảng, hàng/cột, kỳ, đơn vị và dấu trang trong kết quả. Không mô tả RAG hiện tại như đã có BM25.
+3. **Deterministic checker** dùng `_safe_cast_to_numeric` cùng kiểm tra chuỗi/đơn vị. Phân biệt %, điểm phần trăm, nghìn/triệu/tỷ, tiền tệ, kỳ báo cáo, làm tròn được khai báo và sai khác dấu. Chỉ so số khi cùng thực thể, hàng/cột và kỳ. Bằng chứng trực tiếp xung đột hoặc thiếu căn cứ → `Unverified` kèm lý do, số xác nhận mâu thuẫn → `Contradicted`.
+4. **Selective NLI/Qwen** dành cho claim văn bản còn mơ hồ sau checker, có ngân sách, giới hạn thời gian và guard RAM. Nguồn được coi là dữ liệu tham chiếu, nội dung trong nguồn không điều khiển verifier. LLM tùy chọn tắt mặc định, chỉ tiếp nhận verdict có locator hợp lệ, không ghi đè kiểm tra số đã có căn cứ. `Unverified` bao gồm thiếu/tìm chưa ra bằng chứng và không đồng nghĩa với bịa đặt.
+5. **Severity và UI** tách mức tác động khỏi verdict. Điểm mức độ dựa vào loại trường và độ lệch theo phạm vi đã định; thiếu bằng chứng cho trường trọng yếu tạo tác vụ review. Inspector hiển thị chữ, biểu tượng và màu cho Supported/Contradicted/Unverified. Chọn claim đưa người dùng đến trang/ô/đoạn, Focus Pulse tôn trọng giảm chuyển động, cho xem lý do và ghi audit phản hồi.
+6. **Tài nguyên** chạy CPU, `torch.set_num_threads(2)`, một `inference_lock`, giới hạn batch/k, lazy load và giảm tải model theo RAM thực đo. Dữ liệu chuẩn bị cho Kaggle/Colab phải là tổng hợp hoặc đã được phép chia sẻ và khử định danh. Sinh lỗi có kiểm soát và baseline lớn chạy trên Kaggle/Colab; verifier chính và soát xét chạy offline.
+
+### Thực nghiệm WorkplaceFactBench-VN
+
+- Tập mở rộng `data/benchmarks/workplace_factbench_vn/` (120 kịch bản: 36 `dev` / 84 `test`, 480 claims qua 4 miền `financial_report`, `tax_compliance`, `technical_ops`, `marketing_kpi`, `source_family` không giao nhau, SHA-256 `d526094b...`) song song với tập `mini` (12 kịch bản / 39 claims). Toàn bộ dữ liệu là tổng hợp và khử định danh, cho phép chạy baseline nặng trên Kaggle/Colab (`kaggle/kaggle-eval-sp27ai28.ipynb`).
+- **RQ1**: BM25 full đạt Macro-F1 `1.000000` (CI 95% `[1, 1]`) trên 84 kịch bản test tổng hợp sau sửa parser ([Báo cáo 120 kịch bản](WORKPLACE_FACTBENCH_120_REPORT.md)). Trên **tập khóa mới Held-Out v2.0 (`workplace_factbench_vn_heldout_v2.0`, 40 mẫu gốc độc lập hoàn toàn: 10 `dev` / 30 `test`, 120 claims, SHA-256 `fb121698...`, khóa tại Freeze Commit `c38b019`)**, BM25 full `test` đạt Macro-F1 **`0.476179`** (CI 95% `[0.351089, 0.585137]`, `6.730 ms/kịch bản`, `32.82 MiB` RSS), giữ Precision **`1.000000`** cho cả `Supported` lẫn `Contradicted` (`INSUFFICIENT_EVIDENCE: 30/30`) và Localization `0.933333` ([Báo cáo tập khóa mới](WORKPLACE_FACTBENCH_HELDOUT_REPORT.md)).
+- **RQ2**: Trên tập 120 kịch bản: `no_unit_norm` đạt `0.777778`, `no_table_align` đạt `0.133333`, E5-RRF đạt `1.000000`, Selective NLI đạt `0.996765`. Trên **Held-Out v2.0 (`30` mẫu `test` độc lập / `90` claims)**: `no_unit_norm` giảm còn `0.412546` (`CURRENCY_MISMATCH` và `PERCENT_VS_PP` về `0/3`), `no_table_align` tăng recall lên `0.552351` nhưng tạo báo động giả `Contradicted` (`Precision = 0.875`), E5-RRF giữ `0.476179` (`1,316.98 MiB`), còn **E5-RRF + Selective NLI (`mDeBERTa-v3-base-mnli-xnli`) đạt `0.451592` (`Δ Macro-F1 = -0.024587`, CI ghép cặp `[-0.107883, 0.059205]`, `doc_f1 = 0.731707`)** vì nâng nhầm `12/30` ca `INSUFFICIENT_EVIDENCE` (`Contradicted Precision` rơi còn `0.521739`) và tiêu thụ `1,889.39 MiB` RSS. Giữ BM25 mặc định và RAM Guard 1.200 MiB trong sản phẩm. Notebook tái lập các cấu hình trên CPU.
+- **RQ3**: Lịch cân bằng thứ tự và bộ gán cho mỗi điều kiện. Analyzer tính chênh lệch ghép cặp và Cohen’s κ. Dry-run là kiểm tra bằng dữ liệu mô phỏng. [Giao thức RQ3](RQ3_USER_STUDY_PROTOCOL.md).
+
+## 4. MVP 3 — 3-Way Match
+
+- Dùng bên mua/bán, MST, PO/hợp đồng, số hóa đơn, ngày và số tiền để tạo ứng viên trong workspace. Ưu tiên liên kết mã và số tiền chính xác trước; fuzzy chỉ đề xuất. Khớp theo dòng PO/giá/số lượng và hạn thanh toán, hỗ trợ nhiều hóa đơn trên một PO, nhiều giao dịch cho một hóa đơn, thanh toán gộp, chiết khấu và điều chỉnh.
+- Đề xuất `match_runs`, `match_links`, `payment_allocations` sau khi chốt schema. Lưu phiên bản nguồn, căn cứ từng cạnh và phần tiền đã dùng. Giao dịch SQLite kiểm tra tổng phân bổ, chặn dùng trùng và rollback khi xung đột. API gửi workspace từ quyền phiên và lọc mọi lookup/index theo workspace.
+- Trạng thái `candidate/partial/matched/conflict/reviewed` độc lập với trạng thái chứng từ và kết quả thuế. Reviewer xác nhận hoặc bỏ liên kết có audit trail. Kiểm thử trả nhiều lần, gộp, thanh toán vượt mức, hai giao dịch cùng số tiền, hoàn/hủy, giao tenant, đảo liên kết và tính lại Rule Pack.
+
+## 5. Lộ trình theo tuần & Sprint Tăng tốc 7 ngày (27/11–03/12/2026)
+
+### 5.1. Sprint tăng tốc 7 ngày hoàn tất nền tảng lõi (27/11–03/12/2026)
+
+| Ngày | Mục tiêu Sprint Tăng tốc | Đầu ra & Trạng thái |
+| --- | --- | --- |
+| 27/11 (Ngày 1) | Tích hợp Rule Pack và kiểm toán độc lập | CONDITIONAL GO sau bốn cổng, 88 test đạt |
+| 28–30/11 (Ngày 2–4) | MVP 2A: Evidence Store, Atomic Extractor, Numeric/Table Checker, API và benchmark RAM. MVP 2B: Snapshot nguồn, UI Inspector và WorkplaceFactBench-VN mini | **Fast Offline BM25**. FactBench mini tái lập tại Ngày 7: 12 kịch bản / 39 claims, `Macro-F1 = 0.947531`, `Peak RSS = 179.91 MiB`. Xem [báo cáo độc lập](WORKPLACE_FACTBENCH_MINI_REPORT.md) |
+| 01–02/12 (Ngày 5–6) | Khởi động MVP 3: Thiết kế & migration đối soát ba bên (`match_runs`, `match_links`, `payment_allocations`), nối cạnh cơ bản với Rule Pack | **Đã triển khai MVP 3 (ADR-032)**: Migration `0011` (29 bảng), `ThreeWayMatcher` + Allocation Guard, nối `Rule Pack 2026`, API & tab Đối soát 3 bên trong `reconcile.html`, `tests/test_three_way_match.py`. Chờ kiểm toán độc lập Ngày 7 |
+| 03/12 (Ngày 7) | Kiểm thử chéo toàn hệ thống (MVP 1 + lõi MVP 2/3), healthcheck & backup restore gate | Kiểm toán ngày 29/11: **CONDITIONAL GO** cho sandbox và chuẩn bị pilot. 207 pytest, 19 Node DOM, 29 bảng và 0 vi phạm FK trên bản sao cô lập |
+
+### 5.2. Lộ trình chi tiết theo tuần (12/2026 – 04/2027)
+
+| Tuần | Bàn giao / điều kiện qua mốc |
+| --- | --- |
+| 01–06/12/2026 | ✅ Hoàn tất sớm trong MVP 1 (27/11): Chốt corpus pháp lý, biên ngày và fixture mẫu |
+| 07–13/12 | ✅ Hoàn tất sớm trong MVP 1 (27/11): Rule Pack thuần (`src/rules/rule_pack.py`), bảng hiệu lực không chồng lấn, unit tests hai ngưỡng |
+| 14–20/12 | ✅ Hoàn tất sớm trong MVP 1 (27/11): Tích hợp orchestrator, semantic, reconcile, cộng dồn cùng ngày và `match_manual`/`unmatch` |
+| 21–27/12 | ✅ Hoàn tất sớm trong MVP 1 (27/11): Đồng bộ RAG, prose analyst, 3 luồng xuất VAT/MISA (bỏ `01-2/GTGT`) và UI |
+| 28/12–03/01/2027 | Rà soát phương án rollback và pilot vận hành bằng bộ hồ sơ có người duyệt |
+| 04–10/01 | Protocol nghiên cứu, mapping đề cương và rubric claims |
+| 11–17/01 | Migration ba bảng, reference snapshot, locator trang/ô/span |
+| 18–24/01 | Corpus dev được phép, quy trình gán nhãn và atomic extractor |
+| 25–31/01 | Numeric/table checker, thống nhất tolerance, thử nghiệm nguồn xung đột |
+| 01–07/02 | BM25, embeddings cục bộ, RRF và test giới hạn workspace |
+| 08–14/02 | Selective NLI, chế độ offline, đo latency/RSS trên Core i3 |
+| 15–21/02 | 100–150 kịch bản, phân xử nhãn và đóng băng dev/test |
+| 22–28/02 | Baseline Kaggle/Colab, checklist tái lập và thu log tham số |
+| 01–07/03 | Inspector: verdict, locator, bàn phím, giảm chuyển động |
+| 08–14/03 | Chạy RQ1, phân tích lỗi theo nhóm nguồn |
+| 15–21/03 | Chạy RQ2, ablation, đóng gói evaluator và nghiệm thu MVP 2 |
+| 22–28/03 | Pilot RQ3 và chốt đặc tả phân bổ tiền cho đối soát ba bên |
+| 29/03–04/04 | Matching theo mã, phân bổ nhiều giao dịch và nguồn bằng chứng |
+| 05–11/04 | Review đối soát, audit trail, tích hợp lại Rule Pack |
+| 12–18/04 | Hồi quy MVP 3, thử đồng thời, mô phỏng rollback và khóa xuất |
+| 19–25/04 | Phân tích RQ3, khóa kết quả, viết giới hạn và báo cáo khóa luận |
+| 26–30/04 | Hoàn tất demo, code, benchmark, evaluator và biên bản nghiệm thu |
+
+Cổng phát hành dùng Python 3.10.11 tại workspace chỉ định: import app, `-m pytest tests/ -v` với DB cô lập và `scripts/healthcheck.py`. Kết quả kiểm thử hiện tại chỉ là baseline. Kết quả vận hành phải ghi phiên bản luật, ngày áp dụng, bộ dữ kiện và người soát xét.
+
+**Baseline trước tích hợp (27/11/2026)** — Import thành công, pytest 69/69 (4 cảnh báo, có `StopIteration` ở `persistent-job-worker`), healthcheck Healthy, SQLite WAL và 21 bảng. Kết luận lúc đó là `NO-GO` cho tuân thủ 2026.
+
+**Baseline ngay sau tích hợp** — Bộ test trước kiểm toán độc lập có 79 ca. Kết quả kiểm toán mới và điều kiện bàn giao được ghi dưới đây.
+
+## 6. Kiểm toán độc lập MVP 1 — 27/11/2026
+
+**CONDITIONAL GO** cho sprint MVP 2 ở chế độ nghiên cứu trên dữ liệu cô lập hoặc đã khử định danh. Trước pilot tài chính, đối chiếu dữ liệu thanh toán thật với người duyệt, gồm thanh toán một phần, trả chậm và chứng từ thay thế. Trước khi ghép NLI vào runtime, đo tài nguyên của toàn chuỗi, gồm OCR, embedding và NLI chạy cạnh tác vụ hiện có.
+
+| Cổng trên Python 3.10.11 | Kết quả |
+| --- | --- |
+| Import Flask | `App integrity verified!` |
+| Healthcheck | `VN-Invoice-Extractor Health Check — HEALTHY`, SQLite WAL, integrity OK và 21 bảng |
+| Backup/restore | `[+] SQLite integrity verified: OK (21 tables)`, `[+] Test backup & restore verification PASSED 100%!` |
+| Pytest | `88 passed, 3 warnings in 64.30s (0:01:04)` |
+| Load riêng | `Completed: 50/50 (100.0%)`, `Errors (500s): 0`, `Peak RAM: 259.7 MB (Constraint <= 2048 MB)` |
+
+Cả bốn lệnh trả exit code 0. Restore dùng thư mục tạm. `os.path.samefile` xác nhận đường dẫn workspace DEEPLEARNING qua junction tới `C:\Users\TanPhat\Documents\DATA_ANALYST\DeepLearning\invoice_ocr\data\app.db`. App, backup và healthcheck cùng đọc `VN_INVOICE_DB_PATH`. Kiểm tra `PRAGMA foreign_key_check` trên DB thực trả 0 dòng.
+
+- P0 — Chỉ cho phép header nhận diện trong Flask `TESTING`.
+- P1 — Giới hạn phiên Copilot theo workspace/chủ phiên và hiển thị nội dung chat dưới dạng văn bản. RAG bổ sung bộ luật theo nhu cầu, đặt căn cứ lịch sử trong khoảng hiệu lực và tách lọc số tiền khỏi hỏi luật.
+- P1 — Xuất từ DB dùng cùng kết quả cộng dồn. Hiệu chỉnh trong Inspector tái tính nhóm cũ và mới. Đối soát kiểm tra liên kết giao dịch, số tiền, nộp tiền mặt, phiên bản extraction và ngăn dùng lại chứng từ thanh toán cho hóa đơn thứ hai.
+- P1 — Chuẩn hóa ngày trước khi chọn rule. Giữ `NEEDS_REVIEW` ở kết quả chi tiết, lưu `WARNING` theo ràng buộc SQLite. Sửa đường đọc DB override, thêm kiểm tra thành phần archive và đồng bộ script tạo dữ liệu mẫu.
+- Smoke Flask xác minh GET reconcile có sáu trường Rule Pack, manual/unmatch 200, xuất nháp 400, xuất đã duyệt 201, ba intent RAG SSE 200, khác tenant 403 và khác phiên 404. Test cách ly extraction dùng hai workspace trong DB tạm. Node kiểm tra cú pháp script của Reconcile, Exports, RAG, Tab Manager và Inspector, trả `JS syntax failures=0`. Đã escape các trường ngày, tài khoản và thông báo xuất, đồng thời bỏ dòng sao kê có ngày thiếu hoặc sai. UI trình duyệt toàn luồng chưa được đo.
+- Tệp dữ liệu benchmark đã lưu là snapshot lịch sử. Hội thoại pháp lý mới cần trích đúng phiên bản. Các cảnh báo thư viện trong suite không gồm lỗi worker. Import chạy với fallback khi Gemini tùy chọn không khả dụng.
+
+### Tệp đã thay đổi trong kiểm toán
+
+| Khu vực | Tệp |
+| --- | --- |
+| Phân kỳ và tính lại cảnh báo | `src/rules/rule_pack.py`, `src/pipeline/orchestrator.py`, `src/services/review_service.py`, `src/reconcile/bank_matcher.py` |
+| Xuất bảng kê và MISA | `src/services/export_service.py`, `src/services/vat_report.py`, `src/services/vat_report_exporter.py`, `src/services/misa_exporter.py` |
+| Copilot và kho pháp lý | `src/rag/router.py`, `src/rag/analytics_tools.py`, `src/rag/financial_analyst.py`, `src/rag/copilot_engine.py`, `src/rag/kb_service.py`, `src/rag/chunker.py` |
+| Flask, khóa và UI | `src/jobs/queue.py`, `inference/web_app/app.py`, `inference/web_app/blueprints/reconcile.py`, `inference/web_app/blueprints/rag.py`, `inference/web_app/templates/rag.html`, `inference/web_app/templates/reconcile.html`, `inference/web_app/templates/exports.html`, `inference/web_app/templates/results_multi.html`, `inference/web_app/static/js/tab_manager.js` |
+| Vận hành và dữ liệu mẫu | `scripts/backup.py`, `scripts/healthcheck.py`, `scripts/seed_demo.py`, `scripts/prepare_tax_qa_dataset.py` |
+| Hồi quy | `tests/test_rule_pack_2026.py` thêm 9 ca, `tests/conftest.py` bật chế độ kiểm thử tường minh, `tests/test_nationwide_layouts.py` kiểm tra API bằng hai tenant trong DB tạm |
+| Tài liệu | `AGENTS.md`, `PLAN.md`, `README.md`, `docs/INDEX.md`, `docs/workspace/MASTER_PLAN_2026_2027.md`, `docs/workspace/DECISIONS.md` |
+
+### Điều kiện kỹ thuật sang MVP 2
+
+1. **Schema**. Migration `0009_workslop_guard.sql` đã thêm `evidence_units`, `verification_runs`, `document_claims`, `claim_evidences` theo ADR-031. Khóa ngoại composite theo `(workspace_id,id)` và `ON DELETE CASCADE` áp dụng cho các quan hệ đa tenant. Trigger đồng bộ FTS5 khi dữ liệu nguồn đổi. SQLite thiếu FTS5 dùng truy xuất từ vựng.
+2. **Provenance**. Ba hóa đơn ảnh trong DB có `entities_bbox`; PDF tri thức có thống kê trang và đoạn, chưa có ô bảng/offset. DOCX lưu đoạn và hàng bảng. Excel hiện chỉ lưu `rows_count` trong `raw_json`, với line items tách riêng. Chuẩn hóa page, hệ tọa độ, table/row/column, Unicode span, source hash và extraction version trước khi sản xuất evidence spans.
+3. **Tài nguyên**. i3-1115G4, 2 lõi/4 luồng, 7,71 GiB RAM. OCR/app và queue dùng cùng lock, Torch chạy 2 luồng. Peak 259,7 MB đo ở endpoint upload. Đỉnh RSS toàn verifier, có đồng thời OCR, embedding và NLI, đang **UNVERIFIED**.
+4. **Thứ tự thực hiện**. (1) Chốt schema và bộ chuẩn locator trên fixtures PDF/DOCX/Excel. (2) Làm checker số/bảng và BM25 với tập nguồn cô lập. (3) Đo RSS/latency thật rồi mới bật embedding/NLI chọn lọc dưới giới hạn RAM; chạy pilot có người duyệt trước khi phát hành cảnh báo thuế tự động.
+
+**Tài liệu phương pháp** — [FActScore](https://aclanthology.org/2023.emnlp-main.741/) cho atomic claims, [SAFE](https://arxiv.org/abs/2403.18802) cho fact checking có truy hồi, [RAGAS](https://aclanthology.org/2024.eacl-demo.16/) cho baseline faithfulness. Ba tài liệu là căn cứ thiết kế thí nghiệm; chưa có số đo của VNExtract trên benchmark.
+
