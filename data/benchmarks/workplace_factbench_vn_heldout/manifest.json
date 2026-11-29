@@ -1,8 +1,8 @@
 {
-  "dataset_version": "workplace_factbench_vn_heldout_v2.0",
-  "seed": 202611293,
+  "dataset_version": "workplace_factbench_vn_heldout_v2.1",
+  "seed": 202611294,
   "scenarios_file": "scenarios.jsonl",
-  "dataset_hash": "fb12169827316323cbc9a9c0300efb15b726087ddfc8c21b08cbd2966db180d1",
+  "dataset_hash": "e10641aa9f0a78cb6b6ff649c4fd6aa37fbf4a39bfcac8b0cd041fab0fe9c7fe",
   "total_scenarios": 40,
   "dev_scenarios": 10,
   "test_scenarios": 30,
@@ -19,7 +19,7 @@
   ],
   "protocol_lock": {
     "bootstrap_resamples": 1000,
-    "bootstrap_seed": 20261129,
+    "bootstrap_seed": 202611294,
     "verifier_baseline_sha256": {
       "src/verification/evidence_store.py": "fc46678616214eddf76b689f330fdbd3321311e7c95742c76a53f605466b7506",
       "src/verification/claim_extractor.py": "815ec34749423439cd4321dbce3e5d2b67bd568a2d783b64e5c67619bc16266d",

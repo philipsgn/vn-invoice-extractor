@@ -155,7 +155,8 @@ def test_factbench_heldout_manifest_disjoint_and_smoke():
     sc_path = heldout_dir / manifest["scenarios_file"]
     raw_bytes = sc_path.read_bytes()
     assert hashlib.sha256(raw_bytes).hexdigest() == manifest["dataset_hash"]
-    assert manifest["dataset_version"] == "workplace_factbench_vn_heldout_v2.0"
+    assert manifest["dataset_version"] == "workplace_factbench_vn_heldout_v2.1"
+    assert manifest["seed"] == manifest["protocol_lock"]["bootstrap_seed"] == 202611294
     assert manifest["total_scenarios"] == 40
     assert manifest["dev_scenarios"] == 10
     assert manifest["test_scenarios"] == 30
@@ -262,7 +263,7 @@ def test_factbench_heldout_manifest_disjoint_and_smoke():
     masked_qual = [_mask(txt) for _, _, txt in qual_test]
     assert len(set(masked_qual)) == len(masked_qual)
 
-    # F3: Versions 1, 2, 3 and strict PDF locator contract
+    # F3: Versions 1, 2, 3, ADR-031 conflict gold == Unverified, and strict PDF entities_bbox contract
     all_versions = set()
     pdf_count = 0
     for r in ho_rows:
@@ -270,13 +271,23 @@ def test_factbench_heldout_manifest_disjoint_and_smoke():
             all_versions.add(ref["source_version"])
             if ref["doc_type"] == "pdf_invoice":
                 pdf_count += 1
-                bboxes = (ref.get("content") or {}).get("bboxes") or {}
-                assert bboxes and all(isinstance(v.get("bbox"), list) and len(v["bbox"]) == 4 and v.get("page", 0) >= 1 for v in bboxes.values())
+                raw_c = ref.get("content") or {}
+                assert "bboxes" not in raw_c
+                bboxes = raw_c.get("entities_bbox") or {}
+                assert bboxes and bboxes.get("items")
+                for k, v in bboxes.items():
+                    if k == "items":
+                        assert isinstance(v, list) and len(v) == len(ref.get("line_items") or [])
+                        assert all(isinstance(it.get("bbox"), list) and len(it["bbox"]) == 4 and it.get("page", 0) >= 1 for it in v)
+                    else:
+                        assert isinstance(v.get("bbox"), list) and len(v["bbox"]) == 4 and v.get("page", 0) >= 1
                 assert ref.get("line_items")
-                prose = " ".join((ref.get("content") or {}).get("paragraphs") or [])
+                prose = " ".join(raw_c.get("paragraphs") or [])
                 assert parse_vn_numeric_with_unit(prose)[0] is None
         for g in r["gold_claims"]:
             assert g["gold_locator_kind"] != "pdf_bbox"
+            if g["gold_reason_code"] == "CONFLICTING_EVIDENCE":
+                assert g["gold_verdict"] == "Unverified"
     assert {1, 2, 3}.issubset(all_versions)
     assert pdf_count == 4
 
@@ -289,3 +300,52 @@ def test_factbench_heldout_manifest_disjoint_and_smoke():
     assert res["rq1"]["macro_f1"] >= 0.50
     dev_ref_versions = {m["source_version"] for sc in res["scenarios"] for m in sc["reference_manifest"]}
     assert {1, 2, 3}.issubset(dev_ref_versions)
+
+    # F4 Runtime Contract Assert: verify actual returned bbox, table_cell, source_version, and CONFLICTING_EVIDENCE
+    import tempfile, uuid
+    import src.database as db_mod
+    import src.services.storage as storage_mod
+    orig_db, orig_storage = db_mod.DB_PATH, storage_mod.BASE_STORAGE_DIR
+    with tempfile.TemporaryDirectory(prefix="vn_ho_contract_") as td:
+        try:
+            tmp_root = Path(td)
+            db_mod.reset_connection()
+            db_mod.DB_PATH = tmp_root / "contract.db"
+            storage_mod.BASE_STORAGE_DIR = tmp_root / "storage"
+            storage_mod.BASE_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+            db_mod.run_migrations()
+            uid, ws_id = f"usr_{uuid.uuid4().hex[:8]}", f"ws_{uuid.uuid4().hex[:8]}"
+            with db_mod.get_db_cursor(commit=True) as cur:
+                cur.execute("INSERT INTO users (id, email, password_hash, full_name, role) VALUES (?, ?, 'h', 'Contract', 'accountant')", (uid, f"{uid}@vnextract.local"))
+                cur.execute("INSERT INTO workspaces (id, name, slug, owner_id) VALUES (?, ?, ?, ?)", (ws_id, "Contract", ws_id, uid))
+
+            by_id = {r["scenario_id"]: r for r in dev_rows}
+            d7_id, d7_refs, d7_txt = ev_cli._seed_benchmark_scenario(ws_id, by_id["ho2_dev_007"])
+            r7 = workslop_service.WorkslopVerificationService.run_verification(ws_id, d7_id, d7_refs, created_by=uid, draft_text_override=d7_txt)
+            c7_total, c7_line = r7["claims"][0], r7["claims"][1]
+            ev_bbox = c7_total["evidences"][0]
+            assert ev_bbox["source_version"] == 2
+            assert ev_bbox["locator"]["kind"] == "bbox"
+            assert ev_bbox["locator"]["page"] == 1
+            assert ev_bbox["locator"]["bbox_0_1000"] == [610, 700, 880, 735]
+            ev_cell = c7_line["evidences"][0]
+            assert ev_cell["source_version"] == 2
+            assert ev_cell["locator"]["kind"] == "table_cell"
+            assert ev_cell["locator"]["table_id"] == "line_items"
+            assert ev_cell["locator"]["row"] == 1
+            assert ev_cell["locator"]["column"] == "total_amount"
+            assert ev_cell["locator"]["page"] == 1
+            assert ev_cell["locator"]["bbox_0_1000"] == [55, 420, 880, 455]
+
+            d3_id, d3_refs, d3_txt = ev_cli._seed_benchmark_scenario(ws_id, by_id["ho2_dev_003"])
+            r3 = workslop_service.WorkslopVerificationService.run_verification(ws_id, d3_id, d3_refs, created_by=uid, draft_text_override=d3_txt)
+            assert r3["claims"][0]["evidences"][0]["source_version"] == 3
+
+            d8_id, d8_refs, d8_txt = ev_cli._seed_benchmark_scenario(ws_id, by_id["ho2_dev_008"])
+            r8 = workslop_service.WorkslopVerificationService.run_verification(ws_id, d8_id, d8_refs, created_by=uid, draft_text_override=d8_txt)
+            assert r8["claims"][0]["verdict"] == "Unverified"
+            assert r8["claims"][0]["reason_code"] == "CONFLICTING_EVIDENCE"
+        finally:
+            db_mod.reset_connection()
+            db_mod.DB_PATH = orig_db
+            storage_mod.BASE_STORAGE_DIR = orig_storage
