@@ -1,6 +1,6 @@
 # VNExtract — Master Plan kỹ thuật và nghiên cứu 2026–2027
 
-Ngày đối chiếu gần nhất 28/11/2026. **MVP 1 đạt CONDITIONAL GO** trong kiểm toán 27/11 với 88 test đạt. Mục 1 lưu snapshot trước tích hợp và mục 6 ghi bằng chứng MVP 1. Mục 5 theo dõi nghiệm thu Fast Offline BM25 của MVP 2B và mốc thiết kế MVP 3.
+Ngày đối chiếu gần nhất **30/11/2026** (`v2.0.0-rc1`). **MVP 1** đạt `CONDITIONAL GO` (27/11, `88` test). **MVP 2A/2B (Blind Held-Out v2.2)** đạt **`GO`** tại `afb4830` (`0509291` freeze). **MVP 3 (3-Way Match)** đạt **`GO`** tại `c9f7f6a` (`15/15` test). **Hạ tầng Pilot RQ3** đạt **`GO`** tại `71e8c83` (`218` pytest, `19` Node DOM, `29` bảng SQLite WAL qua `0012`). Cổng còn lại trước khi gắn tag **`v2.0.0`**: chạy phiên chấm Pilot RQ3 với người dùng thật và cập nhật số liệu RQ3 vào báo cáo. Mục 1 lưu snapshot trước tích hợp MVP 1 và mục 6 ghi bằng chứng MVP 1.
 
 **Định vị** — VNExtract là nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam. Hướng nghiên cứu chính của SP27AI28 là *Numeric and Table-Aware Reference-Grounded Verification of LLM-Generated Vietnamese Enterprise Documents* (Direction 1).
 
@@ -103,7 +103,7 @@ Khoảng phiên bản trong phần mềm là `effective_from <= relevant_date < 
 | 27/11 (Ngày 1) | Tích hợp Rule Pack và kiểm toán độc lập | CONDITIONAL GO sau bốn cổng, 88 test đạt |
 | 28–30/11 (Ngày 2–4) | MVP 2A: Evidence Store, Atomic Extractor, Numeric/Table Checker, API và benchmark RAM. MVP 2B: Snapshot nguồn, UI Inspector và WorkplaceFactBench-VN mini | **Fast Offline BM25**. FactBench mini tái lập tại Ngày 7: 12 kịch bản / 39 claims, `Macro-F1 = 0.947531`, `Peak RSS = 179.91 MiB`. Xem [báo cáo độc lập](WORKPLACE_FACTBENCH_MINI_REPORT.md) |
 | 01–02/12 (Ngày 5–6) | Khởi động MVP 3: Thiết kế & migration đối soát ba bên (`match_runs`, `match_links`, `payment_allocations`), nối cạnh cơ bản với Rule Pack | **Đã triển khai & kiểm toán MVP 3 (ADR-032)**: Migration `0011` (29 bảng), `ThreeWayMatcher` + Allocation Guard, nối `Rule Pack 2026`, fail-closed 401 (`_current_user_id`), `remaining_po_vnd` loại trừ `conflict`, API & tab Đối soát 3 bên trong `reconcile.html`, `15/15` test tại `tests/test_three_way_match.py` |
-| 03/12 (Ngày 7) | Kiểm thử chéo toàn hệ thống (MVP 1 + lõi MVP 2/3), healthcheck & backup restore gate | **GO** Blind Held-Out v2.2 & QA Gates tại `afb4830` (`19/19` Node DOM, `214/214` pytest offline 2 luồng, `29` bảng, 0 vi phạm FK); đã đóng gói **Pilot RQ3 Hybrid Held-Out v2.2 (`2be0dd6`)** & sửa `healthcheck.py` đọc `MODEL_PATH_ALL_IN_ONE`. Live Browser UI & Pilot RQ3 người dùng thật là hai hạng mục vận hành kế tiếp |
+| 03/12 (Ngày 7) | Kiểm thử chéo toàn hệ thống (MVP 1 + lõi MVP 2/3), healthcheck & backup restore gate | **GO** Blind Held-Out v2.2 & QA Gates tại `afb4830` (`19/19` Node DOM, `214/214` pytest); **GO** MVP 3 tại `c9f7f6a` (`15/15` test); **GO** Pilot RQ3 Infrastructure tại `71e8c83` (`192/192` DB claim coverage strict, `218/218` pytest, `19/19` Node DOM). Đang ở mốc **`v2.0.0-rc1`**, chờ phiên chấm **Pilot RQ3 người dùng thật** để hoàn tất báo cáo & gắn tag **`v2.0.0`** |
 
 ### 5.2. Lộ trình chi tiết theo tuần (12/2026 – 04/2027)
 

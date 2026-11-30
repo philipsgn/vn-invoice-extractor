@@ -1,0 +1,138 @@
+# AGENTS.md — VNExtract Agent Guidelines & Context Lock
+
+> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** — Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam, vận hành local-first.
+
+---
+
+## 1. CONTEXT LOCK & MỤC LỤC TÀI LIỆU (BẮT BUỘC)
+
+1. **Đọc trước khi làm việc**:
+   - `docs/INDEX.md` (Mục lục tài liệu và thứ tự đọc chuẩn)
+   - `AGENTS.md` (Tài liệu này — Hướng dẫn và cam kết kiến trúc)
+   - `PRD.md` (Product Requirements Document — Yêu cầu nghiệp vụ & Functional Requirements)
+   - `TECH_ARCHITECTURE.md` (Technical Architecture — Kiến trúc kỹ thuật, 29 bảng SQLite qua migration 0012, State Machine)
+   - `PHASES.md` (Lộ trình Kỹ thuật & Nghiệm thu từng Phase)
+   - `PLAN.md` (Kế hoạch Triển khai Master với Checkbox & Metrics)
+   - `DESIGN_SYSTEM.md` (Hệ thống Thiết kế Apple macOS Bento Glass)
+   - `docs/workspace/MASTER_PLAN_2026_2027.md` và `docs/workspace/DECISIONS.md` (lộ trình 2026–2027; MVP 1 Rule Pack theo ADR-030; SP27AI28 theo ADR-031; MVP 3 3-Way Match theo ADR-032).
+   - *Ghi chú*: Bản gốc cũ trước ngày 2026-11-20 được lưu trữ tại `docs/archive/2026-11-20/` (bao gồm cả `docs/implementation_plan.md` làm backlog tham khảo).
+
+2. **Quy tắc Bất biến về Tài liệu**:
+   - Mọi quyết định kiến trúc mới hoặc thay đổi thiết kế phải được ghi nhận vào `docs/workspace/DECISIONS.md`.
+   - Giữ tài liệu đồng bộ tuyệt đối với mã nguồn thực tế.
+
+3. **Phạm vi Refactor**:
+   - Không tự ý refactor các module nằm ngoài phạm vi yêu cầu của task.
+   - Mọi thay đổi mã nguồn phải nằm trong danh sách file được xác định rõ ràng của từng nhiệm vụ.
+
+---
+
+## 2. QUYẾT ĐỊNH CHỐT VÀ NGUYÊN TẮC BẤT BIẾN
+
+- **Local-first, 100% offline**:
+  - Hệ thống vận hành độc lập hoàn toàn trên CPU cục bộ.
+  - Các kết nối Cloud/Gemini chỉ là Feature Flag bổ trợ, **mặc định TẮT**, chỉ bật theo từng workspace khi có sự đồng ý (consent) tường minh của người dùng.
+- **Lưu trữ & Dữ liệu**:
+  - Sử dụng **SQLite (chế độ WAL - Write-Ahead Logging)** kết hợp hệ thống tệp cục bộ (`filesystem`).
+  - **TUYỆT ĐỐI KHÔNG** đưa vào các dependency cồng kềnh như: PostgreSQL, Redis, Celery, Elasticsearch, hoặc Docker trong phạm vi vận hành này.
+- **Regulation-Aware Rule Pack 2026 (ADR-030 — đã tích hợp, kiểm toán độc lập CONDITIONAL GO tại `src/rules/rule_pack.py`)**:
+  - Chọn phiên bản theo ngày nghiệp vụ và kỳ áp dụng của từng quy tắc (`evaluate_vat_input_non_cash`, `evaluate_cit_expense_non_cash`, `evaluate_vat_treatment`, `evaluate_e_invoice_regime`, `evaluate_workspace_same_day_non_cash`). Dùng `invoice_date` cho GTGT thông thường, giữ căn cứ, khoảng hiệu lực và bằng chứng. Ngày hoặc hồ sơ không đủ thì chuyển rà soát (`NEEDS_REVIEW`).
+  - GTGT dùng ngưỡng lịch sử 20 triệu và ngưỡng 5 triệu từ 01/07/2025 (cùng NĐ 144 trả chậm từ 20/06/2026), xét cộng dồn cùng người mua, MST người bán và ngày mua trong workspace; loại trừ nộp tiền mặt trực tiếp vào tài khoản bên bán. TNDN dùng mốc áp dụng riêng theo NĐ 320 (hiệu lực 15/12/2025) và TT 20. Tách KCT khỏi 0% và `MISSING_DATA`. HĐĐT phân kỳ NĐ 123/70 (`< 01/07/2026`) và Luật 108/NĐ 254/TT 91 (`>= 01/07/2026`).
+  - Cấm sao chép điều kiện số tiền sang tầng báo cáo. Toàn bộ pipeline, semantic verifier, internal checks, bank matcher, VAT/MISA exporters, RAG router/analytics/analyst và giao diện đã đọc kết quả chuẩn từ Rule Pack 2026; nhãn xuất sử dụng Bảng kê hóa đơn, chứng từ mua vào nội bộ (không dùng 01-2/GTGT). Xem [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md) để theo dõi trạng thái MVP 2 (SP27AI28) và MVP 3 (3-Way Match).
+- **Trừu tượng hóa Trích xuất (BaseExtractor)**:
+  - Luôn duy trì giao diện `BaseExtractor` làm lớp trừu tượng chuẩn cho pipeline.
+  - Hỗ trợ kiến trúc All-in-One Model adapter (49 BIO tags), rule-based parser và Qwen 2.5 LoRA CPU phục vụ hỏi đáp nghiệp vụ.
+
+---
+
+## 3. RÀNG BUỘC PHẦN CỨNG (HARDWARE CONSTRAINTS)
+
+- **Cấu hình máy đích**: Intel Core i3 (2 Cores, 4 Threads), 8GB RAM (dung lượng RAM khả dụng thường chỉ ~1GB).
+- **Quy tắc huấn luyện**: **TUYỆT ĐỐI KHÔNG** train hoặc fine-tune mô hình cục bộ trên máy này. Mọi tác vụ huấn luyện nặng (LayoutLMv3, Qwen 2.5 LoRA) phải được đóng gói qua Notebook để chạy trên Kaggle/Colab GPU.
+- **Kiểm soát luồng CPU (Thread Clamping)**:
+  - Luôn duy trì nghiêm ngặt trong mã nguồn Python:
+    ```python
+    import torch
+    torch.set_num_threads(2)
+    try:
+        if torch.get_num_interop_threads() != 2:
+            torch.set_num_interop_threads(2)
+    except Exception:
+        pass
+    ```
+  - Và các biến môi trường:
+    `OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2`, `OPENBLAS_NUM_THREADS=2`, `NUMEXPR_NUM_THREADS=2`.
+- **Worker suy luận**: Duy trì duy nhất **1 worker** suy luận tại một thời điểm bằng cơ chế `inference_lock` (`threading.Lock()`) để bảo toàn RAM.
+
+---
+
+## 4. NGUYÊN TẮC DỮ LIỆU ZERO TRUST & BẢO MẬT
+
+- **Tenant Isolation (Bắt buộc)**:
+  - Mọi truy vấn đọc/ghi dữ liệu nghiệp vụ (documents, folders, jobs, reconcile, exports, kb) bắt buộc phải lọc theo `workspace_id = ?`.
+  - Bản chạy thường xác thực bằng phiên hoặc bearer token. Header nhận diện người dùng chỉ dành cho Flask `TESTING`.
+  - Không bao giờ cho phép người dùng từ workspace A truy cập dữ liệu của workspace B.
+- **Chuẩn hóa số liệu tài chính**:
+  - Mọi giá trị số tài chính, tiền tệ, thuế suất bắt buộc phải đi qua hàm `_safe_cast_to_numeric` ở tầng Backend (`src/pipeline/orchestrator.py`).
+  - Xử lý dấu phân cách hàng nghìn kiểu Việt Nam (`80.000` $\rightarrow$ `80000.0`).
+  - Ở tầng giao diện (Jinja/Templates), bắt buộc dùng filter `| safe_currency` hoặc format có bọc try/catch.
+  - **Tuyệt đối không** sử dụng `sum()`, format chuỗi hoặc ép kiểu `float()` / `int()` trực tiếp trên dữ liệu thô chưa qua làm sạch.
+- **Xử lý ngoại lệ**:
+  - Không để phát sinh lỗi `HTTP 500` không được bắt (unhandled exceptions). Mọi lỗi đều phải có mã lỗi và thông báo thân thiện dạng JSON/HTML kèm `request_id`.
+  - Các endpoint kiểm tra trạng thái / polling job: Nếu job còn tồn tại hoặc đang chạy, **không được phép trả về 404**.
+- **Chống tấn công & Kiểm soát tệp**:
+  - Chống Path Traversal bằng hàm chuẩn hóa `secure_filename`.
+  - Chặn Zip-bomb, kiểm tra Magic Bytes thực tế thay vì chỉ tin cậy phần mở rộng tệp.
+
+---
+
+## 5. PHÂN VAI VÀ TRÁCH NHIỆM CÁC CHUYÊN TRÁCH (SPECIALIZED AGENTS)
+
+| Agent Name | Trách nhiệm chính | Các file sở hữu & quản lý |
+| :--- | :--- | :--- |
+| **WorkspaceAgent** | Quản lý Workspace, Cây thư mục, Upload đa tệp, Tenant Isolation, Hash-based Deduplication. | `src/services/workspace_service.py`, `folder_service.py`, `document_service.py`, `storage.py`, `blueprints/workspaces.py`, `folders.py`, `documents.py`, `templates/explorer.html`, `static/js/explorer.js` |
+| **JobPipelineAgent** | Quản lý Hàng đợi Job SQLite WAL, Classifier PyMuPDF, Orchestrator điều phối BaseExtractor, Rule Engine. | `src/jobs/queue.py`, `src/pipeline/orchestrator.py`, `classifier.py`, `src/ingestion/docx_handler.py`, `blueprints/jobs.py` |
+| **ReviewAuditAgent** | Màn hình Split-View Inspector, Optimistic Locking (versioning), Focus Pulse BBox, Audit Logging. | `src/services/review_service.py`, `audit_service.py`, `blueprints/extractions.py`, `templates/workspaces/inspector.html`, `static/js/inspector.js`, `static/js/evidence_navigation.js` |
+| **ReconciliationAgent** | Đối soát 3 lớp và Đối soát 3 bên (3-Way Match: PO/Hợp đồng ↔ Hóa đơn ↔ Phân bổ thanh toán sao kê/UNC nối Rule Pack 2026). | `src/reconcile/internal_checks.py`, `duplicates.py`, `bank_matcher.py`, `three_way_matcher.py`, `blueprints/reconcile.py`, `templates/reconcile.html` |
+| **VerificationGuardAgent** | Rule Pack và SP27AI28 Workslop Guard: phiên bản pháp lý, bằng chứng, claim và nghiệm thu benchmark. | `src/rules/rule_pack.py`, `src/verification/*`, `blueprints/verification.py`, `scripts/eval_workplace_factbench.py`, `data/benchmarks/workplace_factbench_vn_mini/`. Phối hợp với ReviewAuditAgent và RAGCopilotAgent. |
+| **ExportAgent** | Trung tâm xuất dữ liệu MISA SME.NET 2024 (13 cột chuẩn), Bảng kê thuế GTGT, CSV, Quản lý Batch xuất. | `src/services/misa_exporter.py`, `vat_report_exporter.py`, `csv_exporter.py`, `export_service.py`, `blueprints/exports.py`, `templates/exports.html` |
+| **RAGCopilotAgent** | Knowledge Base đa workspace, Chunker phân đoạn ngữ cảnh, Embedder CPU, Vector Store SQLite, SQL Analytics Router. | `src/rag/chunker.py`, `embedder.py`, `kb_service.py`, `router.py`, `analytics_tools.py`, `blueprints/rag.py`, `templates/rag.html` |
+| **DashboardAndQAAgent**| Executive Dashboard tài chính, Biểu đồ Chart.js, Sao lưu/Khôi phục (`backup.py`), Healthcheck (`healthcheck.py`), Hardening & Performance. | `blueprints/dashboard.py`, `templates/dashboard_workspace.html`, `static/js/charts.js`, `scripts/backup.py`, `scripts/healthcheck.py`, `tests/` |
+
+---
+
+## 6. MA TRẬN PHÂN QUYỀN RBAC (ROLE-BASED ACCESS CONTROL)
+
+| Quyền hạn | `director` | `admin` | `chief` | `auditor` | `accountant` | `viewer` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Xem Dashboard tổng quan | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Tạo / Quản lý Workspace & Member | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Upload tài liệu / Quản lý Folder | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Chỉnh sửa dữ liệu trích xuất | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Phê duyệt / Từ chối (Approve / Reject) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Chạy Đối soát (Reconciliation) | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Xuất dữ liệu (MISA, VAT, CSV) | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Hỏi đáp RAG Copilot | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Xem tài liệu (Read-only) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+---
+
+## 7. QUY TRÌNH THỰC HIỆN MỖI TASK (TASK WORKFLOW)
+
+Mỗi khi nhận một nhiệm vụ mới, AI Agent bắt buộc phải thực hiện tuần tự 5 bước:
+
+1. **Pre-flight**:
+   - Đọc kỹ tài liệu dự án, đối chiếu mục tiêu với `docs/INDEX.md`, `PHASES.md` và `docs/workspace/DECISIONS.md`.
+2. **Kế hoạch ngắn**:
+   - Xác định phạm vi các file cần thay đổi, giả định kỹ thuật, và rủi ro tiềm ẩn.
+3. **Thực thi**:
+   - Chỉ chỉnh sửa đúng các file trong phạm vi nhiệm vụ, áp dụng nguyên tắc Zero Trust Data và Tenant Isolation.
+4. **Kiểm tra tính toàn vẹn (Integrity Check)**:
+   - Chạy lệnh kiểm tra bắt buộc:
+     ```bash
+     python -c "import sys; sys.path.extend(['inference/web_app', '.']); import app; print('App integrity verified!')"
+     pytest tests/ -v
+     ```
+   - Đảm bảo app import thành công, các dịch vụ lõi khởi tạo trơn tru và 100% test cases xanh.
+5. **Báo cáo nghiệm thu**:
+   - Báo cáo rõ ràng: Danh sách file đã đổi, Các quyết định kỹ thuật đã đưa ra, Rủi ro tiềm ẩn (nếu có), và Hướng dẫn kiểm thử cụ thể cho người dùng.

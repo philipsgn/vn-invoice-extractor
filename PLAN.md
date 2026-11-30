@@ -144,7 +144,7 @@ gantt
 | **Tài nguyên Bộ nhớ (Peak RAM)** | $\le 2048$ MB | **$253.9$ MB** (Load test) / **$21.4$ MB** (Idle) | ✅ Tiết kiệm RAM |
 | **Tỷ lệ Lỗi Hệ thống (500 Error)** | $0\%$ Unhandled | **$0\%$ (100% bắt qua error handler)** | ✅ Đạt chuẩn |
 | **Khả năng Phục hồi sau Sự cố** | Tự động khôi phục | **$100\%$ job processing $\rightarrow$ pending** | ✅ Đạt chuẩn |
-| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **207 pytest, 19 Node DOM** (Python 3.10.11, 29 bảng qua migration 0012) | ✅ Đạt chuẩn |
+| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **218 pytest, 19 Node DOM** (Python 3.10.11, 29 bảng qua migration 0012) | ✅ Đạt chuẩn |
 | **Khóa Xuất khẩu Zero-Trust** | $100\%$ draft blocked | **$100\%$ chặn xuất hóa đơn chưa duyệt** | ✅ Đạt chuẩn |
 
 ---
@@ -175,7 +175,8 @@ gantt
 
 - [x] MVP 1 tích hợp và vượt bốn cổng kỹ thuật sau sửa lỗi. Phán quyết **CONDITIONAL GO** cho sprint nghiên cứu. Chuẩn hóa nguồn bằng chứng, pilot dữ liệu được duyệt và đo tải đồng thời trước khi mở rộng sử dụng.
 - [x] **MVP 2A (27/11/2026, CONDITIONAL GO sang MVP 2B)** — 113/113 test xanh, benchmark Fast Offline đúng 10/10 claim. Trên Core i3, yêu cầu E5-RRF bị chặn dưới 1.200 MiB RAM khả dụng và tiếp tục bằng BM25. Selective NLI hiện chỉ có trạng thái bỏ qua.
-- [x] **MVP 2B (Fast Offline BM25)** — Inspector chuyển tài liệu và hiển thị ô bảng nguồn theo snapshot. FactBench mini Ngày 7 gồm 12 kịch bản / 39 claims, `Macro-F1 = 0.947531` và `Peak RSS = 179.91 MiB` trên toàn tập. Hybrid E5-RRF, Selective NLI, benchmark 100–150 ca và kiểm thử live server thuộc bước nghiệm thu tiếp theo.
-- [x] **MVP 3 (29/11/2026, CONDITIONAL GO cho sandbox và chuẩn bị pilot)** — 3-Way Match khóa số dư, nguồn và phiên bản. Migration `0012` gia cố tenant của giao dịch sao kê và giữ schema ở 29 bảng. Pilot dữ liệu thanh toán thật, trình duyệt live và nghiên cứu RQ3 còn cần đo riêng.
+- [x] **MVP 2B & Blind Held-Out v2.2 (`afb4830`, GO)** — Inspector chuyển tài liệu và hiển thị ô bảng nguồn theo snapshot. FactBench mini gồm 12 kịch bản / 39 claims (`Macro-F1 = 0.947531`, `Peak RSS = 179.91 MiB`). Tập mở rộng 120 kịch bản đạt `Macro-F1 = 1.000000` (BM25 full). Tập khóa **Blind Held-Out v2.2** (`0509291` / `afb4830`, 40 template độc lập) đạt `Precision = 1.000000` và `Localization = 1.000000`, `19/19` Node DOM và `214+` pytest.
+- [x] **MVP 3 (`c9f7f6a`, GO)** — 3-Way Match khóa số dư (`BEGIN IMMEDIATE`), nguồn và phiên bản; nối Rule Pack 2026 (`remaining_po_vnd` loại trừ `conflict`); `15/15` tests tại `tests/test_three_way_match.py`; migration `0012` giữ schema ở 29 bảng.
+- [x] **Pilot RQ3 Infrastructure (`71e8c83`, GO)** — Same HTTP origin, fail-closed auth (`403`/`302`), strict DB claim coverage (`192/192`), `218/218` pytest và `19/19` Node DOM. Cổng còn lại trước tag `v2.0.0`: chạy phiên chấm Pilot RQ3 với người dùng thật và cập nhật số liệu vào báo cáo.
 
 [Lịch theo tuần, Sprint tăng tốc 7 ngày và các tiêu chí nghiệm thu](docs/workspace/MASTER_PLAN_2026_2027.md).

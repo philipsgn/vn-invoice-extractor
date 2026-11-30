@@ -1,0 +1,19 @@
+# Exclude training datasets, caches, tests, and local transient artifacts from HF Space image
+.git/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+data/training/
+data/app.db
+data/app.db-wal
+data/app.db-shm
+data/storage/
+backups/
+logs/
+tests/
+docs/screenshots/
+models/qwen_gguf/
+.venv/
+venv/

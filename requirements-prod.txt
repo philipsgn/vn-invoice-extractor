@@ -1,0 +1,32 @@
+# VNExtract Production Dependencies (Headless Linux / Hugging Face Spaces / VPS)
+# Excludes desktop GUI packages (PyQt5) and pins CPU-safe versions
+
+# Web & Production WSGI
+Flask==3.0.3
+Werkzeug==3.0.3
+gunicorn==22.0.0
+psutil==5.9.8
+
+# Document & Spreadsheet Parsing
+PyMuPDF==1.23.8
+python-docx==1.1.2
+openpyxl==3.1.2
+pandas==2.1.4
+Pillow==10.1.0
+PyYAML==6.0.1
+numpy==1.24.4
+
+# Core OCR Engine (CPU)
+protobuf==3.20.3
+paddlepaddle==2.6.2
+paddleocr==2.7.3
+opencv-python-headless<=4.6.0.66
+vietocr==0.3.12
+
+# LayoutLMv3 & Local Embeddings (CPU)
+torch==2.1.0
+torchvision==0.16.0
+transformers==4.36.2
+sentencepiece==0.1.99
+huggingface-hub==0.23.5
+tqdm==4.66.1
