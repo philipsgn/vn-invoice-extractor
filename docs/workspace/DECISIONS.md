@@ -562,3 +562,11 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
   3. Dùng entrypoint và dependency file riêng cho Space; không cài đè PyTorch/torchvision do Gradio ZeroGPU runtime quản lý và yêu cầu nhánh PyTorch 2.8+ được hỗ trợ. Import `spaces` trước PyTorch, đặt All-in-One/VietOCR trên CUDA ở startup theo cơ chế ZeroGPU, và giới hạn PyTorch CPU threads ở 2.
   4. Giữ dữ liệu SQLite của Space là dữ liệu demo tạm thời; không đưa DB Pilot RQ3 hoặc submissions vào nhánh deploy.
 - **Hệ quả**: Bảo toàn chức năng Flask hiện có trong cùng origin, đồng thời dùng được ZeroGPU cho inference theo quota. Free ZeroGPU có giới hạn tài khoản/quota và không thay thế máy chủ sản xuất có lưu trữ bền vững. ADR này thay thế hướng dẫn Docker Space trước đó; `Dockerfile`/`requirements-prod.txt` vẫn dành cho host Docker/VPS có trả phí hoặc tự quản lý.
+
+---
+
+## ADR-036: Loại dữ liệu nghiệp vụ và nghiên cứu khỏi Space công khai
+
+- **Bối cảnh**: Hugging Face Space `VNExtract` được tạo ở chế độ công khai. Snapshot triển khai ban đầu chứa ảnh hóa đơn đã chuẩn hóa, JSON trích xuất, bộ dữ liệu benchmark và thông tin xác thực Pilot RQ3; các dữ liệu này không cần thiết để chạy ứng dụng và không được công bố ra ngoài.
+- **Quyết định**: Script tạo nhánh `hf-space` loại dữ liệu hóa đơn, JSON trích xuất, SQLite, credentials, Pilot RQ3/submissions, benchmark, ảnh chụp giao diện và báo cáo/tài liệu nội bộ. Nhánh chỉ giữ mã ứng dụng, cấu hình chạy, tài nguyên giao diện cần thiết và model weights. Space chạy dữ liệu demo tạm thời; không dùng để xử lý chứng từ doanh nghiệp thật.
+- **Hệ quả**: Bản deploy công khai giảm nguy cơ rò rỉ dữ liệu và không làm thay đổi các bản dữ liệu/benchmark trong `main`. Dùng máy chủ riêng có storage lâu dài nếu cần xử lý dữ liệu thật.

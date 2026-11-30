@@ -49,8 +49,8 @@ if ($readmeContent.StartsWith("---")) {
 $spaceHeader = @"
 ---
 title: VNExtract
-colorFrom: teal
-colorTo: emerald
+colorFrom: green
+colorTo: blue
 sdk: gradio
 python_version: 3.10.13
 app_file: deploy/hf_space_app.py
@@ -60,7 +60,8 @@ app_file: deploy/hf_space_app.py
 
 try {
     # Use a root commit so legacy binary blobs from the main history are not sent
-    # to Spaces. The current snapshot still contains the complete Flask app.
+    # to Spaces. Keep the app and model weights, but never publish invoice data,
+    # Pilot credentials/submissions, benchmarks, or internal reports to a Space.
     git show-ref --verify --quiet "refs/heads/$Branch"
     if ($LASTEXITCODE -eq 0) {
         git branch -D $Branch
@@ -78,7 +79,23 @@ try {
     Copy-Item -LiteralPath "deploy/requirements-zerogpu.txt" -Destination "requirements.txt" -Force
 
     git add -A
-    git rm -r --cached --ignore-unmatch inference/results
+    git rm -r --cached --ignore-unmatch `
+        inference/results `
+        inference/real_invoices `
+        inference/tmp `
+        inference/web_app/extracted_json `
+        inference/web_app/static/mau_hoa_don.png `
+        extracted_json `
+        data `
+        pilot `
+        docs/screenshots `
+        docs/workspace `
+        docs/archive `
+        scratch `
+        synthetic_invoices `
+        credentials_tokens `
+        '*.db' `
+        '**/*.db'
     git add -f README.md requirements.txt deploy/hf_space_app.py deploy/requirements-zerogpu.txt
     git add -f models/layoutlmv3_all_in_one models/vietocr
     if ($LASTEXITCODE -ne 0) { throw "Could not stage the Gradio app and LFS artifacts." }
