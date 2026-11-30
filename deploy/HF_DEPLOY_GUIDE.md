@@ -1,59 +1,56 @@
-# Hướng dẫn Deploy VNExtract Miễn phí lên Hugging Face Spaces (2 vCPU · 16GB RAM · HTTPS)
+# Triển khai VNExtract bằng Gradio + ZeroGPU trên Hugging Face Spaces
 
-Hướng dẫn triển khai **VNExtract** lên **Hugging Face Spaces (Docker SDK — Miễn phí)** để có đường dẫn HTTPS công khai chạy full AI offline (`LayoutLMv3` + `PaddleOCR` + `VietOCR`) không bị giới hạn 250MB (Vercel) hay 512MB RAM (Render Free).
+Landing page công khai tiếp tục chạy trên GitHub Pages (`docs/`). Ứng dụng dùng Hugging Face Space với **Gradio SDK và phần cứng ZeroGPU**. Gradio làm host tương thích; toàn bộ Flask app hiện tại được mount tại `/`, giữ nguyên đăng nhập, workspace, review, export, RAG và API health. Panel Gradio/ZeroGPU nằm tại `/_zerogpu`; thao tác tài liệu vẫn đi qua Flask auth/RBAC tại `/`.
 
----
+ZeroGPU hiện chỉ tương thích với Gradio SDK; tài liệu Hugging Face liệt kê Gradio 4+, PyTorch 2.8+ được hỗ trợ và Python 3.10.13 hoặc 3.12.12. Tài khoản miễn phí cần đáp ứng điều kiện hiện hành của Hugging Face; quota GPU miễn phí có giới hạn theo ngày. [ZeroGPU docs](https://huggingface.co/docs/hub/spaces-zerogpu), [Spaces overview](https://huggingface.co/docs/hub/spaces-overview)
 
-## Bước 1: Tạo Space trên Hugging Face (2 phút)
-1. Truy cập https://huggingface.co/new-space và đăng nhập.
-2. Điền thông tin:
-   - **Space name:** `vnextract`
-   - **SDK:** chọn **Docker** $\rightarrow$ chọn mẫu **Blank**
-   - **Hardware:** chọn **CPU basic · 2 vCPU · 16 GB · FREE**
-   - **Visibility:** chọn **Private** (nếu dùng nội bộ doanh nghiệp) hoặc **Public** (nếu muốn demo công khai).
-3. Nhấn **Create Space**.
+## 1. Tạo Space
 
----
+1. Tạo Space mới và chọn **Gradio → Blank**.
+2. Chọn **ZeroGPU** ở phần hardware. Không chọn Static cho ứng dụng vì Static không chạy được Flask backend.
+3. Tự chọn owner, tên Space, license và visibility theo tài khoản và mục đích sử dụng. Giá trị xuất hiện trong ảnh chụp chỉ là ví dụ.
+4. Sau khi tạo, ghi lại Space ID và URL dạng `https://<owner>-<space-name>.hf.space/`.
 
-## Bước 2: Đóng gói Nhánh `hf-space` (Git LFS + `628.51 MB` Weights) & Đẩy lên HF Spaces
-Để giữ nhánh `main` trên GitHub nhẹ sạch (không chứa 628.51 MB trọng số nhị phân), dự án đã có sẵn script [`deploy/prepare_hf_deploy.ps1`](prepare_hf_deploy.ps1):
+## 2. Đóng gói nhánh Gradio / ZeroGPU
+
+Từ repo `main` sạch, đã cài Git LFS và có đủ hai trọng số mô hình, chạy:
 
 ```powershell
-# 1. Tạo nhánh hf-space (tự thêm YAML frontmatter + Git LFS cho models/layoutlmv3_all_in_one và models/vietocr)
-.\deploy\prepare_hf_deploy.ps1 -HfUser <YOUR_HF_USER> -SpaceName vnextract
+.\deploy\prepare_hf_deploy.ps1 -HfUser "your-hf-username" -SpaceName "your-space-name"
+```
 
-# 2. Đẩy nhánh hf-space lên Hugging Face Spaces (nhập HF Access Token có quyền Write khi được hỏi)
+Kiểm tra nhánh `hf-space` được tạo. Script cấu hình metadata `sdk: gradio`, Python 3.10.13, `deploy/hf_space_app.py`, tạo `requirements.txt` tương thích và đưa trọng số LayoutLMv3/VietOCR vào Git LFS. Script không push.
+
+Sau khi xác nhận đúng Space và đã chọn ZeroGPU trong Settings, push:
+
+```powershell
 git push hf hf-space:main --force
 ```
 
----
+Khi cần xác thực, dùng Hugging Face write token qua Git Credential Manager. Không lưu token trong mã nguồn hoặc gửi token qua chat.
 
-## Bước 3: Cấu hình Biến Môi trường (Secrets) trong Space Settings
-Vào **Settings $\rightarrow$ Variables and secrets** của Space:
+## 3. Cấu hình biến Space
+
+Trong **Settings → Variables and secrets**, đặt:
+
 - `VNEXTRACT_ENV` = `production`
-- `VNEXTRACT_AUTO_SEED` = `1` *(tự nạp workspace mẫu & 5 hóa đơn demo khi container khởi động lần đầu với DB trống; đặt `0` nếu chạy Enterprise sạch)*
-- `OMP_NUM_THREADS` = `2`
-- `PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION` = `python`
-- *(Tùy chọn)* `GEMINI_API_KEY` = `<key>` — Chỉ dùng nếu workspace chủ động bật công tắc **"Trợ giúp AI Cloud"** (mặc định hệ thống TẮT 100%).
+- `VNEXTRACT_AUTO_SEED` = `1` cho Space demo mới cần dữ liệu mẫu, hoặc `0` để khởi tạo rỗng
+- `GEMINI_API_KEY` chỉ khi workspace chủ động bật tính năng cloud
 
----
+Entrypoint tự giới hạn PyTorch ở 2 luồng và dùng ZeroGPU cho inference. Không khai báo các biến môi trường hệ thống dành riêng cho Space như `OMP_NUM_THREADS` trong Settings.
 
-## Bước 4: Bật GitHub Pages (`.github.io`) làm Landing Showcase
-1. Vào **GitHub Repository $\rightarrow$ Settings $\rightarrow$ Pages**.
-2. Ở mục **Build and deployment**, chọn **Deploy from a branch** $\rightarrow$ nhánh **`main`**, thư mục **`/docs`**.
-3. Sau ~1 phút, trang giới thiệu tĩnh (`docs/index.html`) sẽ hoạt động tại `https://philipsgn.github.io/vn-invoice-extractor/` và liên kết trực tiếp tới Live App trên Hugging Face Spaces (`https://<YOUR_HF_USER>-vnextract.hf.space/`).
+Filesystem của Space không bền vững. Chỉ dùng dữ liệu demo; không tải lên submissions Pilot RQ3 hoặc chứng từ doanh nghiệp nhạy cảm. Xuất dữ liệu cần giữ trước khi Space rebuild hoặc reset.
 
----
+## 4. Bật GitHub Pages
 
-## Bước 4: Kiểm tra Khởi động & Healthcheck
-1. Theo dõi tab **Logs** trên Space (~4–6 phút cho lần build Docker đầu tiên).
-2. Khi log báo `Listening at: http://0.0.0.0:7860`, truy cập:
-   - Giao diện chính: `https://<YOUR_HF_USER>-vnextract.hf.space/`
-   - Kiểm tra sức khỏe hệ thống: `https://<YOUR_HF_USER>-vnextract.hf.space/api/v1/health`
+Trong GitHub repository, vào **Settings → Pages → Build and deployment → Deploy from a branch**, chọn branch `main` và thư mục `/docs`. Landing page tĩnh tiếp tục trỏ tới Space Gradio.
 
----
+## 5. Kiểm tra live
 
-## Lưu ý Quan trọng về Dữ liệu trên Gói Miễn phí
-- Space miễn phí sẽ ngủ sau 48 giờ không có truy cập và **reset ổ đĩa container khi bạn nhấn Rebuild / Push code mới**.
-- Trước khi push bản cập nhật lớn, hãy chạy sao lưu dữ liệu qua `python scripts/backup.py --backup` hoặc lưu trữ file xuất MISA định kỳ về máy.
-- Khi doanh nghiệp vận hành chính thức 24/7 với dữ liệu dài hạn, có thể gắn **Persistent Storage** của HF Spaces hoặc triển khai cùng `Dockerfile` / `gunicorn` này lên máy chủ Linux nội bộ của công ty.
+1. Chờ build Space và log khởi động hoàn tất.
+2. Mở `https://<owner>-<space-name>.hf.space/api/v1/health`, xác nhận HTTP 200 và trạng thái healthy.
+3. Mở URL gốc, kiểm tra đăng nhập demo, workspace UI, cookie và các API cùng origin.
+4. Mở Space root, đăng nhập và chạy một mẫu demo được phép qua luồng Flask; thao tác này phải hoàn tất qua ZeroGPU. Kiểm tra `/_zerogpu` để xác nhận host Gradio hoạt động.
+5. Kiểm tra GitHub Pages cùng browser console để phát hiện CORS, Mixed Content, cookie hoặc asset lỗi.
+
+Với vận hành liên tục và dữ liệu nghiệp vụ bền vững, triển khai Flask trên máy chủ do doanh nghiệp quản lý có storage lâu dài. Space ZeroGPU miễn phí là môi trường demo có quota và filesystem tạm thời.

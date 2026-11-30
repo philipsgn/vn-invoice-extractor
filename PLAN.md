@@ -102,6 +102,7 @@ gantt
   - [x] Nâng cấp Explorer thành bảng Full-Width zero-overflow + Hover Actions + Slide-Over Preview Drawer, 4 thẻ KPI chỉ đếm số lượng chứng từ.
   - [x] Hợp nhất cây thư mục theo mô hình Google Drive (`Tất cả tài liệu` + `Thư mục con` trong khối `Hồ sơ tài liệu`), bộ đếm đệ quy & live badge sync, bỏ tạo sẵn 2 thư mục trống gây nhầm lẫn và chuẩn hóa RBAC `accountant` theo `AGENTS.md` (ADR-028).
   - [x] Đóng gói Production cho Hugging Face Spaces miễn phí (`Dockerfile`, `requirements-prod.txt`, `ProxyFix`, `deploy/HF_DEPLOY_GUIDE.md`, ADR-027); kiểm chứng toàn bộ bộ test tự động 100% xanh.
+  - [x] Bổ sung đường deploy Gradio SDK + ZeroGPU giữ nguyên Flask modular monolith (`deploy/hf_space_app.py`, `deploy/requirements-zerogpu.txt`, `deploy/prepare_hf_deploy.ps1`, ADR-035); ZeroGPU Space phải chọn hardware thủ công trong Settings.
 
 - [x] **Prompt 12: MVP 1 — Regulation-Aware Rule Pack 2026 (ADR-030) & Đồng bộ Sprint Tuân thủ (2026-11-27)**:
   - [x] Xây dựng nguồn chân lý duy nhất `src/rules/rule_pack.py` (không chồng lấn hiệu lực) cho GTGT (20tr TT 219 `< 01/07/2025`, 5tr Luật 48/2024 & NĐ 181/2025 `>= 01/07/2025`, theo dõi trả chậm NĐ 144/2026 `>= 20/06/2026`), TNDN (NĐ 320/2025 & TT 20/2026 `>= 15/12/2025`), HĐĐT (NĐ 123/70 `< 01/07/2026`, Luật 108/NĐ 254/TT 91 `>= 01/07/2026`), tách bạch `KCT` khỏi `0%` & `MISSING_DATA`, và chuyển `NEEDS_REVIEW` khi thiếu/sai định dạng ngày.

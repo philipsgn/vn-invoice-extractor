@@ -1,83 +1,90 @@
-﻿param(
-    [string]$HfUser = "philipsgn",
-    [string]$SpaceName = "vnextract",
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string]$HfUser,
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string]$SpaceName,
     [string]$Branch = "hf-space"
 )
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "=== VNExtract: Prepare Hugging Face Spaces Branch ($Branch) ===" -ForegroundColor Cyan
+Write-Host "=== VNExtract: Prepare Gradio / ZeroGPU Space branch ($Branch) ===" -ForegroundColor Cyan
 
-# 1. Ensure clean main working tree
-$dirty = git status --porcelain --untracked-files=no
-if ($dirty) {
-    Write-Error "Working tree is not clean. Commit or stash changes on main first."
-    exit 1
-}
+# 1. Require a clean main checkout so the deployment commit is reproducible.
+$dirty = git status --porcelain
+if ($LASTEXITCODE -ne 0) { throw "Unable to inspect Git working tree." }
+if ($dirty) { throw "Working tree is not clean. Commit or stash changes on main first." }
+$currentBranch = (git branch --show-current).Trim()
+if ($currentBranch -ne "main") { throw "Run this script from main (current branch: $currentBranch)." }
 
-# 2. Check Git LFS
+# 2. Check Git LFS and model artifacts before switching branches.
 git lfs version | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Git LFS is required (`git lfs install`)."
-    exit 1
-}
-
-# 3. Verify local model weights exist
+if ($LASTEXITCODE -ne 0) { throw "Git LFS is required (git lfs install)." }
 $reqPaths = @(
     "models/layoutlmv3_all_in_one/model.safetensors",
     "models/vietocr/vgg_transformer.pth"
 )
 foreach ($p in $reqPaths) {
-    if (-not (Test-Path $p)) {
-        Write-Error "Missing required model weight: $p"
-        exit 1
-    }
+    if (-not (Test-Path $p)) { throw "Missing required model weight: $p" }
 }
 
-$origBranch = (git rev-parse --abbrev-ref HEAD).Trim()
-
-try {
-    # 4. Recreate clean deploy branch from current HEAD
-    git checkout -B $Branch
-    git lfs install
-
-    # 5. Track model weights with Git LFS on this deploy branch only
-    git lfs track "models/**/*.safetensors" "models/**/*.bin" "models/**/*.pth"
-    git add .gitattributes
-
-    # 6. Prepend HF Spaces YAML frontmatter to README.md on deploy branch
-    $readmePath = "README.md"
-    $readmeContent = Get-Content -Path $readmePath -Raw -Encoding UTF8
-    if (-not $readmeContent.StartsWith("---`n")) {
-        $yamlHeader = @"
+$origBranch = $currentBranch
+$hfUrl = "https://huggingface.co/spaces/$HfUser/$SpaceName"
+$readmePath = "README.md"
+$readmeContent = Get-Content -Path $readmePath -Raw -Encoding UTF8
+$body = $readmeContent
+if ($readmeContent.StartsWith("---")) {
+    $end = [regex]::Match($readmeContent, "(?m)^---\s*$", [System.Text.RegularExpressions.RegexOptions]::None)
+    if ($end.Success) {
+        $second = [regex]::Match($readmeContent.Substring($end.Index + $end.Length), "(?m)^---\s*$")
+        if ($second.Success) {
+            $bodyStart = $end.Index + $end.Length + $second.Index + $second.Length
+            $body = $readmeContent.Substring($bodyStart).TrimStart("`r", "`n")
+        }
+    }
+}
+$spaceHeader = @"
 ---
 title: VNExtract
-emoji: 📄
 colorFrom: teal
 colorTo: emerald
-sdk: docker
-app_port: 7860
+sdk: gradio
+python_version: 3.10.13
+app_file: deploy/hf_space_app.py
 ---
 
 "@
-        [System.IO.File]::WriteAllText((Resolve-Path $readmePath), $yamlHeader + $readmeContent, [System.Text.UTF8Encoding]::new($false))
-    }
 
-    # 7. Force-add only runtime model weights (excluding qwen_gguf if not needed)
-    git add -f models/layoutlmv3_all_in_one models/vietocr README.md
-    git commit -m "Package VNExtract HF Spaces deploy branch (LFS weights + YAML header)"
+try {
+    # Recreate the deployment branch from main; this does not push anything.
+    git checkout -B $Branch
+    if ($LASTEXITCODE -ne 0) { throw "Could not create/switch to $Branch." }
 
-    # 8. Configure hf remote if missing
-    $hfUrl = "https://huggingface.co/spaces/$HfUser/$SpaceName"
+    git lfs install
+    if ($LASTEXITCODE -ne 0) { throw "git lfs install failed." }
+    git lfs track "models/**/*.safetensors" "models/**/*.bin" "models/**/*.pth"
+    if ($LASTEXITCODE -ne 0) { throw "Could not configure Git LFS patterns." }
+
+    [System.IO.File]::WriteAllText((Resolve-Path $readmePath), $spaceHeader + $body, [System.Text.UTF8Encoding]::new($false))
+    Copy-Item -LiteralPath "deploy/requirements-zerogpu.txt" -Destination "requirements.txt" -Force
+
+    git add .gitattributes
+    git add -f README.md requirements.txt deploy/hf_space_app.py deploy/requirements-zerogpu.txt
+    git add -f models/layoutlmv3_all_in_one models/vietocr
+    if ($LASTEXITCODE -ne 0) { throw "Could not stage Gradio Space files and model weights." }
+    git commit -m "Package VNExtract Gradio ZeroGPU Space"
+    if ($LASTEXITCODE -ne 0) { throw "Could not commit the Gradio Space branch." }
+
     $remotes = git remote
-    if ($remotes -contains "hf") {
-        git remote set-url hf $hfUrl
-    } else {
-        git remote add hf $hfUrl
-    }
+    if ($remotes -contains "hf") { git remote set-url hf $hfUrl }
+    else { git remote add hf $hfUrl }
+    if ($LASTEXITCODE -ne 0) { throw "Could not configure the Hugging Face remote." }
 
-    Write-Host "`n[OK] Branch '$Branch' ready! Run the command below to push to Hugging Face Spaces:" -ForegroundColor Green
-    Write-Host "     git push hf $Branch`:main --force" -ForegroundColor Yellow
+    Write-Host "`n[OK] Branch '$Branch' is ready for a Gradio Space with ZeroGPU selected in Space Settings." -ForegroundColor Green
+    Write-Host "     Review the branch, then push with: git push hf $Branch`:main --force" -ForegroundColor Yellow
 }
 finally {
     git checkout $origBranch | Out-Null

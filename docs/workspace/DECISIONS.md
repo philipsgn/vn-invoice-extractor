@@ -549,3 +549,16 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
   2. **Đồng bộ Tài liệu & Đóng gói `v2.0.0-rc1`**: Đồng nhất toàn bộ bộ tài liệu chuẩn về mốc `2026-11-30`, gắn nhãn lịch sử cho `CURRENT_STATE.md`, chuẩn hóa tiêu đề `VNExtract` cho `start_local.bat`/`start_local.ps1`, đưa toàn bộ tài liệu, rule/workflow `.agents/`, `deploy/`, `Dockerfile`, `requirements-prod.txt`, `scripts/`, `docs/screenshots/`, `kaggle/` lên Git, và khôi phục các tệp temp bị sửa/xóa cục bộ.
   3. **Điều kiện Tag Release `v2.0.0`**: Giữ mốc `v2.0.0-rc1` cho tới khi hoàn tất phiên chấm **Pilot RQ3 với người dùng thật** trên `data/pilot_rq3.db`, chạy `scripts/eval_rq3_user_study.py score-pilot --pilot-db ...` ở chế độ strict, cập nhật số liệu RQ3 thực tế vào báo cáo và tái chạy trọn bộ 5 cổng QA trước khi gắn tag `v2.0.0`.
 - **Hệ quả**: Kho mã nguồn `origin/main` phản ánh đầy đủ 100% sản phẩm Local-first và Docker/HF Spaces, sẵn sàng cho phiên Pilot RQ3 người dùng thật và phát hành chính thức `v2.0.0`.
+
+
+---
+
+## ADR-035: Hugging Face Gradio / ZeroGPU Host cho Flask Monolith
+
+- **Bối cảnh**: Hugging Face Space miễn phí mà chủ dự án có thể chọn là ZeroGPU; ZeroGPU chỉ tương thích với Gradio SDK. VNExtract hiện là Flask modular monolith, còn gói Docker và `requirements-prod.txt` pin PyTorch 2.1 nên không thể đưa nguyên trạng lên Space ZeroGPU. Landing page tĩnh vẫn được phục vụ độc lập qua GitHub Pages.
+- **Quyết định**:
+  1. Chọn **Gradio SDK + ZeroGPU** cho Space chạy ứng dụng; không dùng Static cho app backend.
+  2. Giữ Flask app và toàn bộ route/UI hiện tại ở `/` bằng WSGI mount trong ASGI host; mount Gradio demo tại `/_zerogpu` để ZeroGPU nhận diện event handler.
+  3. Dùng entrypoint và dependency file riêng cho Space; không cài đè PyTorch/torchvision do Gradio ZeroGPU runtime quản lý và yêu cầu nhánh PyTorch 2.8+ được hỗ trợ. Import `spaces` trước PyTorch, đặt All-in-One/VietOCR trên CUDA ở startup theo cơ chế ZeroGPU, và giới hạn PyTorch CPU threads ở 2.
+  4. Giữ dữ liệu SQLite của Space là dữ liệu demo tạm thời; không đưa DB Pilot RQ3 hoặc submissions vào nhánh deploy.
+- **Hệ quả**: Bảo toàn chức năng Flask hiện có trong cùng origin, đồng thời dùng được ZeroGPU cho inference theo quota. Free ZeroGPU có giới hạn tài khoản/quota và không thay thế máy chủ sản xuất có lưu trữ bền vững. ADR này thay thế hướng dẫn Docker Space trước đó; `Dockerfile`/`requirements-prod.txt` vẫn dành cho host Docker/VPS có trả phí hoặc tự quản lý.

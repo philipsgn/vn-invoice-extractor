@@ -1,0 +1,111 @@
+"""Gradio SDK host for the complete Flask VNExtract application on HF ZeroGPU.
+
+The existing Flask application stays mounted at `/`, preserving its UI, auth,
+API routes, cookies, and health endpoint. A small Gradio runtime panel is mounted at
+`/_zerogpu` so the Space is a real Gradio SDK app and ZeroGPU can discover a
+GPU-decorated event; document processing remains behind Flask auth/RBAC.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+# Clamp the process before importing ZeroGPU, torch, or the Flask application.
+os.environ["OMP_NUM_THREADS"] = "2"
+os.environ["MKL_NUM_THREADS"] = "2"
+os.environ["OPENBLAS_NUM_THREADS"] = "2"
+os.environ["NUMEXPR_NUM_THREADS"] = "2"
+os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
+os.environ.setdefault("VNEXTRACT_ENV", "production")
+os.environ.setdefault("VNEXTRACT_AUTO_SEED", "1")
+os.environ["DEVICE"] = "cuda"
+os.environ.setdefault("PORT", "7860")
+
+# ZeroGPU must patch torch before any application import loads torch.
+import spaces
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+import torch
+
+torch.set_num_threads(2)
+try:
+    if torch.get_num_interop_threads() != 2:
+        torch.set_num_interop_threads(2)
+except Exception:
+    pass
+
+import gradio as gr
+from fastapi import FastAPI
+from starlette.middleware.wsgi import WSGIMiddleware
+
+from inference.web_app import app as flask_module
+
+# ZeroGPU expects model placement on CUDA during startup (CUDA emulation is
+# active outside decorated calls). PaddleOCR itself remains CPU-backed.
+model_manager = flask_module.ModelManager.get()
+model_manager.load(flask_module.logger)
+_pipeline_impl = flask_module.run_full_pipeline
+
+
+def _execute_pipeline(image_bytes: bytes, filename: str, enable_cloud_ai: bool = False) -> dict[str, Any]:
+    return _pipeline_impl(
+        image_bytes=image_bytes,
+        filename=filename,
+        log=flask_module.logger,
+        met=flask_module.metrics,
+        enable_cloud_ai=enable_cloud_ai,
+    )
+
+
+@spaces.GPU(duration=60)
+def _flask_zero_gpu_pipeline(image_bytes: bytes, filename: str, enable_cloud_ai: bool = False) -> dict[str, Any]:
+    """Run Flask extraction requests inside a scheduled ZeroGPU allocation."""
+    return _execute_pipeline(image_bytes, filename, enable_cloud_ai)
+
+
+def _flask_pipeline_adapter(
+    image_bytes: bytes,
+    filename: str,
+    log: Any = None,
+    met: Any = None,
+    enable_cloud_ai: bool = False,
+) -> dict[str, Any]:
+    # Pass only serializable values across ZeroGPU's worker boundary. The Flask
+    # logger and metrics collector are resolved in the worker from module state.
+    return _flask_zero_gpu_pipeline(image_bytes, filename, enable_cloud_ai)
+
+
+flask_module.run_full_pipeline = _flask_pipeline_adapter
+
+
+@spaces.GPU(duration=1)
+def _gpu_runtime_check() -> str:
+    """Registered ZeroGPU event; business extraction stays behind Flask auth."""
+    return "ZeroGPU host ready. Sign in at the Space root to process documents."
+
+
+with gr.Blocks(title="VNExtract ZeroGPU host") as zerogpu_demo:
+    gr.Markdown(
+        "## VNExtract ZeroGPU host\n"
+        "The full application is at the Space root. Document uploads and "
+        "inference use the existing Flask authentication and workspace checks."
+    )
+    runtime_status = gr.Textbox(label="Runtime", visible=False)
+    runtime_check = gr.Button("Runtime check", visible=False)
+    runtime_check.click(fn=_gpu_runtime_check, outputs=runtime_status)
+
+
+
+host = FastAPI()
+host = gr.mount_gradio_app(host, zerogpu_demo, path="/_zerogpu", max_file_size="50mb")
+# Mount Flask last as the catch-all so the current Flask UI/API remains at `/`.
+host.mount("/", WSGIMiddleware(flask_module.app))
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(host, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")), access_log=False)
