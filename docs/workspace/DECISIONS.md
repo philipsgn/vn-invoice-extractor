@@ -570,3 +570,11 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
 - **Bối cảnh**: Hugging Face Space `VNExtract` được tạo ở chế độ công khai. Snapshot triển khai ban đầu chứa ảnh hóa đơn đã chuẩn hóa, JSON trích xuất, bộ dữ liệu benchmark và thông tin xác thực Pilot RQ3; các dữ liệu này không cần thiết để chạy ứng dụng và không được công bố ra ngoài.
 - **Quyết định**: Script tạo nhánh `hf-space` loại dữ liệu hóa đơn, JSON trích xuất, SQLite, credentials, Pilot RQ3/submissions, benchmark, ảnh chụp giao diện và báo cáo/tài liệu nội bộ. Nhánh chỉ giữ mã ứng dụng, cấu hình chạy, tài nguyên giao diện cần thiết và model weights. Space chạy dữ liệu demo tạm thời; không dùng để xử lý chứng từ doanh nghiệp thật.
 - **Hệ quả**: Bản deploy công khai giảm nguy cơ rò rỉ dữ liệu và không làm thay đổi các bản dữ liệu/benchmark trong `main`. Dùng máy chủ riêng có storage lâu dài nếu cần xử lý dữ liệu thật.
+
+---
+
+## ADR-037: Tương thích dependency và mã hóa log cho ZeroGPU
+
+- **Bối cảnh**: Space ban đầu chọn Gradio 6.32, yêu cầu `huggingface_hub>=1.16`, xung đột với `transformers==4.36.2` (`huggingface_hub<1`). Sau khi ghim Gradio 5.49.1, app khởi động nhưng VietOCR/gdown thất bại vì môi trường thiếu `pkg_resources` (đã bị loại khỏi setuptools 81+); log OCR tiếng Việt cũng yêu cầu UTF-8.
+- **Quyết định**: Chỉ trong gói ZeroGPU, ghim Gradio 5.49.1 qua Space metadata và `setuptools<81` qua `deploy/requirements-zerogpu.txt`. Cấu hình stdout/stderr UTF-8 trong host entrypoint; giữ nguyên `requirements.txt` local và dependency production.
+- **Hệ quả**: Dependency của app local không đổi; Space dùng một bộ tương thích riêng. Cần xác nhận lại resolver và startup qua build live.

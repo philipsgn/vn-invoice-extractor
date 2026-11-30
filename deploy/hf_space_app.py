@@ -12,6 +12,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# Keep OCR logs and error messages readable for Vietnamese text on Spaces.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 # Clamp the process before importing ZeroGPU, torch, or the Flask application.
 os.environ["OMP_NUM_THREADS"] = "2"
 os.environ["MKL_NUM_THREADS"] = "2"

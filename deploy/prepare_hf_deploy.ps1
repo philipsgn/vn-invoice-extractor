@@ -52,6 +52,7 @@ title: VNExtract
 colorFrom: green
 colorTo: blue
 sdk: gradio
+sdk_version: 5.49.1
 python_version: 3.10.13
 app_file: deploy/hf_space_app.py
 ---

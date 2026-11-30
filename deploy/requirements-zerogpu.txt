@@ -4,6 +4,7 @@
 # PyTorch 2.8+ runtime and the Gradio base image supplies the matching build.
 Flask==3.0.3
 Werkzeug==3.0.3
+setuptools<81
 psutil==5.9.8
 PyMuPDF==1.23.8
 python-docx==1.1.2
