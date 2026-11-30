@@ -31,6 +31,47 @@ from src.rag.kb_service import KBService
 from src.services.auth_service import AuthService
 
 
+def _upsert_demo_accounts(cur):
+    demo_users = (
+        ("usr_admin_default", "admin@vnextract.vn", "Admin@2026!", "Quản trị viên", "admin"),
+        ("usr_demo_chief", "chief@vnextract.vn", "Chief@2026!", "Kế toán trưởng", "chief"),
+        ("usr_demo_accountant", "accountant@vnextract.vn", "Accountant@2026!", "Kế toán viên", "accountant"),
+    )
+    for user_id, email, password, full_name, role in demo_users:
+        valid, reason = AuthService.validate_password_strength(password)
+        if not valid:
+            raise ValueError(f"Invalid configured demo password for {email}: {reason}")
+        cur.execute("""
+            INSERT INTO users (id, email, password_hash, full_name, avatar_url, role)
+            VALUES (?, ?, ?, ?, '', ?)
+            ON CONFLICT(id) DO UPDATE SET email=excluded.email,
+                password_hash=excluded.password_hash, full_name=excluded.full_name, role=excluded.role
+        """, (user_id, email, AuthService.hash_password(password), full_name, role))
+
+    cur.execute("""
+        INSERT OR IGNORE INTO workspaces (id, name, slug, description, owner_id)
+        VALUES ('ws_default', 'Q4 Financial Audits', 'q4-financial-audits',
+                'Không gian kiểm toán hóa đơn GTGT chuẩn hóa Phase 2', 'usr_admin_default')
+    """)
+    for member_id, user_id, role in (
+        ("mem_default", "usr_admin_default", "admin"),
+        ("mem_demo_chief", "usr_demo_chief", "chief"),
+        ("mem_demo_accountant", "usr_demo_accountant", "accountant"),
+    ):
+        cur.execute("""
+            INSERT INTO memberships (id, workspace_id, user_id, role)
+            VALUES (?, 'ws_default', ?, ?)
+            ON CONFLICT(workspace_id, user_id) DO UPDATE SET role=excluded.role
+        """, (member_id, user_id, role))
+
+
+def ensure_demo_accounts():
+    """Repair demo credentials and workspace membership without resetting sample data."""
+    run_migrations()
+    with get_db_cursor(commit=True) as cur:
+        _upsert_demo_accounts(cur)
+
+
 def seed_demo():
     run_migrations()
 
@@ -62,37 +103,8 @@ def seed_demo():
         cur.execute("DELETE FROM rag_chunks WHERE workspace_id = 'ws_default'")
         cur.execute("DELETE FROM audit_log WHERE workspace_id = 'ws_default'")
 
-        # Ensure public demo accounts have valid, strength-checked password hashes.
-        demo_users = (
-            ("usr_admin_default", "admin@vnextract.vn", "Admin@2026!", "Quản trị viên", "admin"),
-            ("usr_demo_chief", "chief@vnextract.vn", "Chief@2026!", "Kế toán trưởng", "chief"),
-            ("usr_demo_accountant", "accountant@vnextract.vn", "Accountant@2026!", "Kế toán viên", "accountant"),
-        )
-        for user_id, email, password, full_name, role in demo_users:
-            valid, reason = AuthService.validate_password_strength(password)
-            if not valid:
-                raise ValueError(f"Invalid configured demo password for {email}: {reason}")
-            cur.execute("""
-                INSERT INTO users (id, email, password_hash, full_name, avatar_url, role)
-                VALUES (?, ?, ?, ?, '', ?)
-                ON CONFLICT(id) DO UPDATE SET email=excluded.email,
-                    password_hash=excluded.password_hash, full_name=excluded.full_name, role=excluded.role
-            """, (user_id, email, AuthService.hash_password(password), full_name, role))
-        cur.execute("""
-            INSERT OR IGNORE INTO workspaces (id, name, slug, description, owner_id)
-            VALUES ('ws_default', 'Q4 Financial Audits', 'q4-financial-audits',
-                    'Không gian kiểm toán hóa đơn GTGT chuẩn hóa Phase 2', 'usr_admin_default')
-        """)
-        for member_id, user_id, role in (
-            ("mem_default", "usr_admin_default", "admin"),
-            ("mem_demo_chief", "usr_demo_chief", "chief"),
-            ("mem_demo_accountant", "usr_demo_accountant", "accountant"),
-        ):
-            cur.execute("""
-                INSERT INTO memberships (id, workspace_id, user_id, role)
-                VALUES (?, 'ws_default', ?, ?)
-                ON CONFLICT(workspace_id, user_id) DO UPDATE SET role=excluded.role
-            """, (member_id, user_id, role))
+        # Ensure public demo accounts have valid hashes and workspace memberships.
+        _upsert_demo_accounts(cur)
 
         # 2. Create demo folders
         folders = [

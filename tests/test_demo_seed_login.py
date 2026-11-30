@@ -18,8 +18,14 @@ def test_auto_seed_creates_login_ready_demo_accounts(tmp_path):
     code = r"""
 import sys
 sys.path.extend(['inference/web_app', '.'])
+from src.database import run_migrations, get_db_cursor
+run_migrations()
+with get_db_cursor() as cur:
+    cur.execute("UPDATE users SET email='tanphat@example.com', password_hash='dummy_hash' WHERE id='usr_admin_default'")
+    cur.execute("INSERT OR IGNORE INTO workspaces (id,name,slug,description,owner_id) VALUES ('ws_default','Legacy Demo','legacy-demo','Existing Space data','usr_admin_default')")
+    cur.execute("INSERT OR IGNORE INTO memberships (id,workspace_id,user_id,role) VALUES ('mem_default','ws_default','usr_admin_default','admin')")
+    cur.execute("INSERT INTO documents (id,workspace_id,filename,file_path,file_size,mime_type,file_hash,doc_type,page_count,status) VALUES ('existing_doc','ws_default','existing.pdf','existing.pdf',1,'application/pdf','existing-hash','invoice_image',1,'uploaded')")
 from app import app
-from src.database import get_db_cursor
 client = app.test_client()
 accounts = [
     ('admin@vnextract.vn', 'Admin@2026!', 'admin'),
@@ -29,6 +35,8 @@ accounts = [
 with get_db_cursor(commit=False) as cur:
     memberships = cur.execute("SELECT COUNT(*) AS n FROM memberships WHERE workspace_id='ws_default'").fetchone()['n']
 assert memberships == 3, memberships
+with get_db_cursor(commit=False) as cur:
+    assert cur.execute("SELECT COUNT(*) FROM documents WHERE id='existing_doc'").fetchone()[0] == 1
 for email, password, role in accounts:
     response = client.post('/api/v1/auth/login', json={'email': email, 'password': password})
     assert response.status_code == 200, (email, response.status_code, response.get_json())
