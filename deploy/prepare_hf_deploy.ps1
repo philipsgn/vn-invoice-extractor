@@ -59,22 +59,29 @@ app_file: deploy/hf_space_app.py
 "@
 
 try {
-    # Recreate the deployment branch from main; this does not push anything.
-    git checkout -B $Branch
-    if ($LASTEXITCODE -ne 0) { throw "Could not create/switch to $Branch." }
+    # Use a root commit so legacy binary blobs from the main history are not sent
+    # to Spaces. The current snapshot still contains the complete Flask app.
+    git show-ref --verify --quiet "refs/heads/$Branch"
+    if ($LASTEXITCODE -eq 0) {
+        git branch -D $Branch
+        if ($LASTEXITCODE -ne 0) { throw "Could not replace the previous local $Branch." }
+    }
+    git checkout --orphan $Branch
+    if ($LASTEXITCODE -ne 0) { throw "Could not create orphan deployment branch $Branch." }
 
     git lfs install
     if ($LASTEXITCODE -ne 0) { throw "git lfs install failed." }
-    git lfs track "models/**/*.safetensors" "models/**/*.bin" "models/**/*.pth"
+    git lfs track "models/**/*.safetensors" "models/**/*.bin" "models/**/*.pth" "*.png" "*.jpg" "*.jpeg"
     if ($LASTEXITCODE -ne 0) { throw "Could not configure Git LFS patterns." }
 
     [System.IO.File]::WriteAllText((Resolve-Path $readmePath), $spaceHeader + $body, [System.Text.UTF8Encoding]::new($false))
     Copy-Item -LiteralPath "deploy/requirements-zerogpu.txt" -Destination "requirements.txt" -Force
 
-    git add .gitattributes
+    git add -A
+    git rm -r --cached --ignore-unmatch inference/results
     git add -f README.md requirements.txt deploy/hf_space_app.py deploy/requirements-zerogpu.txt
     git add -f models/layoutlmv3_all_in_one models/vietocr
-    if ($LASTEXITCODE -ne 0) { throw "Could not stage Gradio Space files and model weights." }
+    if ($LASTEXITCODE -ne 0) { throw "Could not stage the Gradio app and LFS artifacts." }
     git commit -m "Package VNExtract Gradio ZeroGPU Space"
     if ($LASTEXITCODE -ne 0) { throw "Could not commit the Gradio Space branch." }
 
