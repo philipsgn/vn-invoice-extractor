@@ -51,7 +51,7 @@ python scripts/eval_rq3_user_study.py score-pilot --manifest pilot/rq3_heldout_v
 python scripts/eval_rq3_user_study.py analyze --dry-run
 ```
 
-Analyzer đối chiếu claim theo văn bản chuẩn hóa và ánh xạ `ordinal` chuẩn hóa từ DB (`1-based` → `0-based`), kiểm tra `review_status` trong DB phải khác `pending` trước khi đọc phán quyết 3 lớp (`human_verdict` JSON hoặc thẻ `[HUMAN_VERDICT:...]`), và từ chối mặc định mọi batch thiếu/thừa lượt ngoài lịch (`missing > 0` hoặc `extra > 0`), mọi claim `pending` hay `needs_edit` chưa gắn phán quyết 3 lớp (trừ khi truyền `--allow-incomplete`). Chênh lệch Treatment − Control được tính ở cấp người tham gia cho thời gian, lỗi còn sót, báo động nhầm, `nav_clicks`, `NASA-TLX` và kiểm định Wilcoxon signed-rank hai phía. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
+Analyzer đối chiếu claim theo văn bản chuẩn hóa và ánh xạ `ordinal` chuẩn hóa từ DB (`1-based` → `0-based`), từ chối ngay nếu đường dẫn `--pilot-db` không tồn tại trên đĩa, bắt buộc mọi claim Treatment dưới chế độ chuẩn (`strict_complete=True`) phải có `--pilot-db` hợp lệ cùng bản ghi DB tương ứng có `review_status != pending` trước khi đọc phán quyết 3 lớp (`human_verdict` JSON hoặc thẻ `[HUMAN_VERDICT:...]`), và từ chối mọi batch thiếu/thừa lượt ngoài lịch (`missing > 0` hoặc `extra > 0`) hoặc `needs_edit` chưa gắn phán quyết 3 lớp (trừ khi truyền `--allow-incomplete`). Chênh lệch Treatment − Control được tính ở cấp người tham gia cho thời gian, lỗi còn sót, báo động nhầm, `nav_clicks`, `NASA-TLX` và kiểm định Wilcoxon signed-rank hai phía. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
 
 ---
 

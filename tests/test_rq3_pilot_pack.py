@@ -416,6 +416,68 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
                 pilot_db_path=pilot_db,
                 strict_complete=True,
             )
+
+        # Even if JSON Treatment files carry full 3-class claims, strict mode MUST fail on:
+        # (a) non-existent --pilot-db path, (b) omitted --pilot-db, (c) DB missing 1/192 claim rows
+        full_json_sub_dir = tmp_path / "full_json_subs"
+        full_json_sub_dir.mkdir()
+        for f in sub_files:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            if data["condition"] == "treatment_workslop_guard":
+                for sr in data["scenario_reviews"]:
+                    sid = manifest["packet_code_to_scenario"][sr["scenario_id"]]
+                    sr["claims"] = [
+                        {"ordinal": i, "human_verdict": g["gold_verdict"]}
+                        for i, g in enumerate(manifest["scenarios"][sid]["gold_claims"])
+                    ]
+            (full_json_sub_dir / f.name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        full_json_files = sorted(full_json_sub_dir.glob("*.json"))
+
+        # (a) Non-existent --pilot-db MUST raise FileNotFoundError (and non-zero CLI exit)
+        missing_db = tmp_path / "does_not_exist.db"
+        with pytest.raises(FileNotFoundError, match="does not exist"):
+            rq3_eval.score_pilot_submissions(
+                pilot_dir / "pilot_manifest_organizer.json",
+                full_json_files,
+                pilot_db_path=missing_db,
+                strict_complete=True,
+            )
+        assert rq3_eval.main([
+            "score-pilot",
+            "--manifest", str(pilot_dir / "pilot_manifest_organizer.json"),
+            "--submissions-dir", str(full_json_sub_dir),
+            "--pilot-db", str(missing_db),
+        ]) == 2
+
+        # (b) Omitted --pilot-db MUST raise ValueError in strict_complete=True
+        with pytest.raises(ValueError, match="requires --pilot-db"):
+            rq3_eval.score_pilot_submissions(
+                pilot_dir / "pilot_manifest_organizer.json",
+                full_json_files,
+                pilot_db_path=None,
+                strict_complete=True,
+            )
+
+        # (c) DB missing 1/192 claim record MUST raise ValueError in strict_complete=True (no JSON fallback)
+        with sqlite3.connect(str(pilot_db)) as conn:
+            conn.execute("UPDATE document_claims SET review_status = 'confirmed', review_note = '[HUMAN_VERDICT:Supported]' WHERE review_status != 'confirmed'")
+            conn.execute("DELETE FROM document_claims WHERE id = (SELECT id FROM document_claims LIMIT 1)")
+            conn.commit()
+        with pytest.raises(ValueError, match="Missing Treatment claim record in pilot DB"):
+            rq3_eval.score_pilot_submissions(
+                pilot_dir / "pilot_manifest_organizer.json",
+                full_json_files,
+                pilot_db_path=pilot_db,
+                strict_complete=True,
+            )
+        allow_missing_row = rq3_eval.score_pilot_submissions(
+            pilot_dir / "pilot_manifest_organizer.json",
+            full_json_files,
+            pilot_db_path=pilot_db,
+            strict_complete=False,
+        )
+        assert allow_missing_row["batch_complete"] is False
+        assert allow_missing_row["db_missing_treatment_claims"] == 1
     finally:
         db_mod.reset_connection()
         db_mod.DB_PATH = orig_db_path

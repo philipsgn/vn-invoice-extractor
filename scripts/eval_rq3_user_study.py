@@ -488,7 +488,12 @@ def score_pilot_submissions(
     truth_by_id: Dict[str, Dict[str, Any]] = manifest["scenarios"]
     packet_to_scenario: Dict[str, str] = manifest.get("packet_code_to_scenario", {})
     iaa_ids = set(manifest.get("iaa_scenario_ids", []))
-    db_by_idx, db_by_text = _load_db_treatment_reviews(pilot_db_path) if pilot_db_path else ({}, {})
+    if pilot_db_path is not None:
+        if not pilot_db_path.is_file():
+            raise FileNotFoundError(f"Specified pilot DB does not exist: {pilot_db_path}")
+        db_by_idx, db_by_text = _load_db_treatment_reviews(pilot_db_path)
+    else:
+        db_by_idx, db_by_text = {}, {}
 
     parsed_logs: List[Dict[str, Any]] = []
     iaa_votes_by_cond: Dict[str, Dict[Tuple[str, int], List[Tuple[str, str]]]] = {
@@ -496,6 +501,7 @@ def score_pilot_submissions(
         "treatment": {},
     }
     seen_pairs: Dict[Tuple[str, str, str], Path] = {}
+    db_missing_treatment_claims = 0
 
     for sub_path in submissions:
         sub = json.loads(sub_path.read_text(encoding="utf-8"))
@@ -504,6 +510,10 @@ def score_pilot_submissions(
         norm_cond = {"control_manual": "control", "treatment_workslop_guard": "treatment"}.get(raw_cond, raw_cond)
         if norm_cond not in ("control", "treatment"):
             raise ValueError(f"Unknown condition {raw_cond!r} in {sub_path}")
+        if strict_complete and norm_cond == "treatment" and pilot_db_path is None:
+            raise ValueError(
+                f"Strict Treatment scoring requires --pilot-db with DB claim review evidence ({sub_path})."
+            )
         tlx_mean = _extract_nasa_tlx_mean(sub)
         for item in sub.get("scenario_reviews", []):
             raw_sid = str(item.get("scenario_id") or "")
@@ -525,11 +535,16 @@ def score_pilot_submissions(
             total_sup = 0
             for idx, gold in enumerate(gold_claims):
                 norm_gt = _norm_claim_text(gold.get("claim_text"))
-                db_row = (
-                    (db_by_text.get((pid, sid, norm_gt)) or db_by_idx.get((pid, sid, idx)))
-                    if norm_cond == "treatment" and pilot_db_path is not None
-                    else None
-                )
+                db_row = None
+                if norm_cond == "treatment" and pilot_db_path is not None:
+                    db_row = db_by_text.get((pid, sid, norm_gt)) or db_by_idx.get((pid, sid, idx))
+                    if db_row is None:
+                        db_missing_treatment_claims += 1
+                        if strict_complete:
+                            raise ValueError(
+                                f"Missing Treatment claim record in pilot DB ({pid}/{sid}#claim{idx}): "
+                                f"DB coverage is required in strict mode."
+                            )
                 c_sub = (
                     claim_by_text.get(norm_gt)
                     or claim_map.get(idx)
@@ -637,11 +652,12 @@ def score_pilot_submissions(
         "dataset_version": manifest.get("dataset_version"),
         "dataset_hash": manifest.get("dataset_hash"),
         "strict_complete": strict_complete,
-        "batch_complete": (len(missing_pairs) == 0 and len(extra_pairs) == 0) if expected_pairs else True,
+        "batch_complete": ((len(missing_pairs) == 0 and len(extra_pairs) == 0 and db_missing_treatment_claims == 0) if expected_pairs else (db_missing_treatment_claims == 0)),
         "expected_reviews": len(expected_pairs) if expected_pairs else len(submitted_pairs),
         "submitted_reviews": len(submitted_pairs),
         "missing_reviews_count": len(missing_pairs),
         "extra_reviews_count": len(extra_pairs),
+        "db_missing_treatment_claims": db_missing_treatment_claims,
         "logs": parsed_logs,
         "paired_summary": summary,
         "iaa_scope": "within_condition_paired (first two sorted reviewers per IAA scenario within same condition)",
@@ -732,12 +748,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not sub_files:
             print(f"[ERROR] No submission *.json files found in {sub_dir}", file=sys.stderr)
             return 2
-        out = score_pilot_submissions(
-            Path(args.manifest),
-            sub_files,
-            Path(args.pilot_db) if args.pilot_db else None,
-            strict_complete=not args.allow_incomplete,
-        )
+        try:
+            out = score_pilot_submissions(
+                Path(args.manifest),
+                sub_files,
+                Path(args.pilot_db) if args.pilot_db else None,
+                strict_complete=not args.allow_incomplete,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 2
         payload = json.dumps(out, ensure_ascii=False, indent=2) + "\n"
         if args.output:
             Path(args.output).write_text(payload, encoding="utf-8")
