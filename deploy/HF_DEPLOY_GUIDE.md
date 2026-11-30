@@ -15,30 +15,15 @@ Hướng dẫn triển khai **VNExtract** lên **Hugging Face Spaces (Docker SDK
 
 ---
 
-## Bước 2: Cài Git LFS & Đẩy mã nguồn + 2 Bộ Model Weights (`628.5 MB`)
-Trên máy Windows tại thư mục dự án `c:\Users\TanPhat\Documents\DEEPLEARNING\invoice_ocr`:
+## Bước 2: Đóng gói Nhánh `hf-space` (Git LFS + `628.51 MB` Weights) & Đẩy lên HF Spaces
+Để giữ nhánh `main` trên GitHub nhẹ sạch (không chứa 628.51 MB trọng số nhị phân), dự án đã có sẵn script [`deploy/prepare_hf_deploy.ps1`](prepare_hf_deploy.ps1):
 
 ```powershell
-# 1. Cài/kích hoạt Git LFS cho file trọng số model (.safetensors, .bin, .pth)
-git lfs install
-git lfs track "models/**/*.safetensors" "models/**/*.bin" "models/**/*.pth"
+# 1. Tạo nhánh hf-space (tự thêm YAML frontmatter + Git LFS cho models/layoutlmv3_all_in_one và models/vietocr)
+.\deploy\prepare_hf_deploy.ps1 -HfUser <YOUR_HF_USER> -SpaceName vnextract
 
-# 2. Thêm remote Hugging Face Space (thay <YOUR_HF_USER> bằng username của bạn)
-git remote add hf https://huggingface.co/spaces/<YOUR_HF_USER>/vnextract
-
-# 3. Thêm README header chuẩn HF Spaces (tạo nhánh deploy riêng hoặc thêm trực tiếp)
-# Lưu ý: HF Spaces yêu cầu YAML frontmatter ở đầu README.md:
-# ---
-# title: VNExtract
-# emoji: 📄
-# colorFrom: teal
-# colorTo: emerald
-# sdk: docker
-# app_port: 7860
-# ---
-
-# 4. Commit & Push lên Hugging Face Spaces (nhập HF Access Token có quyền Write khi được hỏi)
-git push hf main
+# 2. Đẩy nhánh hf-space lên Hugging Face Spaces (nhập HF Access Token có quyền Write khi được hỏi)
+git push hf hf-space:main --force
 ```
 
 ---
@@ -46,9 +31,17 @@ git push hf main
 ## Bước 3: Cấu hình Biến Môi trường (Secrets) trong Space Settings
 Vào **Settings $\rightarrow$ Variables and secrets** của Space:
 - `VNEXTRACT_ENV` = `production`
+- `VNEXTRACT_AUTO_SEED` = `1` *(tự nạp workspace mẫu & 5 hóa đơn demo khi container khởi động lần đầu với DB trống; đặt `0` nếu chạy Enterprise sạch)*
 - `OMP_NUM_THREADS` = `2`
 - `PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION` = `python`
 - *(Tùy chọn)* `GEMINI_API_KEY` = `<key>` — Chỉ dùng nếu workspace chủ động bật công tắc **"Trợ giúp AI Cloud"** (mặc định hệ thống TẮT 100%).
+
+---
+
+## Bước 4: Bật GitHub Pages (`.github.io`) làm Landing Showcase
+1. Vào **GitHub Repository $\rightarrow$ Settings $\rightarrow$ Pages**.
+2. Ở mục **Build and deployment**, chọn **Deploy from a branch** $\rightarrow$ nhánh **`main`**, thư mục **`/docs`**.
+3. Sau ~1 phút, trang giới thiệu tĩnh (`docs/index.html`) sẽ hoạt động tại `https://philipsgn.github.io/vn-invoice-extractor/` và liên kết trực tiếp tới Live App trên Hugging Face Spaces (`https://<YOUR_HF_USER>-vnextract.hf.space/`).
 
 ---
 

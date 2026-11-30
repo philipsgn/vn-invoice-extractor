@@ -9,6 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     NUMEXPR_NUM_THREADS=2 \
     PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python \
     VNEXTRACT_ENV=production \
+    VNEXTRACT_AUTO_SEED=1 \
     PORT=7860 \
     HOME=/home/user \
     PYTHONPATH=/app:/app/inference/web_app

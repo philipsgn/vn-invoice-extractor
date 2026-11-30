@@ -3649,8 +3649,14 @@ app.register_blueprint(verification_bp)
 
 # Initialize Database migrations on startup
 try:
-    from src.database import run_migrations
+    from src.database import run_migrations, get_db_cursor
     run_migrations()
+    if os.getenv("VNEXTRACT_AUTO_SEED", "0").strip() == "1" and not app.testing:
+        with get_db_cursor() as _cur:
+            _doc_cnt = _cur.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        if _doc_cnt == 0:
+            from scripts.seed_demo import seed_demo
+            seed_demo()
 except Exception as _db_err:
     pass
 

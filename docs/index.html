@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VNExtract — Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp Hybrid AI</title>
+  <style>
+    :root {
+      --bg-canvas: #FAF8F5;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F3EFEA;
+      --primary: #0D9488;
+      --primary-hover: #0F766E;
+      --primary-subtle: #E6F4F1;
+      --text-primary: #1C1917;
+      --text-secondary: #57534E;
+      --border: #E7E2DA;
+      --radius-lg: 20px;
+      --radius-md: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      line-height: 1.6;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 24px 20px 64px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 16px; padding: 16px 24px; background: rgba(255,255,255,0.88);
+      backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: var(--radius-lg);
+      position: sticky; top: 16px; z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 1.15rem; }
+    .brand-badge {
+      width: 36px; height: 36px; border-radius: 10px; background: var(--primary); color: #fff;
+      display: grid; place-items: center; font-weight: 800;
+    }
+    .nav-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px;
+      border-radius: 12px; font-weight: 600; font-size: 0.94rem; text-decoration: none;
+      border: 1px solid var(--border); color: var(--text-primary); background: var(--bg-surface);
+      transition: all 0.15s ease;
+    }
+    .btn:hover { background: var(--bg-subtle); }
+    .btn-primary {
+      background: var(--primary); color: #fff; border-color: var(--primary);
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .hero {
+      margin-top: 28px; padding: 44px 36px; background: var(--bg-surface);
+      border: 1px solid var(--border); border-radius: 26px;
+    }
+    .pill {
+      display: inline-block; padding: 5px 12px; border-radius: 999px;
+      background: var(--primary-subtle); color: var(--primary); font-weight: 600; font-size: 0.85rem;
+    }
+    h1 { font-size: clamp(1.9rem, 3.6vw, 2.8rem); line-height: 1.2; margin: 14px 0 12px; }
+    .hero p { max-width: 780px; color: var(--text-secondary); font-size: 1.06rem; margin: 0 0 22px; }
+    .kpis {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-top: 24px;
+    }
+    .kpi {
+      background: var(--bg-canvas); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 18px;
+    }
+    .kpi strong { display: block; font-size: 1.45rem; color: var(--primary); }
+    .kpi span { font-size: 0.9rem; color: var(--text-secondary); }
+    h2 { margin: 44px 0 16px; font-size: 1.55rem; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 22px;
+    }
+    .card h3 { margin-top: 0; font-size: 1.1rem; }
+    .card p { color: var(--text-secondary); margin-bottom: 0; font-size: 0.95rem; }
+    .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+    .shot {
+      background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden;
+    }
+    .shot img { width: 100%; display: block; border-bottom: 1px solid var(--border); }
+    .shot figcaption { padding: 12px 16px; font-size: 0.9rem; color: var(--text-secondary); }
+    .demo-box {
+      margin-top: 28px; padding: 24px; background: var(--primary-subtle);
+      border: 1px solid #B7E4DC; border-radius: var(--radius-lg);
+    }
+    code {
+      background: rgba(28, 25, 23, 0.07); padding: 2px 6px; border-radius: 6px; font-size: 0.9em;
+    }
+    footer { margin-top: 48px; text-align: center; color: var(--text-secondary); font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-badge">VN</div>
+        <div>VNExtract <span style="font-weight:500;color:var(--text-secondary);font-size:0.9rem;">v2.0.0-rc1</span></div>
+      </div>
+      <div class="nav-actions">
+        <a class="btn" href="https://github.com/philipsgn/vn-invoice-extractor" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="btn btn-primary" href="https://philipsgn-vnextract.hf.space/" target="_blank" rel="noopener">Mở Live App (HF Spaces)</a>
+      </div>
+    </header>
+
+    <section class="hero">
+      <span class="pill">Local-First Hybrid AI · 100% Offline CPU · Zero-Trust Audit</span>
+      <h1>Trích xuất chứng từ &amp; kiểm chứng bằng chứng cho doanh nghiệp Việt Nam</h1>
+      <p>
+        VNExtract hợp nhất mô hình <strong>LayoutLMv3 All-in-One (49 BIO tags)</strong>, OCR kép (PaddleOCR + VietOCR),
+        động cơ pháp lý <strong>Rule Pack 2026</strong>, <strong>SP27AI28 Workslop Guard</strong> và <strong>Đối soát Ba Bên (3-Way Match)</strong>
+        trên kiến trúc Modular Monolith + SQLite WAL (29 bảng), tối ưu cho Intel Core i3 / &lt;1GB RAM khả dụng và sẵn sàng deploy Docker trên Hugging Face Spaces (16GB RAM miễn phí).
+      </p>
+      <div class="nav-actions">
+        <a class="btn btn-primary" href="https://philipsgn-vnextract.hf.space/" target="_blank" rel="noopener">Trải nghiệm Live Demo (HF Spaces)</a>
+        <a class="btn" href="https://github.com/philipsgn/vn-invoice-extractor/blob/main/deploy/HF_DEPLOY_GUIDE.md" target="_blank" rel="noopener">Hướng dẫn Deploy</a>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi"><strong>218 / 218</strong><span>Pytest Suite Passing (Python 3.10.11)</span></div>
+        <div class="kpi"><strong>19 / 19</strong><span>Node DOM E2E Inspector Tests</span></div>
+        <div class="kpi"><strong>29 Bảng</strong><span>SQLite WAL Schema (0001–0012)</span></div>
+        <div class="kpi"><strong>~1.6 GB</strong><span>Peak RSS All-in-One (tiết kiệm &gt;800 MB)</span></div>
+      </div>
+    </section>
+
+    <h2>Ba Trụ Cột Nghiệp Vụ &amp; Nghiên Cứu (MVP 1–3)</h2>
+    <div class="grid-3">
+      <article class="card">
+        <h3>1. Regulation-Aware Rule Pack 2026 (ADR-030)</h3>
+        <p>Chọn phiên bản quy tắc theo ngày nghiệp vụ: ngưỡng GTGT 20 triệu (&lt; 01/07/2025) &amp; 5 triệu (Luật 48/2024, NĐ 181/2025), cộng dồn cùng ngày theo workspace, mốc TNDN NĐ 320, HĐĐT NĐ 254/TT 91, xuất MISA 13 cột &amp; Bảng kê mua vào nội bộ.</p>
+      </article>
+      <article class="card">
+        <h3>2. SP27AI28 Workslop Guard (ADR-031 · GO)</h3>
+        <p>Tách atomic claims, truy hồi bằng chứng có phiên bản (`evidence_units` FTS5/BM25), kiểm tra số &amp; ô bảng (`%` vs `pp`, `VND` vs `USD`, xung đột nguồn &rarr; `Unverified`) và điều hướng Focus Pulse `WorkslopNav` trên Split-View Inspector.</p>
+      </article>
+      <article class="card">
+        <h3>3. Đối soát Ba Bên 3-Way Match (ADR-032 · GO)</h3>
+        <p>Khớp PO/Hợp đồng &harr; Hóa đơn &harr; Phân bổ Thanh toán (`1 &rarr; N`, `M &rarr; 1`), bảo toàn số dư qua SQLite `BEGIN IMMEDIATE`, loại trừ nộp tiền mặt trực tiếp vào TK bên bán và đồng bộ với Rule Pack 2026.</p>
+      </article>
+    </div>
+
+    <h2>Giao diện Hệ thống Thực tế</h2>
+    <div class="gallery">
+      <figure class="shot">
+        <img src="screenshots/production_workspace_explorer.png" alt="Workspace Explorer" loading="lazy" />
+        <figcaption>Workspace Explorer — Bảng Full-Width, 7 nhóm chứng từ &amp; cây thư mục Google Drive.</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="screenshots/02_inspector_splitview.png" alt="Split-View Inspector" loading="lazy" />
+        <figcaption>Split-View Inspector — Focus Pulse BBox, nhãn tin cậy 3 cấp &amp; Workslop Guard.</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="screenshots/05_export_center_misa.png" alt="Export Center MISA" loading="lazy" />
+        <figcaption>Zero-Trust Export Center — Khóa duyệt draft &amp; xuất chuẩn MISA SME.NET 2024 (13 cột).</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="screenshots/06_executive_dashboard.png" alt="Executive Dashboard" loading="lazy" />
+        <figcaption>Executive Dashboard — Theo dõi chi phí, top nhà cung cấp &amp; tuân thủ thuế theo kỳ.</figcaption>
+      </figure>
+    </div>
+
+    <div class="demo-box">
+      <h3 style="margin-top:0;">Thông tin Đăng nhập Demo Công khai (Live App trên Hugging Face Spaces)</h3>
+      <p style="margin-bottom:8px;">
+        Khi container khởi động lần đầu với <code>VNEXTRACT_AUTO_SEED=1</code>, hệ thống tự nạp dữ liệu mẫu doanh nghiệp Việt Nam.
+      </p>
+      <p style="margin:0;">
+        • Quản trị viên: <code>admin</code> / <code>admin123</code> &nbsp;|&nbsp;
+        • Kế toán trưởng (duyệt): <code>chief</code> / <code>chief123</code> &nbsp;|&nbsp;
+        • Kế toán viên: <code>accountant</code> / <code>acc123</code>
+      </p>
+    </div>
+
+    <footer>
+      VNExtract &copy; 2026 · Kiến trúc Local-First Hybrid AI · Deploy Hybrid: GitHub Pages (<code>.github.io</code>) + Hugging Face Spaces (Docker 16GB RAM)
+    </footer>
+  </div>
+</body>
+</html>
