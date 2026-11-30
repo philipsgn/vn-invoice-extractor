@@ -513,7 +513,7 @@ Pipeline, đối soát, Copilot và export dùng kết quả quy tắc có bằn
 
 **Trạng thái** — Tái kiểm toán offline Ngày 7 giữ nguyên Macro-F1 `0.947531` và localization `1.0` của [bộ mini](WORKPLACE_FACTBENCH_MINI_REPORT.md). Trên 84 kịch bản test thuộc bộ mở rộng, Macro-F1 của BM25 tăng từ `0.922528` lên `1.000000` sau sửa xử lý `pp` và mã thực thể ([báo cáo 120 kịch bản](WORKPLACE_FACTBENCH_120_REPORT.md)). Trên **bản hoàn thiện chuẩn đo Held-Out v2.2 (`workplace_factbench_vn_heldout_v2.2`, 40 mẫu gốc độc lập hoàn toàn: 10 `dev` / 30 `test`, 120 claims, SHA-256 `f124f521...`, `seed = 202611295`, khóa tại Freeze Commit `0509291` trên nền verifier bất biến `c38b019`)**, BM25 full đạt Macro-F1 `0.516050` (`4.613 ms/kịch bản`, `32.69 MiB` RSS, Precision `1.000000` cho `Supported` & `Contradicted`, `CONFLICTING_EVIDENCE: 4/4` theo ADR-031, `Localization = 1.000000`), trong khi E5-RRF + Selective NLI đạt Macro-F1 `0.490854` (`Δ = -0.025196`, CI ghép cặp `[-0.113021, 0.067960]`, `doc_f1 = 0.684211`) vì gán nhầm `12/30` ca `INSUFFICIENT_EVIDENCE` (`11` thành `Contradicted`, Precision `Contradicted = 0.521739`) và tăng Peak RSS lên `1,868.75 MiB` ([báo cáo tập khóa mới](WORKPLACE_FACTBENCH_HELDOUT_REPORT.md)).
 
-Evaluator bao vùng các can thiệp trong tiến trình nghiên cứu, khôi phục descriptor và RAM Guard khi kết thúc, tách Native RRF khỏi E5 và ghi chế độ truy hồi đã quan sát. E5 được giải phóng trước khi nạp mDeBERTa. Giữ Fast Offline BM25 mặc định và RAM Guard 1.200 MiB trong sản phẩm. Lịch RQ3 cân bằng cả thứ tự lẫn bộ kịch bản theo điều kiện. Kiểm thử trình duyệt live và người duyệt thật RQ3 vẫn cần nghiệm thu riêng. [Giao thức RQ3](RQ3_USER_STUDY_PROTOCOL.md).
+Evaluator bao vùng các can thiệp trong tiến trình nghiên cứu, khôi phục descriptor và RAM Guard khi kết thúc, tách Native RRF khỏi E5 và ghi chế độ truy hồi đã quan sát. E5 được giải phóng trước khi nạp mDeBERTa. Giữ Fast Offline BM25 mặc định và RAM Guard 1.200 MiB trong sản phẩm. Pilot RQ3 người dùng đã dừng theo ADR-034.
 
 Migration 0010 đưa schema lên 26 bảng, thêm `verification_source_snapshots` với khóa composite workspace, tài liệu và phiên bản. Run mới ghi một lần extraction, dòng hàng và validations trong giao dịch tạo run. Hai API đọc phiên bản ưu tiên payload này. Run cũ dùng extraction theo phiên bản hoặc tái dựng phần có trong evidence units. Inspector tải lại preview khi đổi tài liệu dù trang trùng, và định vị ô trong DOM của snapshot đang xem.
 
@@ -525,7 +525,7 @@ API trả locator theo loại và phiên bản nguồn. BBox theo hệ 0–1000,
 
 Dùng chung chuỗi Extractor → Evidence Store → Verifier → Severity Scorer → Split-View Inspector. Luồng hóa đơn dùng Rule Pack. Luồng SP27AI28 dùng BM25 và kiểm tra số/ô bảng để đưa Supported/Contradicted/Unverified cho người duyệt. Hybrid E5-RRF là nhánh tùy chọn cần đo riêng. NLI/LLM chọn lọc nằm trong lộ trình.
 
-WorkplaceFactBench-VN và RQ1–RQ3 đánh giá chất lượng, ablation và tác động lên thời gian soát xét. Chạy verifier chính offline trên Core i3 với 2 threads và một inference worker. Kaggle/Colab chỉ dùng dữ liệu được phép cho sinh lỗi và baseline nặng. Đối soát hóa đơn ↔ hợp đồng/PO ↔ chứng từ thanh toán tái sử dụng provenance và review. Xem [Master Plan](MASTER_PLAN_2026_2027.md).
+WorkplaceFactBench-VN và RQ1–RQ2 đánh giá chất lượng và ablation. Chạy verifier chính offline trên Core i3 với 2 threads và một inference worker. Kaggle/Colab chỉ dùng dữ liệu được phép cho sinh lỗi và baseline nặng. Đối soát hóa đơn ↔ hợp đồng/PO ↔ chứng từ thanh toán tái sử dụng provenance và review. Xem [Master Plan](MASTER_PLAN_2026_2027.md).
 
 ---
 
@@ -547,8 +547,8 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
 - **Quyết định**:
   1. **Bảo toàn Zero-Tuning Lock**: Tuyệt đối không chỉnh sửa `src/verification/*`, `scripts/eval_workplace_factbench.py`, `data/benchmarks/*`, hoặc `tests/test_sp27ai28_benchmark_suite.py` (`0509291..HEAD` diff rỗng).
   2. **Đồng bộ Tài liệu & Đóng gói `v2.0.0-rc1`**: Đồng nhất toàn bộ bộ tài liệu chuẩn về mốc `2026-11-30`, gắn nhãn lịch sử cho `CURRENT_STATE.md`, chuẩn hóa tiêu đề `VNExtract` cho `start_local.bat`/`start_local.ps1`, đưa toàn bộ tài liệu, rule/workflow `.agents/`, `deploy/`, `Dockerfile`, `requirements-prod.txt`, `scripts/`, `docs/screenshots/`, `kaggle/` lên Git, và khôi phục các tệp temp bị sửa/xóa cục bộ.
-  3. **Điều kiện Tag Release `v2.0.0`**: Giữ mốc `v2.0.0-rc1` cho tới khi hoàn tất phiên chấm **Pilot RQ3 với người dùng thật** trên `data/pilot_rq3.db`, chạy `scripts/eval_rq3_user_study.py score-pilot --pilot-db ...` ở chế độ strict, cập nhật số liệu RQ3 thực tế vào báo cáo và tái chạy trọn bộ 5 cổng QA trước khi gắn tag `v2.0.0`.
-- **Hệ quả**: Kho mã nguồn `origin/main` phản ánh đầy đủ 100% sản phẩm Local-first và Docker/HF Spaces, sẵn sàng cho phiên Pilot RQ3 người dùng thật và phát hành chính thức `v2.0.0`.
+  3. Điều kiện Pilot RQ3 nêu trong ADR này đã được thay thế bởi ADR-034; release `v2.0.0` không chờ nghiên cứu người dùng.
+- **Hệ quả**: Kho mã nguồn `origin/main` phản ánh đầy đủ sản phẩm Local-first và HF Spaces; Pilot RQ3 dừng theo ADR-034.
 
 
 ---
@@ -578,3 +578,15 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
 - **Bối cảnh**: Space ban đầu chọn Gradio 6.32, yêu cầu `huggingface_hub>=1.16`, xung đột với `transformers==4.36.2` (`huggingface_hub<1`). Sau khi ghim Gradio 5.49.1, app khởi động nhưng VietOCR/gdown thất bại vì môi trường thiếu `pkg_resources` (đã bị loại khỏi setuptools 81+); log OCR tiếng Việt cũng yêu cầu UTF-8.
 - **Quyết định**: Chỉ trong gói ZeroGPU, ghim Gradio 5.49.1 qua Space metadata, `setuptools<81` và `torchvision==0.28.0` qua `deploy/requirements-zerogpu.txt`. Cấu hình stdout/stderr UTF-8, tắt SSR proxy và bind host trên `GRADIO_SERVER_PORT` trong entrypoint; giữ nguyên `requirements.txt` local và dependency production.
 - **Hệ quả**: Dependency của app local không đổi; Space dùng một bộ tương thích riêng. Đã xác nhận live tại commit `0d7132f`: ZeroGPU `zero-a10g` RUNNING, Flask root/Gradio mount HTTP 200 và `/api/v1/health` healthy với 29 bảng SQLite WAL.
+
+---
+
+## ADR-034: Dừng Pilot RQ3 và phát hành VNExtract `v2.0.0`
+
+- **Bối cảnh**: MVP 1 (Rule Pack 2026), MVP 2 (Workslop Guard và Blind Held-Out) và MVP 3 (3-Way Match) đã hoàn thiện. Người dùng quyết định không tiếp tục thử nghiệm Pilot RQ3; hạ tầng, gói dữ liệu và protocol Pilot không thuộc sản phẩm phát hành.
+- **Quyết định**:
+  1. Xóa route và helper chỉ phục vụ `/pilot/rq3/`, gói participant, script chuẩn bị/chấm Pilot, protocol và test riêng; xóa riêng DB cùng storage Pilot cục bộ.
+  2. Gỡ điều kiện chờ Pilot RQ3 khỏi cổng phát hành. Giữ Rule Pack 2026, Workslop Guard, Inspector/evidence navigation, 3-Way Match, migration 0001–0012 và benchmark held-out/RQ1/RQ2.
+  3. Phát hành mã nguồn `v2.0.0` trên `main`; triển khai app qua Gradio SDK + ZeroGPU theo ADR-035 và trang tĩnh qua GitHub Pages `/docs`. Nhánh `main` không chứa trọng số trong `models/`.
+  4. Tạo tài khoản demo bằng `AuthService.hash_password`, gắn cả ba role vào `ws_default`; dữ liệu demo không dùng cho chứng từ thật.
+- **Hệ quả**: Không thu thập hay tuyên bố kết quả người dùng RQ3 trong release. Kết luận held-out chỉ phản ánh benchmark kỹ thuật đã ghi nhận.

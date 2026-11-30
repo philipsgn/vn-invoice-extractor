@@ -1,6 +1,6 @@
 # VNExtract — Master Plan kỹ thuật và nghiên cứu 2026–2027
 
-Ngày đối chiếu gần nhất **30/11/2026** (`v2.0.0-rc1`). **MVP 1** đạt `CONDITIONAL GO` (27/11, `88` test). **MVP 2A/2B (Blind Held-Out v2.2)** đạt **`GO`** tại `afb4830` (`0509291` freeze). **MVP 3 (3-Way Match)** đạt **`GO`** tại `c9f7f6a` (`15/15` test). **Hạ tầng Pilot RQ3** đạt **`GO`** tại `71e8c83` (`218` pytest, `19` Node DOM, `29` bảng SQLite WAL qua `0012`). Cổng còn lại trước khi gắn tag **`v2.0.0`**: chạy phiên chấm Pilot RQ3 với người dùng thật và cập nhật số liệu RQ3 vào báo cáo. Mục 1 lưu snapshot trước tích hợp MVP 1 và mục 6 ghi bằng chứng MVP 1.
+Ngày đối chiếu gần nhất **30/11/2026** (`v2.0.0`). **MVP 1** đạt `CONDITIONAL GO` (27/11, `88` test). **MVP 2A/2B (Blind Held-Out v2.2)** đạt **`GO`** tại `afb4830` (`0509291` freeze). **MVP 3 (3-Way Match)** đạt **`GO`** tại `c9f7f6a` (`15/15` test). SQLite WAL có `29` bảng qua migration `0012`. Pilot RQ3 đã dừng theo ADR-034; không còn là cổng phát hành. Mục 1 lưu snapshot trước tích hợp MVP 1 và mục 6 ghi bằng chứng MVP 1.
 
 **Định vị** — VNExtract là nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam. Hướng nghiên cứu chính của SP27AI28 là *Numeric and Table-Aware Reference-Grounded Verification of LLM-Generated Vietnamese Enterprise Documents* (Direction 1).
 
@@ -86,7 +86,7 @@ Khoảng phiên bản trong phần mềm là `effective_from <= relevant_date < 
 - Tập mở rộng `data/benchmarks/workplace_factbench_vn/` (120 kịch bản: 36 `dev` / 84 `test`, 480 claims qua 4 miền `financial_report`, `tax_compliance`, `technical_ops`, `marketing_kpi`, `source_family` không giao nhau, SHA-256 `d526094b...`) song song với tập `mini` (12 kịch bản / 39 claims). Toàn bộ dữ liệu là tổng hợp và khử định danh, cho phép chạy baseline nặng trên Kaggle/Colab (`kaggle/kaggle-eval-sp27ai28.ipynb`).
 - **RQ1**: BM25 full đạt Macro-F1 `1.000000` (CI 95% `[1, 1]`) trên 84 kịch bản test tổng hợp sau sửa parser ([Báo cáo 120 kịch bản](WORKPLACE_FACTBENCH_120_REPORT.md)). Trên **tập khóa mới Blind Held-Out v2.2 (`workplace_factbench_vn_heldout_v2.2`, 40 mẫu gốc độc lập hoàn toàn: 10 `dev` / 30 `test`, 120 claims, SHA-256 `f124f521...`, `seed = 202611295`, khóa tại Freeze Commit `0509291` trên nền verifier `c38b019`)**, BM25 full `test` đạt Macro-F1 **`0.516050`** (CI 95% `[0.394517, 0.627671]`, `4.613 ms/kịch bản`, `32.69 MiB` RSS), giữ Precision **`1.000000`** cho cả `Supported` lẫn `Contradicted`, `CONFLICTING_EVIDENCE: 4/4` (`Unverified` theo ADR-031) và Localization **`1.000000`** (`[1.0, 1.0]`) ([Báo cáo tập khóa mới](WORKPLACE_FACTBENCH_HELDOUT_REPORT.md)).
 - **RQ2**: Trên tập 120 kịch bản: `no_unit_norm` đạt `0.777778`, `no_table_align` đạt `0.133333`, E5-RRF đạt `1.000000`, Selective NLI đạt `0.996765`. Trên **Held-Out v2.2 (`30` mẫu `test` độc lập / `90` claims)**: `no_unit_norm` giảm còn `0.445988`, `no_table_align` tăng recall lên `0.591795` nhưng tạo báo động giả `Contradicted` (`Precision = 0.875`), E5-RRF giữ `0.516050` (`1,314.64 MiB`), còn **E5-RRF + Selective NLI (`mDeBERTa-v3-base-mnli-xnli`) đạt `0.490854` (`Δ Macro-F1 = -0.025196`, CI ghép cặp thống nhất seed `[-0.113021, 0.067960]`, `doc_f1 = 0.684211`)** vì gán nhầm `12/30` ca `INSUFFICIENT_EVIDENCE` (`11` thành `Contradicted`, `Contradicted Precision = 0.521739`) và tiêu thụ `1,868.75 MiB` RSS. Giữ BM25 mặc định và RAM Guard 1.200 MiB trong sản phẩm. Notebook tái lập các cấu hình trên CPU.
-- **RQ3**: Lịch cân bằng thứ tự và bộ gán cho mỗi điều kiện. Analyzer tính chênh lệch ghép cặp và Cohen’s κ. Dry-run là kiểm tra bằng dữ liệu mô phỏng. [Giao thức RQ3](RQ3_USER_STUDY_PROTOCOL.md).
+- Pilot RQ3 người dùng đã dừng theo ADR-034; không có kết quả người dùng trong báo cáo phát hành.
 
 ## 4. MVP 3 — 3-Way Match
 
@@ -103,7 +103,7 @@ Khoảng phiên bản trong phần mềm là `effective_from <= relevant_date < 
 | 27/11 (Ngày 1) | Tích hợp Rule Pack và kiểm toán độc lập | CONDITIONAL GO sau bốn cổng, 88 test đạt |
 | 28–30/11 (Ngày 2–4) | MVP 2A: Evidence Store, Atomic Extractor, Numeric/Table Checker, API và benchmark RAM. MVP 2B: Snapshot nguồn, UI Inspector và WorkplaceFactBench-VN mini | **Fast Offline BM25**. FactBench mini tái lập tại Ngày 7: 12 kịch bản / 39 claims, `Macro-F1 = 0.947531`, `Peak RSS = 179.91 MiB`. Xem [báo cáo độc lập](WORKPLACE_FACTBENCH_MINI_REPORT.md) |
 | 01–02/12 (Ngày 5–6) | Khởi động MVP 3: Thiết kế & migration đối soát ba bên (`match_runs`, `match_links`, `payment_allocations`), nối cạnh cơ bản với Rule Pack | **Đã triển khai & kiểm toán MVP 3 (ADR-032)**: Migration `0011` (29 bảng), `ThreeWayMatcher` + Allocation Guard, nối `Rule Pack 2026`, fail-closed 401 (`_current_user_id`), `remaining_po_vnd` loại trừ `conflict`, API & tab Đối soát 3 bên trong `reconcile.html`, `15/15` test tại `tests/test_three_way_match.py` |
-| 03/12 (Ngày 7) | Kiểm thử chéo toàn hệ thống (MVP 1 + lõi MVP 2/3), healthcheck & backup restore gate | **GO** Blind Held-Out v2.2 & QA Gates tại `afb4830` (`19/19` Node DOM, `214/214` pytest); **GO** MVP 3 tại `c9f7f6a` (`15/15` test); **GO** Pilot RQ3 Infrastructure tại `71e8c83` (`192/192` DB claim coverage strict, `218/218` pytest, `19/19` Node DOM). Đang ở mốc **`v2.0.0-rc1`**, chờ phiên chấm **Pilot RQ3 người dùng thật** để hoàn tất báo cáo & gắn tag **`v2.0.0`** |
+| 03/12 (Ngày 7) | Kiểm thử chéo toàn hệ thống (MVP 1 + lõi MVP 2/3), healthcheck & backup restore gate | **GO** Blind Held-Out v2.2 & QA Gates tại `afb4830`; **GO** MVP 3 tại `c9f7f6a`. Pilot RQ3 dừng theo ADR-034; phát hành `v2.0.0` sau khi hoàn tất các cổng QA sản phẩm |
 
 ### 5.2. Lộ trình chi tiết theo tuần (12/2026 – 04/2027)
 
@@ -125,11 +125,11 @@ Khoảng phiên bản trong phần mềm là `effective_from <= relevant_date < 
 | 01–07/03 | Inspector: verdict, locator, bàn phím, giảm chuyển động |
 | 08–14/03 | Chạy RQ1, phân tích lỗi theo nhóm nguồn |
 | 15–21/03 | Chạy RQ2, ablation, đóng gói evaluator và nghiệm thu MVP 2 |
-| 22–28/03 | Pilot RQ3 và chốt đặc tả phân bổ tiền cho đối soát ba bên |
+| 22–28/03 | Chốt đặc tả phân bổ tiền cho đối soát ba bên |
 | 29/03–04/04 | Matching theo mã, phân bổ nhiều giao dịch và nguồn bằng chứng |
 | 05–11/04 | Review đối soát, audit trail, tích hợp lại Rule Pack |
 | 12–18/04 | Hồi quy MVP 3, thử đồng thời, mô phỏng rollback và khóa xuất |
-| 19–25/04 | Phân tích RQ3, khóa kết quả, viết giới hạn và báo cáo khóa luận |
+| 19–25/04 | Phân tích giới hạn benchmark, viết báo cáo khóa luận |
 | 26–30/04 | Hoàn tất demo, code, benchmark, evaluator và biên bản nghiệm thu |
 
 Cổng phát hành dùng Python 3.10.11 tại workspace chỉ định: import app, `-m pytest tests/ -v` với DB cô lập và `scripts/healthcheck.py`. Kết quả kiểm thử hiện tại chỉ là baseline. Kết quả vận hành phải ghi phiên bản luật, ngày áp dụng, bộ dữ kiện và người soát xét.

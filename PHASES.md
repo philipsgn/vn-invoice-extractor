@@ -102,11 +102,11 @@ graph TD
   - Dashboard tài chính: Biểu đồ Chart.js tổng chi phí theo tháng, top 10 nhà cung cấp, tỷ lệ tuân thủ thuế PASS/WARN/FAIL.
   - Vận hành tin cậy: Kịch bản backup trực tuyến `backup.py`, kịch bản giám sát 5 thành phần `healthcheck.py`, 100% test cases xanh.
 
-## Lộ trình mở rộng 12/2026–04/2027 (Đã hoàn thiện MVP 1/2/3 & Pilot RQ3 Hạ tầng)
+## Lộ trình mở rộng 12/2026–04/2027 (Đã hoàn thiện MVP 1/2/3)
 
 1. ✅ **MVP 1 — Rule Pack 2026** (`src/rules/rule_pack.py`, ADR-030) và chuẩn hóa **Bảng kê hóa đơn, chứng từ hàng hóa, dịch vụ mua vào nội bộ** trên mọi luồng xuất/UI.
 2. ✅ **MVP 2A/2B — SP27AI28 Workslop Guard** (`src/verification/`, ADR-031, **GO** Blind Held-Out v2.2 tại `afb4830`) với ba bảng claim/run/evidence + snapshot (`0009`–`0010`), checker số và ô bảng, Inspector `WorkslopNav` và RQ1–RQ2.
 3. ✅ **MVP 3 — Đối soát ba bên 3-Way Match** (`src/reconcile/three_way_matcher.py`, ADR-032, **GO** tại `c9f7f6a`), kiểm tra phân bổ tiền `BEGIN IMMEDIATE`, nối Rule Pack và xác nhận có audit trail (`0011`–`0012`, 29 bảng SQLite WAL).
-4. ✅ **Hạ tầng Pilot RQ3** (**GO** tại `71e8c83`, `218` pytest + `19` Node DOM) — Chờ phiên chấm người dùng thật trước khi gắn tag Release `v2.0.0`.
+4. ✅ **Release `v2.0.0`** — Pilot RQ3 được loại khỏi phạm vi theo ADR-034; giữ các cổng benchmark held-out và QA sản phẩm.
 
 Lịch theo tuần và cổng nghiệm thu ở [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).

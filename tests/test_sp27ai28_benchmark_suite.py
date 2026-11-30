@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 import sys
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -19,7 +18,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(1, str(PROJECT_ROOT / "scripts"))
 
-import eval_rq3_user_study as rq3_cli  # noqa: E402
 import eval_workplace_factbench as ev_cli  # noqa: E402
 from src.rag.embedder import LocalCPUEmbedder  # noqa: E402
 from src.verification import workslop_service  # noqa: E402
@@ -100,37 +98,6 @@ def test_eval_restores_exact_descriptor_and_ram_guard_after_failure(monkeypatch)
         assert workslop_service.parse_vn_numeric_with_unit is parse_vn_numeric_with_unit
         assert LocalCPUEmbedder._instance is embedder
         assert os.environ["HF_HUB_OFFLINE"] == "0"
-
-
-def test_rq3_latin_square_cohens_kappa_and_paired_analyzer():
-    sched = rq3_cli.generate_schedule(8, 8, DATASET_120_DIR / "scenarios.jsonl")
-    assert sched["family_overlap_count"] == 0
-    assert len(sched["assignments"]) == 8
-    orders = [a["order"] for a in sched["assignments"]]
-    assert orders.count("AB") == 4 and orders.count("BA") == 4
-    assert sched["scenario_overlap_count"] == 0
-    assert sched["set_domains"]["Set_X"] == sched["set_domains"]["Set_Y"]
-    exposure = Counter((block["condition"], block["set"]) for a in sched["assignments"]
-                       for block in (a["block_1"], a["block_2"]))
-    assert len(exposure) == 4 and set(exposure.values()) == {4}
-    for a in sched["assignments"]:
-        assert set(a["block_1"]["scenario_ids"]).isdisjoint(set(a["block_2"]["scenario_ids"]))
-
-    assert rq3_cli.compute_cohens_kappa(["Supported", "Contradicted", "Unverified"], ["Supported", "Contradicted", "Unverified"]) == 1.0
-    kappa = rq3_cli.compute_cohens_kappa(
-        ["Supported", "Contradicted", "Unverified", "Supported", "Contradicted"],
-        ["Supported", "Contradicted", "Supported", "Supported", "Contradicted"],
-    )
-    assert 0.5 < kappa < 1.0
-    assert rq3_cli.compute_cohens_kappa(["Supported"], ["Supported"]) is None
-
-    logs, _, _ = rq3_cli._sample_dry_run_logs()
-    summary = rq3_cli.analyze_paired_logs(logs)
-    assert summary["paired_participants"] == 6
-    assert summary["mean_paired_time_delta_sec"] < 0
-    assert summary["time_reduction_pct"] > 0
-    assert summary["paired_false_alarm_participants"] == 6
-    assert summary["mean_paired_false_alarm_delta"] == pytest.approx(-0.1)
 
 
 def test_kaggle_sp27ai28_notebook_valid_nbformat():

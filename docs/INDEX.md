@@ -1,8 +1,8 @@
 # docs/INDEX.md — Mục Lục Tài Liệu Chuẩn & Thứ Tự Đọc Bắt Buộc
 
-> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — `v2.0.0-rc1`)  
+> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — `v2.0.0`)
 > **Cập nhật ngày**: 2026-11-30  
-> **Trạng thái**: Đã hoàn thiện và nghiệm thu kỹ thuật cả 3 trụ cột MVP (**Rule Pack 2026**, **SP27AI28 Workslop Guard GO** tại `afb4830`, **3-Way Match GO** tại `c9f7f6a`) và hạ tầng **Pilot RQ3 GO** tại `71e8c83` (`218` pytest + `19` Node DOM E2E, `29` bảng SQLite WAL qua migration `0012`). Space Gradio/ZeroGPU đang chạy tại [phatphan2005-vnextract.hf.space](https://phatphan2005-vnextract.hf.space/). Pilot RQ3 còn `192/192` claim pending; chờ phiên chấm người dùng thật để gắn tag `v2.0.0`.
+> **Trạng thái**: Đã hoàn thiện Rule Pack 2026, SP27AI28 Workslop Guard, Blind Held-Out v2.2 và 3-Way Match; SQLite WAL có `29` bảng qua migration `0012`. Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034. Space Gradio/ZeroGPU: [VNExtract](https://phatphan2005-vnextract.hf.space/).
 
 ---
 

@@ -14,6 +14,7 @@ Demo Database Seeder & Hygiene Script
 
 import hashlib
 import json
+import os
 import shutil
 import sys
 import uuid
@@ -27,13 +28,14 @@ from src.database import get_db_cursor, run_migrations
 from src.services.semantic_verifier import RuleBasedSemanticVerifier
 from src.pipeline.orchestrator import PipelineOrchestrator
 from src.rag.kb_service import KBService
+from src.services.auth_service import AuthService
 
 
 def seed_demo():
     run_migrations()
 
     sample_img = PROJECT_ROOT / "inference" / "web_app" / "static" / "mau_hoa_don.png"
-    demo_storage_dir = PROJECT_ROOT / "data" / "storage" / "ws_default" / "demo"
+    demo_storage_dir = Path(os.environ.get("VNEXTRACT_DEMO_STORAGE_DIR", str(PROJECT_ROOT / "data" / "storage"))) / "ws_default" / "demo"
     demo_storage_dir.mkdir(parents=True, exist_ok=True)
 
     demo_img_path = demo_storage_dir / "mau_hoa_don_demo.png"
@@ -50,7 +52,7 @@ def seed_demo():
     with get_db_cursor(commit=True) as cur:
         # 1. Clean up test workspaces, test users, and stale jobs
         cur.execute("DELETE FROM workspaces WHERE id != 'ws_default'")
-        cur.execute("DELETE FROM users WHERE id != 'usr_admin_default'")
+        cur.execute("DELETE FROM users WHERE id NOT IN ('usr_admin_default', 'usr_demo_chief', 'usr_demo_accountant')")
         cur.execute("DELETE FROM documents WHERE workspace_id = 'ws_default'")
         cur.execute("DELETE FROM folders WHERE workspace_id = 'ws_default'")
         cur.execute("DELETE FROM jobs")
@@ -60,20 +62,37 @@ def seed_demo():
         cur.execute("DELETE FROM rag_chunks WHERE workspace_id = 'ws_default'")
         cur.execute("DELETE FROM audit_log WHERE workspace_id = 'ws_default'")
 
-        # Ensure default workspace & admin exist
-        cur.execute("""
-            INSERT OR IGNORE INTO users (id, email, password_hash, full_name, avatar_url, role)
-            VALUES ('usr_admin_default', 'tanphat@example.com', 'dummy_hash', 'Phan Tấn Phát', '', 'admin')
-        """)
+        # Ensure public demo accounts have valid, strength-checked password hashes.
+        demo_users = (
+            ("usr_admin_default", "admin@vnextract.vn", "Admin@2026!", "Quản trị viên", "admin"),
+            ("usr_demo_chief", "chief@vnextract.vn", "Chief@2026!", "Kế toán trưởng", "chief"),
+            ("usr_demo_accountant", "accountant@vnextract.vn", "Accountant@2026!", "Kế toán viên", "accountant"),
+        )
+        for user_id, email, password, full_name, role in demo_users:
+            valid, reason = AuthService.validate_password_strength(password)
+            if not valid:
+                raise ValueError(f"Invalid configured demo password for {email}: {reason}")
+            cur.execute("""
+                INSERT INTO users (id, email, password_hash, full_name, avatar_url, role)
+                VALUES (?, ?, ?, ?, '', ?)
+                ON CONFLICT(id) DO UPDATE SET email=excluded.email,
+                    password_hash=excluded.password_hash, full_name=excluded.full_name, role=excluded.role
+            """, (user_id, email, AuthService.hash_password(password), full_name, role))
         cur.execute("""
             INSERT OR IGNORE INTO workspaces (id, name, slug, description, owner_id)
             VALUES ('ws_default', 'Q4 Financial Audits', 'q4-financial-audits',
                     'Không gian kiểm toán hóa đơn GTGT chuẩn hóa Phase 2', 'usr_admin_default')
         """)
-        cur.execute("""
-            INSERT OR IGNORE INTO memberships (id, workspace_id, user_id, role)
-            VALUES ('mem_default', 'ws_default', 'usr_admin_default', 'admin')
-        """)
+        for member_id, user_id, role in (
+            ("mem_default", "usr_admin_default", "admin"),
+            ("mem_demo_chief", "usr_demo_chief", "chief"),
+            ("mem_demo_accountant", "usr_demo_accountant", "accountant"),
+        ):
+            cur.execute("""
+                INSERT INTO memberships (id, workspace_id, user_id, role)
+                VALUES (?, 'ws_default', ?, ?)
+                ON CONFLICT(workspace_id, user_id) DO UPDATE SET role=excluded.role
+            """, (member_id, user_id, role))
 
         # 2. Create demo folders
         folders = [

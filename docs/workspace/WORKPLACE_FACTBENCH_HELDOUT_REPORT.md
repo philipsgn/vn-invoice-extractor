@@ -1,5 +1,7 @@
 # Báo cáo Đánh giá Khóa mới (Blind Held-Out v2.2 — Đóng điều kiện Localization) — `workplace_factbench_vn_heldout`
 
+> Release `v2.0.0` giữ nguyên báo cáo benchmark held-out. Pilot RQ3 người dùng đã dừng theo ADR-034; báo cáo này không tuyên bố kết quả người dùng.
+
 - **Ngày thực nghiệm**: 2026-11-29 (**Bản `v2.2` đính chính erratum locator duy nhất trên `ho2_test_011` claim 2 sau `CONDITIONAL GO` của `v2.1`**)
 - **Freeze Commit `v2.2`**: `0509291a5e2eae471179d63350fa8b6447e9c672` (`0509291`) thuộc chuỗi commit khóa `c38b019` → `fbd3bee` → `3834629` → `0a13c40` → `0509291`. Trong `v2.2`, **toàn bộ 4 tệp `src/verification/*` và `scripts/eval_workplace_factbench.py` giữ nguyên tuyệt đối SHA-256 baseline từ `c38b019`**; chỉ đính chính gold locator của `ho2_test_011` claim 2 (`"Số lượng danh mục kiểm tra tuân thủ là 18 mục"` từ `table_cell` sang `paragraph` khớp đoạn văn thực tế của `ref_ho2_test_011`), đồng thời bổ sung static schema assert đối chiếu `gold_locator_kind` với cấu trúc tài liệu tham chiếu trong `tests/test_sp27ai28_benchmark_suite.py`.
 - **Dataset**: [`data/benchmarks/workplace_factbench_vn_heldout`](../../data/benchmarks/workplace_factbench_vn_heldout/ANNOTATION_GUIDE.md)

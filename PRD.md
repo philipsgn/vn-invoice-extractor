@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — VNExtract
 
-> **Phiên bản**: 2.2 (`v2.0.0-rc1`) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform  
-> **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3 & Pilot RQ3 Infrastructure GO).  
+> **Phiên bản**: 2.2 (`v2.0.0`) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
+> **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3). Pilot RQ3 nằm ngoài phạm vi release theo ADR-034.
 > **Kiến trúc**: On-premise, Local-first (Opt-in Hybrid Global AI), SQLite WAL, Minimalist Full-Width Table + Slide-Over Preview (Warm Cream & Emerald Mint).  
 > **Mục tiêu**: Nền tảng trích xuất dữ liệu 7 nhóm tài liệu doanh nghiệp (Hóa đơn GTGT/Bán hàng/XML TT78, Hợp đồng/Báo giá, Báo cáo Tài chính B01/B02/B03-DN, Ủy nhiệm chi/Ngân hàng, Phiếu thu chi/Kho, Thuế TNCN/Lương, Tài liệu tri thức nội bộ), báo cáo Data Analyst bằng văn xuôi dễ hiểu và kiểm toán tuân thủ thuế Việt Nam.
 
@@ -105,4 +105,4 @@
 2. ✅ **SP27AI28 Workslop Guard (MVP 2A/2B, ADR-031, GO `afb4830`)** — Tách claim trong báo cáo/báo giá, kiểm chứng số và ô bảng bằng tài liệu tham chiếu, hiển thị verdict và vị trí bằng chứng trên Inspector.
 3. ✅ **3-Way Match (MVP 3, ADR-032, GO `c9f7f6a`)** — Liên kết hóa đơn, hợp đồng/PO và chứng từ thanh toán; kiểm soát phân bổ `BEGIN IMMEDIATE` và audit trail trước khi kết luận.
 
-Tiêu chí nghiệm thu và lịch Pilot RQ3 người dùng thật trước khi gắn tag `v2.0.0` ở [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
+Tiêu chí nghiệm thu sản phẩm và trạng thái phát hành được theo dõi tại [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).

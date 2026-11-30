@@ -4,7 +4,7 @@ title VNExtract - Local CPU Server
 cls
 
 echo =====================================================================
-echo               VNEXTRACT - LOCAL CPU SERVER (v2.0.0-rc1)
+echo               VNEXTRACT - LOCAL CPU SERVER (v2.0.0)
 echo =====================================================================
 echo.
 

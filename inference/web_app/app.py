@@ -3715,38 +3715,6 @@ def _before():
         return redirect(f"/login?next={request.path}")
 
 
-@app.route("/pilot/rq3/<mode>/<participant_id>", methods=["GET"])
-def serve_rq3_pilot_packet(mode: str, participant_id: str):
-    """Serves participant-bound RQ3 HTML packets on the same HTTP origin as Inspector."""
-    uid = getattr(g, "user_id", None)
-    if not uid:
-        return redirect(f"/login?next={request.path}")
-    if mode not in ("control", "treatment") or not re.fullmatch(r"P\d{2}", participant_id or ""):
-        return jsonify({"error": "NOT_FOUND", "message": "Không tìm thấy gói pilot."}), 404
-
-    if str(uid).upper() != participant_id.upper():
-        is_admin = False
-        try:
-            from src.database import get_db_cursor
-            with get_db_cursor(commit=False) as cur:
-                row = cur.execute("SELECT role FROM users WHERE id = ? LIMIT 1", (uid,)).fetchone()
-                is_admin = bool(row and str(row["role"]).lower() == "admin")
-        except Exception:
-            is_admin = False
-        if not is_admin:
-            return jsonify({"error": "FORBIDDEN", "message": "Bạn không có quyền truy cập gói của người tham gia khác."}), 403
-
-    base_dir = Path(os.environ.get("VN_RQ3_PILOT_DIR", str(PROJECT_ROOT / "pilot" / "rq3_heldout_v22"))).resolve()
-    target = (base_dir / f"{mode}_packets" / f"{participant_id}_{mode}.html").resolve()
-    try:
-        target.relative_to(base_dir)
-    except ValueError:
-        return jsonify({"error": "FORBIDDEN", "message": "Đường dẫn không hợp lệ."}), 403
-    if not target.is_file():
-        return jsonify({"error": "NOT_FOUND", "message": "Chưa sinh gói pilot tương ứng."}), 404
-    return send_file(str(target), mimetype="text/html")
-
-
 @app.context_processor
 def inject_user_context():
     """Injects current accountant profile into every Jinja2 template."""

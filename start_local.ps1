@@ -4,7 +4,7 @@ $Host.UI.RawUI.WindowTitle = "VNExtract - Local CPU Server"
 
 Clear-Host
 Write-Host "=====================================================================" -ForegroundColor Cyan
-Write-Host "              VNEXTRACT - LOCAL CPU SERVER (v2.0.0-rc1)" -ForegroundColor Cyan
+Write-Host "              VNEXTRACT - LOCAL CPU SERVER (v2.0.0)" -ForegroundColor Cyan
 Write-Host "=====================================================================" -ForegroundColor Cyan
 Write-Host ""
 

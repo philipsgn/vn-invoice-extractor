@@ -1,6 +1,6 @@
 # VNExtract
 
-> Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam (**v2.0.0-rc1**). Ứng dụng local-first hỗ trợ trích xuất bảy nhóm tài liệu, đã hoàn thiện cả ba trụ cột: **Regulation-Aware Rule Pack 2026** (MVP 1, ADR-030), **SP27AI28 Workslop Guard** (MVP 2A/2B, **GO** Blind Held-Out v2.2 tại `afb4830`, ADR-031), và **Đối soát Ba Bên — 3-Way Match** (MVP 3, **GO** tại `c9f7f6a`, ADR-032), cùng hạ tầng **Pilot RQ3** (**GO** tại `71e8c83`). Xem chi tiết tại [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
+> Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam (**v2.0.0**). Ứng dụng local-first hỗ trợ trích xuất bảy nhóm tài liệu, đã hoàn thiện ba trụ cột: **Regulation-Aware Rule Pack 2026** (MVP 1, ADR-030), **SP27AI28 Workslop Guard** (MVP 2A/2B, **GO** Blind Held-Out v2.2 tại `afb4830`, ADR-031), và **Đối soát Ba Bên — 3-Way Match** (MVP 3, **GO** tại `c9f7f6a`, ADR-032). Pilot RQ3 đã được loại khỏi phạm vi release theo ADR-034. Xem [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
 > *Thiết kế tối ưu cho môi trường nội bộ doanh nghiệp (Intel Core i3, 2 Cores/4 Threads, RAM khả dụng <1GB), có hướng dẫn demo Hugging Face Gradio + ZeroGPU (`deploy/HF_DEPLOY_GUIDE.md`), kèm công tắc tăng cường AI Global tùy chọn theo từng Workspace.*
 
 ---
@@ -178,9 +178,9 @@ python scripts/seed_demo.py
   ```
 - Truy cập trình duyệt: `http://localhost:5000`
 - **Tài khoản đăng nhập**:
-  - Quản trị viên (`admin` / `admin123`)
-  - Kế toán trưởng (`chief` / `chief123`)
-  - Kế toán viên (`accountant` / `acc123`)
+  - Quản trị viên (`admin@vnextract.vn` / `Admin@2026!`)
+  - Kế toán trưởng (`chief@vnextract.vn` / `Chief@2026!`)
+  - Kế toán viên (`accountant@vnextract.vn` / `Accountant@2026!`)
 
 ### 5. Chạy bộ kiểm thử tự động (Regression Test Suite)
 ```bash
