@@ -576,5 +576,5 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
 ## ADR-037: Tương thích dependency và mã hóa log cho ZeroGPU
 
 - **Bối cảnh**: Space ban đầu chọn Gradio 6.32, yêu cầu `huggingface_hub>=1.16`, xung đột với `transformers==4.36.2` (`huggingface_hub<1`). Sau khi ghim Gradio 5.49.1, app khởi động nhưng VietOCR/gdown thất bại vì môi trường thiếu `pkg_resources` (đã bị loại khỏi setuptools 81+); log OCR tiếng Việt cũng yêu cầu UTF-8.
-- **Quyết định**: Chỉ trong gói ZeroGPU, ghim Gradio 5.49.1 qua Space metadata và `setuptools<81` qua `deploy/requirements-zerogpu.txt`. Cấu hình stdout/stderr UTF-8 trong host entrypoint; giữ nguyên `requirements.txt` local và dependency production.
-- **Hệ quả**: Dependency của app local không đổi; Space dùng một bộ tương thích riêng. Cần xác nhận lại resolver và startup qua build live.
+- **Quyết định**: Chỉ trong gói ZeroGPU, ghim Gradio 5.49.1 qua Space metadata, `setuptools<81` và `torchvision==0.28.0` qua `deploy/requirements-zerogpu.txt`. Cấu hình stdout/stderr UTF-8, tắt SSR proxy và bind host trên `GRADIO_SERVER_PORT` trong entrypoint; giữ nguyên `requirements.txt` local và dependency production.
+- **Hệ quả**: Dependency của app local không đổi; Space dùng một bộ tương thích riêng. Đã xác nhận live tại commit `0d7132f`: ZeroGPU `zero-a10g` RUNNING, Flask root/Gradio mount HTTP 200 và `/api/v1/health` healthy với 29 bảng SQLite WAL.

@@ -2,7 +2,7 @@
 
 > **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — `v2.0.0-rc1`)  
 > **Cập nhật ngày**: 2026-11-30  
-> **Trạng thái**: Đã hoàn thiện và nghiệm thu kỹ thuật cả 3 trụ cột MVP (**Rule Pack 2026**, **SP27AI28 Workslop Guard GO** tại `afb4830`, **3-Way Match GO** tại `c9f7f6a`) và hạ tầng **Pilot RQ3 GO** tại `71e8c83` (`218` pytest + `19` Node DOM E2E, `29` bảng SQLite WAL qua migration `0012`). Chờ phiên chấm Pilot RQ3 người dùng thật để gắn tag `v2.0.0`.
+> **Trạng thái**: Đã hoàn thiện và nghiệm thu kỹ thuật cả 3 trụ cột MVP (**Rule Pack 2026**, **SP27AI28 Workslop Guard GO** tại `afb4830`, **3-Way Match GO** tại `c9f7f6a`) và hạ tầng **Pilot RQ3 GO** tại `71e8c83` (`218` pytest + `19` Node DOM E2E, `29` bảng SQLite WAL qua migration `0012`). Space Gradio/ZeroGPU đang chạy tại [phatphan2005-vnextract.hf.space](https://phatphan2005-vnextract.hf.space/). Pilot RQ3 còn `192/192` claim pending; chờ phiên chấm người dùng thật để gắn tag `v2.0.0`.
 
 ---
 
@@ -35,7 +35,7 @@ flowchart TD
 | **5** | [`PHASES.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PHASES.md) | **Lộ trình Kỹ thuật 8 Giai đoạn**, cấu trúc từng phase từ tiếp nhận, xử lý đến xuất dữ liệu và trí tuệ nhân tạo. |
 | **6** | [`PLAN.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PLAN.md) | **Kế hoạch Triển khai Master**, bảng checkbox nghiệm thu các Prompt 0-11, số đo KPI thực tế và 5 Phase xác minh A $\rightarrow$ E. |
 | **7** | [`README.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/README.md) | **Tài liệu Hướng dẫn Sử dụng & Khởi chạy**, hướng dẫn cài đặt, tài khoản mặc định, các lệnh kiểm thử và vận hành. |
-| **8** | [`deploy/HF_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/HF_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Gradio SDK + ZeroGPU** trên Hugging Face Spaces, giữ Flask app đầy đủ qua lớp host tương thích. |
+| **8** | [`deploy/HF_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/HF_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Gradio SDK + ZeroGPU** trên Hugging Face Spaces, giữ Flask app đầy đủ qua lớp host tương thích. Live: [VNExtract ZeroGPU](https://phatphan2005-vnextract.hf.space/). |
 
 ---
 

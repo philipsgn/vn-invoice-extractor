@@ -29,7 +29,7 @@ os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
 os.environ.setdefault("VNEXTRACT_ENV", "production")
 os.environ.setdefault("VNEXTRACT_AUTO_SEED", "1")
 os.environ["DEVICE"] = "cuda"
-os.environ.setdefault("PORT", "7860")
+os.environ.setdefault("GRADIO_SERVER_PORT", "7860")
 
 # ZeroGPU must patch torch before any application import loads torch.
 import spaces
@@ -109,11 +109,22 @@ with gr.Blocks(title="VNExtract ZeroGPU host") as zerogpu_demo:
 
 
 host = FastAPI()
-host = gr.mount_gradio_app(host, zerogpu_demo, path="/_zerogpu", max_file_size="50mb")
+host = gr.mount_gradio_app(
+    host,
+    zerogpu_demo,
+    path="/_zerogpu",
+    max_file_size="50mb",
+    ssr_mode=False,
+)
 # Mount Flask last as the catch-all so the current Flask UI/API remains at `/`.
 host.mount("/", WSGIMiddleware(flask_module.app))
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(host, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")), access_log=False)
+    uvicorn.run(
+        host,
+        host="0.0.0.0",
+        port=int(os.environ.get("GRADIO_SERVER_PORT", "7860")),
+        access_log=False,
+    )

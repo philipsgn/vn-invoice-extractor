@@ -1,10 +1,12 @@
 # Runtime additions for the Gradio SDK ZeroGPU Space.
-# Gradio, spaces, PyTorch, torchvision, and huggingface_hub are platform-managed.
+# Gradio, spaces, PyTorch, and huggingface_hub are platform-managed. Install a
+# matching torchvision explicitly because the Gradio runtime does not include it.
 # In particular, do not pin CPU torch 2.1 here: ZeroGPU requires a supported
 # PyTorch 2.8+ runtime and the Gradio base image supplies the matching build.
 Flask==3.0.3
 Werkzeug==3.0.3
 setuptools<81
+torchvision==0.28.0
 psutil==5.9.8
 PyMuPDF==1.23.8
 python-docx==1.1.2

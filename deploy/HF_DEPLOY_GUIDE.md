@@ -21,7 +21,7 @@ Từ repo `main` sạch, đã cài Git LFS và có đủ hai trọng số mô h�
 
 Kiểm tra nhánh `hf-space` được tạo. Script cấu hình metadata `sdk: gradio`, Python 3.10.13, `deploy/hf_space_app.py`, tạo `requirements.txt` tương thích và đưa trọng số LayoutLMv3/VietOCR vào Git LFS. Script không push.
 
-Nhánh triển khai chỉ chứa mã ứng dụng và trọng số cần chạy. Script chủ động loại dữ liệu hóa đơn, JSON trích xuất, SQLite, benchmark, Pilot RQ3, credentials, submissions, ảnh chụp giao diện và báo cáo nội bộ khỏi Space công khai. Dữ liệu dùng thật không được đưa lên Space. Space ghim Gradio 5.49.1 để tương thích `transformers==4.36.2`; dependency ZeroGPU ghim `setuptools<81` vì VietOCR/gdown còn dùng `pkg_resources`.
+Nhánh triển khai chỉ chứa mã ứng dụng và trọng số cần chạy. Script chủ động loại dữ liệu hóa đơn, JSON trích xuất, SQLite, benchmark, Pilot RQ3, credentials, submissions, ảnh chụp giao diện và báo cáo nội bộ khỏi Space công khai. Dữ liệu dùng thật không được đưa lên Space. Space ghim Gradio 5.49.1 để tương thích `transformers==4.36.2`; dependency ZeroGPU ghim `setuptools<81` vì VietOCR/gdown còn dùng `pkg_resources` và `torchvision==0.28.0` khớp với PyTorch 2.13.0 trên ZeroGPU.
 
 Sau khi xác nhận đúng Space và đã chọn ZeroGPU trong Settings, push:
 
