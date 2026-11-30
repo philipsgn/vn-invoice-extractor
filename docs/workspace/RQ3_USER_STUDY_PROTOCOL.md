@@ -39,18 +39,19 @@ python scripts/prepare_rq3_pilot_pack.py --output-dir pilot/rq3_heldout_v22 --se
 # 2. Hoặc sinh riêng lịch phân công Latin Square (tập 120 hoặc Held-Out v2.2)
 python scripts/eval_rq3_user_study.py generate-schedule --participants 8 --scenarios-per-set 8 --balance-verdicts --dataset data/benchmarks/workplace_factbench_vn_heldout/scenarios.jsonl --output rq3_schedule.json
 
-# 3. Phát bài cùng HTTP origin:
-#    Mở http://127.0.0.1:5000/pilot/rq3/treatment/P0X (bắt buộc cùng HTTP origin với Inspector, KHÔNG mở qua file://)
-#    Trong Inspector, chọn đủ Phán quyết 3 lớp (Supported / Contradicted / Unverified) + trạng thái rà soát ([HUMAN_VERDICT:...])
+# 3. Phát bài cùng HTTP origin & xác thực người duyệt:
+#    Mỗi người duyệt đăng nhập tài khoản riêng (từ pilot_credentials_organizer.json; HTML không nhúng mật khẩu)
+#    Mở http://127.0.0.1:5000/pilot/rq3/treatment/P0X (ràng buộc đúng user P0X/admin, cùng origin với Inspector)
+#    Trong Inspector, chọn cả Phán quyết 3 lớp (Supported / Contradicted / Unverified) và review_status != pending trước khi lưu
 
-# 4. Chấm bài nộp thực tế (mặc định kiểm tra đủ 8/8 người · 128/128 lượt, không thiếu claim pending/ambiguous)
+# 4. Chấm bài nộp thực tế (mặc định kiểm tra khớp đúng tập 8/8 người · 128/128 lượt, không thiếu/thừa lượt, không pending/ambiguous)
 python scripts/eval_rq3_user_study.py score-pilot --manifest pilot/rq3_heldout_v22/pilot_manifest_organizer.json --submissions-dir pilot/rq3_heldout_v22/submissions --pilot-db data/pilot_rq3.db
 
 # 5. Chạy kiểm thử pipeline thống kê ghép cặp + Wilcoxon + Cohen's Kappa trên fixture mô phỏng
 python scripts/eval_rq3_user_study.py analyze --dry-run
 ```
 
-Analyzer đối chiếu claim theo văn bản chuẩn hóa và ánh xạ `ordinal` chuẩn hóa từ DB (`1-based` → `0-based`), đọc trực tiếp phán quyết 3 lớp (`human_verdict` JSON hoặc thẻ `[HUMAN_VERDICT:...]` trong `review_note` DB) và từ chối mặc định mọi batch thiếu người/thiếu lượt, mọi claim còn `pending` hoặc trạng thái `needs_edit` mơ hồ chưa gắn phán quyết 3 lớp (trừ khi truyền rõ `--allow-incomplete` khi rà soát thử). Chênh lệch Treatment − Control được tính ở cấp người tham gia cho thời gian, lỗi còn sót, báo động nhầm, `nav_clicks`, `NASA-TLX` và kiểm định Wilcoxon signed-rank hai phía. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
+Analyzer đối chiếu claim theo văn bản chuẩn hóa và ánh xạ `ordinal` chuẩn hóa từ DB (`1-based` → `0-based`), kiểm tra `review_status` trong DB phải khác `pending` trước khi đọc phán quyết 3 lớp (`human_verdict` JSON hoặc thẻ `[HUMAN_VERDICT:...]`), và từ chối mặc định mọi batch thiếu/thừa lượt ngoài lịch (`missing > 0` hoặc `extra > 0`), mọi claim `pending` hay `needs_edit` chưa gắn phán quyết 3 lớp (trừ khi truyền `--allow-incomplete`). Chênh lệch Treatment − Control được tính ở cấp người tham gia cho thời gian, lỗi còn sót, báo động nhầm, `nav_clicks`, `NASA-TLX` và kiểm định Wilcoxon signed-rank hai phía. Cohen’s κ trả về `null` khi cả hai tập nhãn đều chỉ có cùng một lớp. Log dry-run là dữ liệu mô phỏng.
 
 ---
 

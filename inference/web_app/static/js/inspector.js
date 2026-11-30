@@ -1110,6 +1110,10 @@ async function submitWorkslopClaimReview(claimId) {
   const noteInput = document.getElementById(`claim-review-note-${claimId}`);
   const reviewStatus = sel ? sel.value : 'confirmed';
   const humanVerdict = verdictSel ? String(verdictSel.value || '').trim() : '';
+  if (humanVerdict && reviewStatus === 'pending') {
+    notifyInspector('Vui lòng chọn trạng thái rà soát (confirmed / dismissed / needs_edit) trước khi lưu phán quyết 3 lớp.', 'warning');
+    return;
+  }
   const cleanedNote = String(noteInput ? noteInput.value : '')
     .replace(/^\s*\[HUMAN_VERDICT:(Supported|Contradicted|Unverified)\]\s*/g, '')
     .trim();

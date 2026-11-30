@@ -362,24 +362,31 @@ def _parse_verdict_from_note(note: Any) -> str:
 def _resolve_human_verdict(
     claim_sub: Dict[str, Any],
     *,
+    db_row: Optional[Dict[str, Any]] = None,
     system_verdict: Optional[str] = None,
     strict: bool = True,
     context_label: str = "",
 ) -> str:
     """
     Normalizes explicit Control label or Treatment inspector verdict/review_note into 3-way verdict.
-    Priority: explicit `human_verdict` > `[HUMAN_VERDICT:...]` tag in `review_note` >
-    unambiguous `confirmed`/`dismissed` status. When `strict=True`, rejects pending/missing
-    claims AND ambiguous `needs_edit` lacking an explicit 3-class human verdict.
+    When `db_row` is available (Treatment with pilot_db), checks DB `review_status` FIRST so a claim
+    still at `'pending'` in DB cannot bypass `strict=True` via tag or JSON claims.
     """
+    effective_row = db_row if db_row else claim_sub
+    rs = str(effective_row.get("review_status") or "").strip().lower()
+    if strict and rs == "pending":
+        raise ValueError(
+            f"Treatment claim still has review_status='pending' ({context_label or 'unknown'}): "
+            f"cannot accept verdict before review completion."
+        )
+
     hv = str(claim_sub.get("human_verdict") or "").strip()
     if hv in ("Supported", "Contradicted", "Unverified"):
         return hv
-    note_hv = _parse_verdict_from_note(claim_sub.get("review_note"))
+    note_hv = _parse_verdict_from_note(effective_row.get("review_note"))
     if note_hv in ("Supported", "Contradicted", "Unverified"):
         return note_hv
-    rs = str(claim_sub.get("review_status") or "").strip().lower()
-    sys_v = str(claim_sub.get("system_verdict") or system_verdict or "").strip()
+    sys_v = str(effective_row.get("system_verdict") or system_verdict or "").strip()
     if rs == "dismissed":
         return "Supported"
     if rs == "needs_edit":
@@ -518,16 +525,21 @@ def score_pilot_submissions(
             total_sup = 0
             for idx, gold in enumerate(gold_claims):
                 norm_gt = _norm_claim_text(gold.get("claim_text"))
+                db_row = (
+                    (db_by_text.get((pid, sid, norm_gt)) or db_by_idx.get((pid, sid, idx)))
+                    if norm_cond == "treatment" and pilot_db_path is not None
+                    else None
+                )
                 c_sub = (
                     claim_by_text.get(norm_gt)
                     or claim_map.get(idx)
-                    or db_by_text.get((pid, sid, norm_gt))
-                    or db_by_idx.get((pid, sid, idx))
+                    or db_row
                     or {}
                 )
                 verdict = _resolve_human_verdict(
                     c_sub,
-                    system_verdict=c_sub.get("system_verdict"),
+                    db_row=db_row,
+                    system_verdict=(db_row or c_sub).get("system_verdict"),
                     strict=strict_complete,
                     context_label=f"{pid}/{norm_cond}/{sid}#claim{idx}",
                 )
@@ -606,11 +618,18 @@ def score_pilot_submissions(
 
     submitted_pairs = set(seen_pairs.keys())
     missing_pairs = sorted(expected_pairs - submitted_pairs)
+    extra_pairs = sorted(submitted_pairs - expected_pairs) if expected_pairs else []
     if strict_complete and expected_pairs and missing_pairs:
         sample = ", ".join(f"{p}/{c}/{s}" for p, c, s in missing_pairs[:4])
         raise ValueError(
             f"Incomplete pilot batch: missing {len(missing_pairs)}/{len(expected_pairs)} expected "
             f"scenario reviews (e.g., {sample})."
+        )
+    if strict_complete and expected_pairs and extra_pairs:
+        sample = ", ".join(f"{p}/{c}/{s}" for p, c, s in extra_pairs[:4])
+        raise ValueError(
+            f"Unexpected out-of-schedule scenario reviews: {len(extra_pairs)} extra "
+            f"entry(ies) outside schedule (e.g., {sample})."
         )
 
     return {
@@ -618,10 +637,11 @@ def score_pilot_submissions(
         "dataset_version": manifest.get("dataset_version"),
         "dataset_hash": manifest.get("dataset_hash"),
         "strict_complete": strict_complete,
-        "batch_complete": (len(missing_pairs) == 0) if expected_pairs else True,
+        "batch_complete": (len(missing_pairs) == 0 and len(extra_pairs) == 0) if expected_pairs else True,
         "expected_reviews": len(expected_pairs) if expected_pairs else len(submitted_pairs),
         "submitted_reviews": len(submitted_pairs),
         "missing_reviews_count": len(missing_pairs),
+        "extra_reviews_count": len(extra_pairs),
         "logs": parsed_logs,
         "paired_summary": summary,
         "iaa_scope": "within_condition_paired (first two sorted reviewers per IAA scenario within same condition)",

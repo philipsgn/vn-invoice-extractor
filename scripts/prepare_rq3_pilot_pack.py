@@ -390,10 +390,9 @@ def _render_treatment_html(
     block_name: str,
     ws_id: str,
     reviewer_email: str,
-    reviewer_pass: str,
     treatment_rows: List[Dict[str, Any]],
 ) -> str:
-    """Renders Treatment B guide page with automatic cross-tab Inspector nav_click counter."""
+    """Renders Treatment B guide page (without embedding credentials) with cross-tab Inspector telemetry."""
     items_html = []
     packet_meta = []
     for idx, row in enumerate(treatment_rows, start=1):
@@ -491,7 +490,7 @@ function exportTreatmentTiming() {{
         "<div class='card'><div class='actions'><div>"
         "<h1>VNExtract RQ3 Pilot · Điều kiện Treatment B (Workslop Guard Inspector)</h1>"
         f"<p style='margin:4px 0;color:#6e6e73'>Người duyệt: <strong>{html.escape(participant_id)}</strong> · Block: <strong>{html.escape(block_name)}</strong> · Workspace: <code>{html.escape(ws_id)}</code></p>"
-        f"<p style='margin:4px 0;font-size:13px'>Đăng nhập VNExtract Pilot bằng: <code>{html.escape(reviewer_email)}</code> / <code>{html.escape(reviewer_pass)}</code></p>"
+        f"<p style='margin:4px 0;font-size:13px'>Tài khoản VNExtract: <code>{html.escape(reviewer_email)}</code> (mật khẩu do điều phối viên phát riêng — không nhúng trong HTML)</p>"
         "</div><button type='button' class='btn btn-primary' onclick='exportTreatmentTiming()'>Tải JSON Timing &amp; NASA-TLX</button>"
         "</div></div>"
         "<div class='card'><h2>Danh sách 8 hồ sơ trong VNExtract Inspector</h2>"
@@ -875,9 +874,26 @@ def prepare_pilot_pack(
             ]
             info = {"workspace_id": f"ws_rq3_{pid.lower()}_treatment", "email": f"{pid.lower()}@vnextract.pilot.vn", "password": f"Pilot{pid}@2026!", "rows": rows}
         (trt_dir / f"{pid}_treatment.html").write_text(
-            _render_treatment_html(pid, trt_name, info["workspace_id"], info["email"], info["password"], info["rows"]),
+            _render_treatment_html(pid, trt_name, info["workspace_id"], info["email"], info["rows"]),
             encoding="utf-8",
         )
+
+    # Store facilitator-only login credentials strictly in organizer JSON (never embedded in HTML)
+    creds_organizer = {
+        "admin": {"email": "admin@vnextract.pilot.vn", "password": "PilotAdmin@2026!"},
+        "participants": {
+            assign["participant_id"]: {
+                "email": (trt_links.get(assign["participant_id"]) or {}).get("email", f"{assign['participant_id'].lower()}@vnextract.pilot.vn"),
+                "password": (trt_links.get(assign["participant_id"]) or {}).get("password", f"Pilot{assign['participant_id']}@2026!"),
+                "workspace_id": (trt_links.get(assign["participant_id"]) or {}).get("workspace_id", f"ws_rq3_{assign['participant_id'].lower()}_treatment"),
+            }
+            for assign in schedule["assignments"]
+        },
+    }
+    (output_dir / "pilot_credentials_organizer.json").write_text(
+        json.dumps(creds_organizer, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
     storage_hint = str(seeded_storage or "data/pilot_rq3_storage")
     db_hint = str(seed_db_path or "data/pilot_rq3.db")

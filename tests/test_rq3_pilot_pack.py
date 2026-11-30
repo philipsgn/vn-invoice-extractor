@@ -109,10 +109,14 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
             for radio_tag in re.findall(r"<input[^>]+type=['\"]radio['\"][^>]+name=['\"]v_[^>]+>", ctrl_html):
                 assert "onclick" not in radio_tag.lower()
             assert "toggleSourceDoc" in ctrl_html
-            # Treatment guide keeps nav_clicks readonly & auto-synced from Inspector localStorage
+            # Treatment guide keeps nav_clicks readonly & auto-synced and NEVER leaks passwords
             assert "readonly" in trt_html and "rq3_nav_clicks_" in trt_html
+            assert f"Pilot{pid}@" not in trt_html
+            assert "PilotAdmin@" not in trt_html
             assert f"/workspaces/ws_rq3_{pid.lower()}_treatment/documents/" in trt_html
             assert "?run_id=" in trt_html
+        creds = json.loads((pilot_dir / "pilot_credentials_organizer.json").read_text(encoding="utf-8"))
+        assert creds["participants"]["P01"]["email"] == "p01@vnextract.pilot.vn"
 
         # Verify real PDF previews return HTTP 200 image/png from seeded isolated storage
         os.environ["VN_INVOICE_DB_PATH"] = str(pilot_db)
@@ -163,7 +167,7 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
             ),
             encoding="utf-8",
         )
-        with pytest.raises(ValueError, match="Incomplete/unreviewed claim"):
+        with pytest.raises(ValueError, match="review_status='pending'"):
             rq3_eval.score_pilot_submissions(
                 pilot_dir / "pilot_manifest_organizer.json",
                 [pending_file],
@@ -171,19 +175,34 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
                 strict_complete=True,
             )
 
-        # Verify HTTP same-origin serving of Control & Treatment HTML packets (blocking organizer manifest)
-        monkeypatch_env = False
+        # Verify HTTP same-origin serving WITH strict participant-bound auth (no public leak / cross-user access)
         os.environ["VN_RQ3_PILOT_DIR"] = str(pilot_dir)
         try:
             with web_app_mod.app.test_client() as client:
-                r_trt = client.get(f"/pilot/rq3/treatment/{p1}")
+                # 1. Unauthenticated request must NOT return 200 (redirects to /login)
+                orig_testing = web_app_mod.app.testing
+                web_app_mod.app.testing = False
+                web_app_mod.app.config["TESTING"] = False
+                try:
+                    r_unauth = client.get(f"/pilot/rq3/treatment/{p1}")
+                    assert r_unauth.status_code == 302 and "/login" in r_unauth.headers.get("Location", "")
+                finally:
+                    web_app_mod.app.testing = orig_testing
+                    web_app_mod.app.config["TESTING"] = orig_testing
+
+                # 2. P01 cannot open P02's packet (403 FORBIDDEN even under test headers!)
+                other_p = sched["assignments"][1]["participant_id"]
+                assert client.get(f"/pilot/rq3/treatment/{other_p}", headers={"X-User-ID": p1}).status_code == 403
+
+                # 3. Assigned P01 & facilitator admin can open packet (relative links, zero hardcoded localhost)
+                r_trt = client.get(f"/pilot/rq3/treatment/{p1}", headers={"X-User-ID": p1})
                 assert r_trt.status_code == 200
                 trt_body = r_trt.get_data(as_text=True)
                 assert "href='/workspaces/" in trt_body
                 assert "http://127.0.0.1:5000/workspaces/" not in trt_body
-                r_ctrl = client.get(f"/pilot/rq3/control/{p1}")
-                assert r_ctrl.status_code == 200
-                assert client.get("/pilot/rq3/treatment/invalid").status_code == 404
+                assert client.get(f"/pilot/rq3/treatment/{other_p}", headers={"X-User-ID": "usr_rq3_admin"}).status_code == 200
+                assert client.get(f"/pilot/rq3/control/{p1}", headers={"X-User-ID": p1}).status_code == 200
+                assert client.get("/pilot/rq3/treatment/invalid", headers={"X-User-ID": p1}).status_code == 404
         finally:
             os.environ.pop("VN_RQ3_PILOT_DIR", None)
 
@@ -327,6 +346,61 @@ def test_prepare_pilot_pack_seed_pdf_preview_and_strict_zero_error_scoring(tmp_p
         assert scored["within_treatment_iaa"]["claims_paired"] == 12
         assert scored["within_treatment_iaa"]["cohens_kappa"] == 1.0
         assert scored["cross_condition_iaa"]["claims_paired"] == 12
+
+        # Out-of-schedule extra submission (129 vs 128, e.g. scenario from P01's Treatment submitted under P01 Control) MUST fail strict_complete=True
+        trt_only_blk = sched["assignments"][0]["block_1"] if sched["assignments"][0]["block_1"]["condition"] == "treatment_workslop_guard" else sched["assignments"][0]["block_2"]
+        extra_sid = trt_only_blk["scenario_ids"][0]
+        extra_file = tmp_path / "extra_out_of_schedule.json"
+        extra_file.write_text(
+            json.dumps(
+                {
+                    "participant_id": p1,
+                    "condition": "control_manual",
+                    "scenario_reviews": [
+                        {
+                            "scenario_id": manifest["scenarios"][extra_sid]["packet_code"],
+                            "triage_time_sec": 60.0,
+                            "nav_clicks": 2,
+                            "claims": [
+                                {"ordinal": idx, "human_verdict": g["gold_verdict"]}
+                                for idx, g in enumerate(manifest["scenarios"][extra_sid]["gold_claims"])
+                            ],
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="Unexpected out-of-schedule scenario reviews"):
+            rq3_eval.score_pilot_submissions(
+                pilot_dir / "pilot_manifest_organizer.json",
+                sub_files + [extra_file],
+                pilot_db_path=pilot_db,
+                strict_complete=True,
+            )
+        extra_allow = rq3_eval.score_pilot_submissions(
+            pilot_dir / "pilot_manifest_organizer.json",
+            sub_files + [extra_file],
+            pilot_db_path=pilot_db,
+            strict_complete=False,
+        )
+        assert extra_allow["batch_complete"] is False and extra_allow["extra_reviews_count"] == 1
+
+        # Claim STILL `pending` in DB even WITH `[HUMAN_VERDICT:...]` tag + JSON entry MUST fail strict_complete=True
+        with sqlite3.connect(str(pilot_db)) as conn:
+            conn.execute(
+                "UPDATE document_claims SET review_status = 'pending', review_note = '[HUMAN_VERDICT:Contradicted] Tag left pending' "
+                "WHERE id = (SELECT id FROM document_claims WHERE verdict = 'Unverified' LIMIT 1)"
+            )
+            conn.commit()
+        with pytest.raises(ValueError, match="still has review_status='pending'"):
+            rq3_eval.score_pilot_submissions(
+                pilot_dir / "pilot_manifest_organizer.json",
+                sub_files,
+                pilot_db_path=pilot_db,
+                strict_complete=True,
+            )
 
         # Ambiguous `needs_edit` WITHOUT `[HUMAN_VERDICT:...]` MUST raise ValueError in strict_complete=True
         with sqlite3.connect(str(pilot_db)) as conn:
