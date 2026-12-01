@@ -609,10 +609,32 @@ function recalculateGrandTotal() {
 }
 
 // ── 3. RBAC REVIEW APPROVAL (Chief/Admin Only) ──
+function requestReviewComment(action) {
+  const dialog = document.getElementById('review-comment-dialog');
+  const form = document.getElementById('review-comment-form');
+  const input = document.getElementById('review-comment-input');
+  const title = document.getElementById('review-comment-title');
+  const submit = document.getElementById('review-comment-submit');
+  if (!dialog || !form || !input || !title || !submit || dialog.open) return Promise.resolve(null);
+
+  title.textContent = action === 'approve' ? 'Ghi chú phê duyệt' : 'Ghi chú từ chối';
+  submit.textContent = action === 'approve' ? 'Phê duyệt' : 'Từ chối';
+  input.value = '';
+
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'submit' ? input.value.trim() : null);
+    }, { once: true });
+    dialog.showModal();
+    input.focus();
+  });
+}
+
 async function reviewDocument(action) {
   const wsId = InspectorState.workspaceId;
   const docId = InspectorState.documentId;
-  const comment = prompt(`Nhập ghi chú ${action === 'approve' ? 'Phê duyệt' : 'Từ chối'}:`) || "";
+  const comment = await requestReviewComment(action);
+  if (comment === null) return;
 
   try {
     const res = await fetch(`/api/v1/workspaces/${wsId}/documents/${docId}/review`, {
@@ -623,15 +645,15 @@ async function reviewDocument(action) {
     const json = await res.json();
 
     if (json.success) {
-      alert(`Đã ${action === 'approve' ? 'Phê duyệt' : 'Từ chối'} thành công chứng từ!`);
-      window.location.reload();
+      notifyInspector(`Đã ${action === 'approve' ? 'phê duyệt' : 'từ chối'} chứng từ.`, 'success');
+      window.setTimeout(() => window.location.reload(), 500);
     } else if (res.status === 403) {
-      alert("TỪ CHỐI TRUY CẬP (403 Forbidden): " + (json.error ? json.error.message : "Chỉ vai trò Kế toán trưởng (Chief), Admin hoặc Giám đốc (Director) mới được phép phê duyệt."));
+      notifyInspector(json.error?.message || 'Tài khoản hiện tại không có quyền phê duyệt.', 'danger');
     } else {
-      alert("Lỗi: " + (json.error ? json.error.message : "Thất bại."));
+      notifyInspector(json.error?.message || 'Không thể cập nhật trạng thái chứng từ.', 'danger');
     }
   } catch (err) {
-    alert("Lỗi kết nối: " + err.message);
+    notifyInspector(`Lỗi kết nối: ${err.message}`, 'danger');
   }
 }
 
