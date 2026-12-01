@@ -18,11 +18,11 @@
 
 ## Hóa đơn mẫu tổng hợp và luồng demo
 
-Ảnh dưới đây được sinh từ `demo_assets/generate_sample_invoice.py`. Tên đơn vị, mã số thuế, địa chỉ, số hóa đơn và giao dịch đều là dữ liệu mẫu tổng hợp, có ghi rõ trên chứng từ rằng không có giá trị thanh toán.
+Ảnh dưới đây là hóa đơn được chuẩn bị riêng cho bộ demo. Tên đơn vị, mã số thuế, địa chỉ, số hóa đơn và giao dịch đều là dữ liệu mẫu tổng hợp; chứng từ ghi rõ không có giá trị thanh toán.
 
 ![Hóa đơn GTGT mẫu tổng hợp số 00010001](docs/assets/sample_invoice_demo.png)
 
-Luồng nghiệp vụ được kiểm tra trong workspace QA cô lập: tải PNG và OCR → đối chiếu, sửa và duyệt trong Inspector → đối soát với [sao kê CSV mẫu](docs/assets/sample_bank_statement_demo.csv) → precheck và xuất MISA SME.NET 2024 → xem dashboard của workspace QA. Bộ ảnh showcase cũ đã được gỡ; ảnh chụp giao diện A–Z sẽ được đăng sau khi luồng OCR trên Space hiển thị đúng tài liệu mẫu.
+Bộ demo gồm hóa đơn PNG và [sao kê CSV mẫu](docs/assets/sample_bank_statement_demo.csv) cho luồng tải lên và OCR → soát xét, sửa và duyệt trong Inspector → đối soát → precheck và xuất MISA SME.NET 2024 → dashboard. Ảnh chụp giao diện từng bước sẽ được bổ sung sau khi luồng này được chạy trên Space với đúng bộ chứng từ mẫu.
 
 ---
 
