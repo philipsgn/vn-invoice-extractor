@@ -132,6 +132,31 @@
       color: inherit; font: inherit;
     }
     .review-comment-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    @media (max-width: 640px) {
+      .app-main, .studio-viewport, .studio-split-body { min-width: 0; width: 100%; }
+      .app-sidebar:not(.collapsed) {
+        position: fixed; inset: 52px auto 0 0; z-index: 80;
+        width: min(248px, 84vw); min-width: 0; max-width: 84vw;
+        box-shadow: 12px 0 28px rgba(0, 0, 0, 0.16);
+      }
+      .app-sidebar.collapsed { display: none; }
+      .sidebar-resizer, .splitter-gutter { display: none !important; }
+      .studio-split-body {
+        height: calc(100vh - 104px); min-height: 0;
+        flex-direction: column; overflow-x: hidden; overflow-y: auto;
+      }
+      .pane-canvas {
+        flex: 0 0 42vh; width: 100%; min-width: 0;
+        min-height: 280px; max-height: 440px;
+      }
+      .canvas-viewport { padding: 12px; }
+      .pane-bento {
+        flex: 0 0 auto; width: 100%; min-width: 0;
+        overflow: visible; padding: 12px; box-sizing: border-box;
+      }
+      .invoice-preview-card { max-width: 100%; max-height: 38vh; }
+      .canvas-floating-dock { bottom: 8px; max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
+    }
   </style>
 </head>
 <body>
