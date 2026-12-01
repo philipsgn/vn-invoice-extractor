@@ -3,7 +3,7 @@
 Tests for SP27AI28 Expanded Research Suite:
 1. `data/benchmarks/workplace_factbench_vn/` (120 scenarios, 480 claims, disjoint families, exact SHA-256)
 2. `scripts/eval_workplace_factbench.py` RQ2 ablation modes, Bootstrap CI 95%, and offline Native RRF
-3. `scripts/eval_rq3_user_study.py` Latin-square schedule generation, Cohen's Kappa & paired triage analyzer
+3. Held-out workplace FactBench evaluation and offline Native RRF checks
 4. `kaggle/kaggle-eval-sp27ai28.ipynb` valid Jupyter nbformat v4 structure
 """
 import hashlib

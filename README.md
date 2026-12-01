@@ -16,26 +16,13 @@
 
 ---
 
-## 📸 GIAO DIỆN HỆ THỐNG (SYSTEM SHOWCASE)
+## Hóa đơn mẫu tổng hợp và luồng demo
 
-### 1. Split-View Inspector — Soát xét Hóa đơn & Báo cáo Pháp lý Thuế
-Màn hình chia đôi tương tác tài liệu gốc (zoom, xoay, phân trang) với form bóc tách dữ liệu. Hệ thống áp dụng nhãn tin cậy 3 cấp (Green/Yellow/Red), Focus Pulse Bounding Box, Khóa lạc quan (Optimistic Locking) và thẻ cảnh báo nghiệp vụ để người dùng đối chiếu.
+Ảnh dưới đây được sinh từ `demo_assets/generate_sample_invoice.py`. Tên đơn vị, mã số thuế, địa chỉ, số hóa đơn và giao dịch đều là dữ liệu mẫu tổng hợp, có ghi rõ trên chứng từ rằng không có giá trị thanh toán.
 
-![Split-View Inspector](docs/screenshots/02_inspector_splitview.png)
+![Hóa đơn GTGT mẫu tổng hợp số 00010001](docs/assets/sample_invoice_demo.png)
 
----
-
-### 2. Export Center — Trung tâm Xuất khẩu Zero-Trust & MISA SME.NET 2024
-Cơ chế kiểm soát chất lượng nghiêm ngặt (Zero Trust Quality Gate): Mọi hóa đơn mới tải lên ở trạng thái `draft`, bắt buộc phải được Kế toán trưởng (`chief`), Quản trị viên (`admin`) hoặc Giám đốc (`director`) phê duyệt trước khi cho phép xuất tệp. Khóa giao dịch nguyên tử (Atomic Transaction Lock) ngăn chặn tuyệt đối tình trạng race condition xuất nhầm chứng từ chưa duyệt.
-
-![Zero-Trust Export Center](docs/screenshots/05_export_center_misa.png)
-
----
-
-### 3. Executive Dashboard — Giám sát Tài chính & Tuân thủ Thuế
-Bảng điều khiển trực quan với biểu đồ Chart.js theo dõi tổng chi phí, cơ cấu thuế suất, tỷ lệ tuân thủ kiểm toán (Hợp lệ / Cần soát xét / Vi phạm) và danh sách Top nhà cung cấp theo thời gian thực.
-
-![Executive Dashboard](docs/screenshots/06_executive_dashboard.png)
+Luồng nghiệp vụ được kiểm tra trong workspace QA cô lập: tải PNG và OCR → đối chiếu, sửa và duyệt trong Inspector → đối soát với [sao kê CSV mẫu](docs/assets/sample_bank_statement_demo.csv) → precheck và xuất MISA SME.NET 2024 → xem dashboard của workspace QA. Bộ ảnh showcase cũ đã được gỡ; ảnh chụp giao diện A–Z sẽ được đăng sau khi luồng OCR trên Space hiển thị đúng tài liệu mẫu.
 
 ---
 
