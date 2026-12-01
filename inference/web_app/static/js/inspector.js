@@ -939,21 +939,13 @@ function renderWorkslopClaimDetail(claim, runId, preferredEvidenceId = null) {
 
   const curStatus = claim.review_status || 'pending';
   const rawNote = String(claim.review_note || '');
-  const verdictMatch = rawNote.match(/^\s*\[HUMAN_VERDICT:(Supported|Contradicted|Unverified)\]\s*(.*)$/s);
-  const curHumanVerdict = verdictMatch ? verdictMatch[1] : '';
-  const displayNote = verdictMatch ? verdictMatch[2] : rawNote;
+  const displayNote = rawNote.replace(/^\s*\[HUMAN_VERDICT:(Supported|Contradicted|Unverified)\]\s*/s, '');
 
   detailEl.innerHTML = `
     <div style="border-top:1px solid var(--border-subtle); padding-top:10px;" data-claim-id="${escapeHtml(claim.id)}">
       <div style="font-size:0.76rem; font-weight:700; color:var(--text-primary); margin-bottom:6px;">Bằng chứng tham chiếu &amp; Rà soát claim</div>
       ${evHtml}
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px;">
-        <select id="claim-human-verdict-${escapeHtml(claim.id)}" class="form-control" style="height:32px; font-size:0.76rem;" title="Phán quyết 3 lớp của người duyệt">
-          <option value="" ${curHumanVerdict === '' ? 'selected' : ''}>Phán quyết 3 lớp...</option>
-          <option value="Supported" ${curHumanVerdict === 'Supported' ? 'selected' : ''}>Supported (Đúng)</option>
-          <option value="Contradicted" ${curHumanVerdict === 'Contradicted' ? 'selected' : ''}>Contradicted (Sai / Mâu thuẫn)</option>
-          <option value="Unverified" ${curHumanVerdict === 'Unverified' ? 'selected' : ''}>Unverified (Thiếu căn cứ)</option>
-        </select>
         <select id="claim-review-select-${escapeHtml(claim.id)}" class="form-control" style="height:32px; font-size:0.76rem;">
           <option value="pending" ${curStatus === 'pending' ? 'selected' : ''}>Chờ duyệt (pending)</option>
           <option value="confirmed" ${curStatus === 'confirmed' ? 'selected' : ''}>Đã xác nhận (confirmed)</option>
@@ -972,16 +964,6 @@ function renderWorkslopClaimDetail(claim, runId, preferredEvidenceId = null) {
   `;
 }
 
-function _recordWorkslopNavClick() {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage && InspectorState.documentId) {
-      const key = `rq3_nav_clicks_${InspectorState.documentId}`;
-      const next = Number(window.localStorage.getItem(key) || '0') + 1;
-      window.localStorage.setItem(key, String(next));
-    }
-  } catch (_e) {}
-}
-
 async function openLockedEvidenceSource(runId, claimId, evidenceId) {
   const wsId = InspectorState.workspaceId;
   const runData = InspectorState.workslopRun;
@@ -990,7 +972,6 @@ async function openLockedEvidenceSource(runId, claimId, evidenceId) {
   if (!claim) return;
   const ev = (claim.evidences || []).find(e => e.id === evidenceId) || (claim.evidences || [])[0];
   if (!ev) return;
-  _recordWorkslopNavClick();
   const sourceRequest = ++InspectorState.sourceRequest;
   const isActive = () => sourceRequest === InspectorState.sourceRequest;
 
@@ -1092,7 +1073,6 @@ async function navigateToEvidenceLocator(ev, rawObj = {}, lockedVersion = 1, isA
 }
 
 async function returnToDraftDocument() {
-  _recordWorkslopNavClick();
   ++InspectorState.sourceRequest;
   ++InspectorState.previewRequest;
   document.getElementById('workslop-source-tables')?.replaceChildren();
@@ -1106,20 +1086,12 @@ window.returnToDraftDocument = returnToDraftDocument;
 async function submitWorkslopClaimReview(claimId) {
   const wsId = InspectorState.workspaceId;
   const sel = document.getElementById(`claim-review-select-${claimId}`);
-  const verdictSel = document.getElementById(`claim-human-verdict-${claimId}`);
   const noteInput = document.getElementById(`claim-review-note-${claimId}`);
   const reviewStatus = sel ? sel.value : 'confirmed';
-  const humanVerdict = verdictSel ? String(verdictSel.value || '').trim() : '';
-  if (humanVerdict && reviewStatus === 'pending') {
-    notifyInspector('Vui lòng chọn trạng thái rà soát (confirmed / dismissed / needs_edit) trước khi lưu phán quyết 3 lớp.', 'warning');
-    return;
-  }
   const cleanedNote = String(noteInput ? noteInput.value : '')
     .replace(/^\s*\[HUMAN_VERDICT:(Supported|Contradicted|Unverified)\]\s*/g, '')
     .trim();
-  const reviewNote = humanVerdict
-    ? `[HUMAN_VERDICT:${humanVerdict}]${cleanedNote ? ' ' + cleanedNote : ''}`
-    : cleanedNote;
+  const reviewNote = cleanedNote;
 
   try {
     const res = await fetch(`/api/v1/workspaces/${wsId}/verification/claims/${encodeURIComponent(claimId)}/review`, {
@@ -1135,15 +1107,6 @@ async function submitWorkslopClaimReview(claimId) {
         if (idx !== -1) {
           runData.claims[idx].review_status = json.data.review_status;
           runData.claims[idx].review_note = json.data.review_note || '';
-          try {
-            if (humanVerdict && typeof window !== 'undefined' && window.localStorage && InspectorState.documentId) {
-              const vKey = `rq3_claim_verdicts_${InspectorState.documentId}`;
-              const curMap = JSON.parse(window.localStorage.getItem(vKey) || '{}');
-              const ord0 = Number(runData.claims[idx].ordinal || (idx + 1)) - 1;
-              curMap[ord0] = { ordinal: ord0, human_verdict: humanVerdict, claim_text: runData.claims[idx].claim_text };
-              window.localStorage.setItem(vKey, JSON.stringify(curMap));
-            }
-          } catch (_e) {}
         }
         renderWorkslopClaimsList(runData.claims);
         renderWorkslopClaimDetail(runData.claims[idx] || json.data, runData.id, InspectorState.selectedEvidenceId);

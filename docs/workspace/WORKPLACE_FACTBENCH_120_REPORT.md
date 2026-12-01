@@ -40,11 +40,9 @@ BM25 toàn tập đo mean 85.341 ms, p95 169.122 ms, peak RSS 41.05 MiB. Mini m�
 
 Lượt chạy toàn bộ cell notebook trên CPU lặp lại Macro-F1 của cả sáu cấu hình và cùng 17 lần gọi NLI. E5-RRF lần hai đo 852.940 ms/kịch bản, peak RSS 1303.20 MiB. E5-RRF + NLI đo 1272.176 ms/kịch bản gồm NLI, peak RSS 1863.29 MiB. Độ trễ và RSS dao động theo lần chạy trên máy đích.
 
-## RQ3 — Kiểm chứng bộ công cụ
+## Phạm vi phát hành
 
-Lịch 8 người có 4 AB và 4 BA. Mỗi tổ hợp thứ tự × bộ Control có hai người; mỗi miền đóng góp hai kịch bản vào mỗi bộ. Trùng scenario ID và họ nguồn đều bằng 0. Số Supported / Contradicted / Unverified lần lượt là 11/10/11 ở Set_X và 12/12/8 ở Set_Y. Cân bằng điều kiện qua hai bộ giảm nhiễu do các tỷ lệ này khác nhau.
-
-Dry-run trên sáu người mô phỏng cho chênh lệch thời gian −66.333 giây, tỷ lệ bỏ sót −0.1528 và tỷ lệ báo động nhầm −0.1000. Cohen’s κ = 0.830508. Đây là kiểm tra công cụ. Đo RQ3 với người thật và kiểm thử trình duyệt live chưa thực hiện. Xem [giao thức RQ3](RQ3_USER_STUDY_PROTOCOL.md).
+Pilot RQ3 đã dừng theo ADR-034 và không thuộc phạm vi phát hành `v2.0.0`. Báo cáo này chỉ giữ kết quả benchmark kỹ thuật; không có kết quả nghiên cứu người dùng trong bản phát hành.
 
 ## Cổng nghiệm thu hệ thống
 
