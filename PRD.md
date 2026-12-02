@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD) — VNExtract
 
-> **Phiên bản**: 2.2 (`v2.0.0`) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
+> **Phiên bản**: 2.2 (`v2.0.1`) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
 > **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3). Pilot RQ3 nằm ngoài phạm vi release theo ADR-034.
 > **Kiến trúc**: On-premise, Local-first (Opt-in Hybrid Global AI), SQLite WAL, Minimalist Full-Width Table + Slide-Over Preview (Warm Cream & Emerald Mint).  
 > **Mục tiêu**: Nền tảng trích xuất dữ liệu 7 nhóm tài liệu doanh nghiệp (Hóa đơn GTGT/Bán hàng/XML TT78, Hợp đồng/Báo giá, Báo cáo Tài chính B01/B02/B03-DN, Ủy nhiệm chi/Ngân hàng, Phiếu thu chi/Kho, Thuế TNCN/Lương, Tài liệu tri thức nội bộ), báo cáo Data Analyst bằng văn xuôi dễ hiểu và kiểm toán tuân thủ thuế Việt Nam.

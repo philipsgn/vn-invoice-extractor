@@ -1,6 +1,6 @@
 # docs/INDEX.md — Mục Lục Tài Liệu Chuẩn & Thứ Tự Đọc Bắt Buộc
 
-> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — `v2.0.0`) · **Cập nhật ngày**: 2026-12-02
+> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — `v2.0.1`) · **Cập nhật ngày**: 2026-12-02
 > **Trạng thái**: Đã hoàn thiện Rule Pack 2026, SP27AI28 Workslop Guard, Blind Held-Out v2.2 và 3-Way Match; SQLite WAL có `29` bảng qua migration `0012` và đóng gói lưu trữ bền vững ADR-038 (`docker-compose.prod.yml` + `deploy/VPS_DEPLOY_GUIDE.md`). Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034. Space Demo Gradio/ZeroGPU: [VNExtract](https://phatphan2005-vnextract.hf.space/).
 
 ---

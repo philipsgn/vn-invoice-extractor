@@ -1,6 +1,6 @@
 # VNExtract
 
-> Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam (**v2.0.0**). Ứng dụng local-first hỗ trợ trích xuất bảy nhóm tài liệu, đã hoàn thiện ba trụ cột: **Regulation-Aware Rule Pack 2026** (MVP 1, ADR-030), **SP27AI28 Workslop Guard** (MVP 2A/2B, **GO** Blind Held-Out v2.2 tại `afb4830`, ADR-031), và **Đối soát Ba Bên — 3-Way Match** (MVP 3, **GO** tại `c9f7f6a`, ADR-032). Pilot RQ3 đã được loại khỏi phạm vi release theo ADR-034. Xem [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
+> Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam (**v2.0.1**). Ứng dụng local-first hỗ trợ trích xuất bảy nhóm tài liệu, đã hoàn thiện ba trụ cột: **Regulation-Aware Rule Pack 2026** (MVP 1, ADR-030), **SP27AI28 Workslop Guard** (MVP 2A/2B, **GO** Blind Held-Out v2.2 tại `afb4830`, ADR-031), và **Đối soát Ba Bên — 3-Way Match** (MVP 3, **GO** tại `c9f7f6a`, ADR-032). Pilot RQ3 đã được loại khỏi phạm vi release theo ADR-034. Xem [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
 > *Thiết kế tối ưu cho môi trường nội bộ doanh nghiệp (Intel Core i3, 2 Cores/4 Threads, RAM khả dụng <1GB), hỗ trợ Live Demo stateless trên Hugging Face Gradio + ZeroGPU (`deploy/HF_DEPLOY_GUIDE.md`), đồng thời sẵn sàng chạy Production bền vững trên host Linux `x86_64` đơn có local SSD volume (`docker-compose.prod.yml` & `deploy/VPS_DEPLOY_GUIDE.md`, ADR-038), kèm công tắc tăng cường AI Global tùy chọn theo từng Workspace.*
 
 ---
