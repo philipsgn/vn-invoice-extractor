@@ -1,8 +1,7 @@
 # docs/INDEX.md — Mục Lục Tài Liệu Chuẩn & Thứ Tự Đọc Bắt Buộc
 
-> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — `v2.0.0`)
-> **Cập nhật ngày**: 2026-11-30  
-> **Trạng thái**: Đã hoàn thiện Rule Pack 2026, SP27AI28 Workslop Guard, Blind Held-Out v2.2 và 3-Way Match; SQLite WAL có `29` bảng qua migration `0012`. Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034. Space Gradio/ZeroGPU: [VNExtract](https://phatphan2005-vnextract.hf.space/).
+> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — `v2.0.0`) · **Cập nhật ngày**: 2026-12-02
+> **Trạng thái**: Đã hoàn thiện Rule Pack 2026, SP27AI28 Workslop Guard, Blind Held-Out v2.2 và 3-Way Match; SQLite WAL có `29` bảng qua migration `0012` và đóng gói lưu trữ bền vững ADR-038 (`docker-compose.prod.yml` + `deploy/VPS_DEPLOY_GUIDE.md`). Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034. Space Demo Gradio/ZeroGPU: [VNExtract](https://phatphan2005-vnextract.hf.space/).
 
 ---
 
@@ -17,7 +16,7 @@ flowchart TD
     D3 --> D4["4. TECH_ARCHITECTURE.md (Kiến trúc SQLite WAL, 29 bảng qua migration 0012, Pipeline)"]
     D4 --> D5["5. DESIGN_SYSTEM.md (VNExtract Warm Cream & Emerald Mint UI)"]
     D5 --> D6["6. PHASES.md & PLAN.md (Lộ trình & Checkbox Master)"]
-    D6 --> D7["7. docs/workspace/DECISIONS.md (Lịch sử ADR-001 đến ADR-033)"]
+    D6 --> D7["7. docs/workspace/DECISIONS.md (Lịch sử ADR-001 đến ADR-038)"]
     D7 --> D8["8. Master Plan 2026–2027"]
 ```
 
@@ -35,7 +34,8 @@ flowchart TD
 | **5** | [`PHASES.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PHASES.md) | **Lộ trình Kỹ thuật 8 Giai đoạn**, cấu trúc từng phase từ tiếp nhận, xử lý đến xuất dữ liệu và trí tuệ nhân tạo. |
 | **6** | [`PLAN.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PLAN.md) | **Kế hoạch Triển khai Master**, bảng checkbox nghiệm thu các Prompt 0-11, số đo KPI thực tế và 5 Phase xác minh A $\rightarrow$ E. |
 | **7** | [`README.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/README.md) | **Tài liệu Hướng dẫn Sử dụng & Khởi chạy**, hướng dẫn cài đặt, tài khoản mặc định, các lệnh kiểm thử và vận hành. |
-| **8** | [`deploy/HF_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/HF_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Gradio SDK + ZeroGPU** trên Hugging Face Spaces, giữ Flask app đầy đủ qua lớp host tương thích. Live: [VNExtract ZeroGPU](https://phatphan2005-vnextract.hf.space/). |
+| **8** | [`deploy/HF_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/HF_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Gradio SDK + ZeroGPU** trên Hugging Face Spaces (Live Demo stateless, hoặc gắn Persistent Storage SSD cho dữ liệu thật). Live: [VNExtract ZeroGPU](https://phatphan2005-vnextract.hf.space/). |
+| **9** | [`deploy/VPS_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/VPS_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Production bền vững** trên VPS Linux `x86_64` đơn (`docker-compose.prod.yml`) với local SSD volume `/data/vnextract` và `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1` (ADR-038). |
 
 ---
 
@@ -63,7 +63,7 @@ Các quy tắc cưỡng chế hành vi lập trình và kiểm soát mã nguồn
 
 ## 5. THƯ MỤC LƯU TRỮ VÀ GHI NHẬN (WORKSPACE & ARCHIVES)
 
-- [`docs/workspace/DECISIONS.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/DECISIONS.md): Ghi nhận toàn bộ các quyết định kiến trúc (ADR-001 đến ADR-033).
+- [`docs/workspace/DECISIONS.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/DECISIONS.md): Ghi nhận toàn bộ các quyết định kiến trúc (ADR-001 đến ADR-038).
 - [Master Plan 2026–2027](workspace/MASTER_PLAN_2026_2027.md) — Kiểm kê runtime, ma trận pháp lý, phán quyết CONDITIONAL GO và bằng chứng kiểm thử độc lập (27/11/2026), thiết kế MVP 2–3 và lịch sprint tăng tốc 27/11–03/12/2026 + lộ trình tuần đến 04/2027.
 - [`docs/workspace/SYNC_AUDIT.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/SYNC_AUDIT.md): Báo cáo kiểm kê đối chiếu tài liệu vs mã nguồn thực tế.
 - [`docs/archive/2026-11-20/`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/archive/2026-11-20/): Bản sao lưu nguyên trạng 8 tài liệu gốc trước ngày 2026-11-20.

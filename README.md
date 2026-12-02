@@ -1,7 +1,7 @@
 # VNExtract
 
 > Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam (**v2.0.0**). Ứng dụng local-first hỗ trợ trích xuất bảy nhóm tài liệu, đã hoàn thiện ba trụ cột: **Regulation-Aware Rule Pack 2026** (MVP 1, ADR-030), **SP27AI28 Workslop Guard** (MVP 2A/2B, **GO** Blind Held-Out v2.2 tại `afb4830`, ADR-031), và **Đối soát Ba Bên — 3-Way Match** (MVP 3, **GO** tại `c9f7f6a`, ADR-032). Pilot RQ3 đã được loại khỏi phạm vi release theo ADR-034. Xem [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
-> *Thiết kế tối ưu cho môi trường nội bộ doanh nghiệp (Intel Core i3, 2 Cores/4 Threads, RAM khả dụng <1GB), có hướng dẫn demo Hugging Face Gradio + ZeroGPU (`deploy/HF_DEPLOY_GUIDE.md`), kèm công tắc tăng cường AI Global tùy chọn theo từng Workspace.*
+> *Thiết kế tối ưu cho môi trường nội bộ doanh nghiệp (Intel Core i3, 2 Cores/4 Threads, RAM khả dụng <1GB), hỗ trợ Live Demo stateless trên Hugging Face Gradio + ZeroGPU (`deploy/HF_DEPLOY_GUIDE.md`), đồng thời sẵn sàng chạy Production bền vững trên host Linux `x86_64` đơn có local SSD volume (`docker-compose.prod.yml` & `deploy/VPS_DEPLOY_GUIDE.md`, ADR-038), kèm công tắc tăng cường AI Global tùy chọn theo từng Workspace.*
 
 ---
 
@@ -9,7 +9,7 @@
 [![Flask](https://img.shields.io/badge/Flask-Modular%20Monolith-000000?logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-WAL%20Mode%20(29%20Tables)-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+%20(2%20Threads%20Clamped)-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
-[![Pytest](https://img.shields.io/badge/Pytest-218%20Passing-brightgreen)](tests/)
+[![Pytest](https://img.shields.io/badge/Pytest-220%20Passing-brightgreen)](tests/)
 [![Node%20DOM](https://img.shields.io/badge/Node%20DOM%20E2E-19%20Passing-brightgreen)](tests/e2e_mvp2b/js_e2e_nav.test.mjs)
 [![Compliance](https://img.shields.io/badge/Compliance-Lu%E1%BA%ADt%2048%2F2024%20%7C%20N%C4%90%20320%2F2025%20%7C%20TT%2091%2F2026-blue)](src/rules/)
 [![Hardware](https://img.shields.io/badge/Target%20Hardware-Intel%20i3%20%7C%20<1GB%20RAM-orange)](AGENTS.md)
@@ -117,8 +117,9 @@ invoice_ocr/
 │   ├── seed_demo.py         # Kịch bản nạp dữ liệu tài chính Việt Nam mẫu (Demo Workspace)
 │   ├── backup.py            # Sao lưu trực tuyến & Kiểm tra khôi phục toàn vẹn
 │   └── healthcheck.py       # Kiểm tra sức khỏe 5 Subsystems hệ thống
-├── tests/                   # Bộ kiểm thử tự động (218 pytest + 19 Node DOM E2E)
+├── tests/                   # Bộ kiểm thử tự động (220 pytest + 19 Node DOM E2E)
 │   ├── e2e_mvp2b/           # Kiểm thử DOM Inspector & WorkslopNav (19/19 passed)
+│   ├── test_persistent_data_paths.py
 │   ├── test_rule_pack_2026.py
 │   ├── test_three_way_match.py
 │   ├── test_workslop_guard.py
@@ -174,7 +175,7 @@ python scripts/seed_demo.py
 pytest tests/ -v
 node --test tests/e2e_mvp2b/js_e2e_nav.test.mjs
 ```
-*(Kết quả: **218 pytest + 19 Node DOM E2E** — 100% Green trên môi trường offline 2 luồng CPU).*
+*(Kết quả: **220 pytest + 19 Node DOM E2E** — 100% Green trên môi trường offline 2 luồng CPU).*
 
 ### 6. Sao lưu và Kiểm tra khôi phục dữ liệu
 ```bash
@@ -207,7 +208,7 @@ Phần này được biên soạn sẵn theo chuẩn **STAR (Situation – Task 
   - **High-Integrity Backend Architecture:** Built a modular monolith web platform on Flask and SQLite WAL (29 schema tables across 12 migrations) with Optimistic Locking (HTTP 409 conflict detection), strict tenant isolation, SP27AI28 Workslop Guard, 3-Way Match allocation guard, and direct 13-column MISA SME.NET 2024 Excel generation.
 - **Result:**
   - Delivered 100% offline inference within <1GB available RAM with zero OOM crashes under 50-consecutive-document load testing.
-  - Achieved 100% automated test pass rate (218 pytest + 19 Node DOM E2E passing).
+  - Achieved 100% automated test pass rate (220 pytest + 19 Node DOM E2E passing).
   - Eliminated silent financial data corruption through atomic database verification at the point of accounting export.
 
 ---
@@ -227,7 +228,7 @@ Phần này được biên soạn sẵn theo chuẩn **STAR (Situation – Task 
   - **Kỹ thuật Backend Vững chắc:** Thiết kế kiến trúc Modular Monolith trên SQLite WAL (29 bảng schema, 12 migrations), áp dụng Khóa lạc quan (Optimistic Locking) chống ghi đè đồng thời và xuất khẩu tệp Excel MISA 13 cột nghiệp vụ nguyên bản.
 - **Kết quả (Result):**
   - Vận hành mượt mà trên môi trường CPU hạn chế với mức tiêu thụ RAM <1GB, hoàn toàn không phát sinh lỗi tràn bộ nhớ (0 OOM crashes).
-  - Hoàn thành bộ kiểm thử tự động với **218 pytest + 19 Node DOM E2E** đạt 100% tỷ lệ pass.
+  - Hoàn thành bộ kiểm thử tự động với **220 pytest + 19 Node DOM E2E** đạt 100% tỷ lệ pass.
   - Ngăn chặn triệt để tình trạng sai lệch số liệu kế toán nhờ cơ chế khóa kiểm toán nguyên tử (Atomic Export Lock).
 
 ---
