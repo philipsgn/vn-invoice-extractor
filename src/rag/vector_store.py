@@ -48,10 +48,19 @@ class LocalInvoiceVectorStore:
                 meta_json = json.dumps(c.get("metadata") or {}, ensure_ascii=False)
 
                 cur.execute("""
-                    INSERT OR REPLACE INTO rag_chunks (
+                    INSERT INTO rag_chunks (
                         id, workspace_id, kb_id, document_id, chunk_type,
                         title, content, metadata_json, embedding_blob
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        workspace_id = excluded.workspace_id,
+                        kb_id = excluded.kb_id,
+                        document_id = excluded.document_id,
+                        chunk_type = excluded.chunk_type,
+                        title = excluded.title,
+                        content = excluded.content,
+                        metadata_json = excluded.metadata_json,
+                        embedding_blob = excluded.embedding_blob
                 """, (
                     c["id"],
                     c["workspace_id"],

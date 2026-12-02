@@ -7,7 +7,7 @@ import json
 import uuid
 from datetime import datetime
 from typing import List, Dict, Optional, Any, Tuple
-from src.database import get_db_cursor
+from src.database import begin_write_lock, get_db_cursor
 from src.services.storage import StorageService
 from src.rag.financial_analyst import generate_financial_audit_report, generate_workspace_narrative
 
@@ -285,7 +285,7 @@ class DocumentService:
             from src.reconcile.three_way_matcher import ThreeWayMatcher
             from src.rules.rule_pack import load_workspace_non_cash_rows, refresh_non_cash_validations
 
-            cur.execute("BEGIN IMMEDIATE")
+            begin_write_lock(cur, f"doc:{workspace_id}")
             previous = next((row for row in load_workspace_non_cash_rows(cur, workspace_id)
                              if row["id"] == document_id), None)
             cur.execute("""

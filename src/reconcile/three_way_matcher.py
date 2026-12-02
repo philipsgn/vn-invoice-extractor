@@ -14,7 +14,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.database import get_db_cursor
+from src.database import begin_write_lock, get_db_cursor
 from src.rules.rule_pack import (
     EXCLUDED_DOC_TYPES,
     EXCLUDED_INVOICE_TYPES,
@@ -412,7 +412,7 @@ class ThreeWayMatcher:
         scope_obj = {"invoice_ids": list(target_invoice_ids)} if target_invoice_ids else {"scope": "all"}
 
         with get_db_cursor(commit=True) as cur:
-            cur.execute("BEGIN IMMEDIATE")
+            begin_write_lock(cur, f"three_way:{workspace_id}")
             cur.execute(
                 """
                 INSERT INTO match_runs (id, workspace_id, status, created_by, scope_json, created_at)
@@ -739,7 +739,7 @@ class ThreeWayMatcher:
         """Manually links a PO/contract with an invoice inside a single atomic SQLite transaction."""
         now_iso = datetime.utcnow().isoformat()
         with get_db_cursor(commit=True) as cur:
-            cur.execute("BEGIN IMMEDIATE")
+            begin_write_lock(cur, f"three_way:{workspace_id}")
             cur.execute(
                 """
                 SELECT d.id, d.doc_type, e.invoice_type, COALESCE(e.version, 1) AS ver, e.invoice_number, e.total_amount, e.raw_json
@@ -858,7 +858,7 @@ class ThreeWayMatcher:
 
         now_iso = datetime.utcnow().isoformat()
         with get_db_cursor(commit=True) as cur:
-            cur.execute("BEGIN IMMEDIATE")
+            begin_write_lock(cur, f"three_way:{workspace_id}")
 
             cur.execute(
                 """
@@ -1088,7 +1088,7 @@ class ThreeWayMatcher:
         """Confirms (`reviewed`) a candidate/partial/matched link & triggers Rule Pack recalculation."""
         now_iso = datetime.utcnow().isoformat()
         with get_db_cursor(commit=True) as cur:
-            cur.execute("BEGIN IMMEDIATE")
+            begin_write_lock(cur, f"three_way:{workspace_id}")
             cur.execute(
                 "SELECT * FROM match_links WHERE workspace_id = ? AND id = ? LIMIT 1",
                 (workspace_id, link_id),
@@ -1213,7 +1213,7 @@ class ThreeWayMatcher:
     ) -> Dict[str, Any]:
         """Reverses/voids a match link + allocation, frees capacity, logs audit, and recalculates Rule Pack."""
         with get_db_cursor(commit=True) as cur:
-            cur.execute("BEGIN IMMEDIATE")
+            begin_write_lock(cur, f"three_way:{workspace_id}")
             cur.execute(
                 "SELECT * FROM match_links WHERE workspace_id = ? AND id = ? LIMIT 1",
                 (workspace_id, link_id),

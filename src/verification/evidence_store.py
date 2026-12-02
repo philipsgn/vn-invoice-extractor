@@ -19,7 +19,7 @@ import uuid
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.database import get_db_cursor
+from src.database import begin_write_lock, get_db_cursor, is_postgres
 from src.verification.source_snapshot import read_source_snapshot
 
 logger = logging.getLogger("invoice_api.evidence_store")
@@ -223,16 +223,18 @@ class EvidenceStore:
     @classmethod
     def ensure_fts5(cls) -> bool:
         """
-        Checks SQLite FTS5 availability and creates `evidence_units_fts` if supported.
-        Returns True if FTS5 is ready, False if falling back to Python lexical retrieval.
+        Checks full-text search availability: returns True immediately on PostgreSQL
+        (uses generated `search_tsv` GIN index), or ensures SQLite `evidence_units_fts`.
         """
+        if is_postgres():
+            return True
         try:
             with get_db_cursor(commit=False) as cur:
                 cur.execute("SELECT 1 FROM sqlite_master WHERE name = 'evidence_units_fts_delete'")
                 if cur.fetchone():
                     return True
             with get_db_cursor(commit=True) as cur:
-                cur.execute("BEGIN IMMEDIATE")
+                begin_write_lock(cur, "fts5_init")
                 cur.execute("SELECT 1 FROM sqlite_master WHERE name = 'evidence_units_fts_delete'")
                 if cur.fetchone():
                     return True
@@ -614,7 +616,7 @@ class EvidenceStore:
         """
         fts_ok = cls.ensure_fts5()
         with get_db_cursor(commit=True) as cur:
-            cur.execute("BEGIN IMMEDIATE")
+            begin_write_lock(cur, f"evidence:{workspace_id}")
             return cls.index_document_in_transaction(cur, workspace_id, document_id, fts_ok, force=force)
 
     @classmethod
@@ -728,7 +730,32 @@ class EvidenceStore:
         retrieval_mode = "lexical_fallback"
 
         with get_db_cursor(commit=False) as cur:
-            if fts_ok and fts_query:
+            if is_postgres() and query.strip():
+                pg_q = query.strip()
+                try:
+                    cur.execute(
+                        f"""
+                        SELECT eu.id, eu.document_id, eu.source_version, eu.unit_type,
+                               eu.locator_json, eu.header_path, eu.text_content,
+                               eu.normalized_value, eu.unit, eu.period,
+                               ts_rank_cd(eu.search_tsv, plainto_tsquery('simple', ?)) AS raw_rank
+                        FROM evidence_units eu
+                        {scoped}
+                          AND eu.search_tsv @@ plainto_tsquery('simple', ?)
+                        ORDER BY raw_rank DESC, eu.id
+                        """,
+                        (*params, pg_q, workspace_id, pg_q),
+                    )
+                    for row in cur.fetchall():
+                        r = dict(row)
+                        raw_rank = float(r.pop("raw_rank", 0.0) or 0.0)
+                        r["score"] = round(raw_rank / (1.0 + raw_rank), 4)
+                        r["retrieval_method"] = "pg_tsvector"
+                        ranked_bm25.append(r)
+                    retrieval_mode = "pg_tsvector"
+                except Exception as exc:
+                    logger.warning("[EvidenceStore] Postgres tsvector query fallback: %s", exc)
+            elif fts_ok and fts_query:
                 try:
                     cur.execute(
                         f"""

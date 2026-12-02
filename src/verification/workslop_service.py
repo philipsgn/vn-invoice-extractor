@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.database import get_db_cursor
+from src.database import begin_write_lock, get_db_cursor
 from src.verification.claim_extractor import AtomicClaimExtractor
 from src.verification.evidence_store import EvidenceStore, parse_vn_numeric_with_unit
 from src.verification.numeric_table_checker import NumericTableChecker
@@ -189,7 +189,7 @@ class WorkslopVerificationService:
 
         fts_ok = EvidenceStore.ensure_fts5()
         with get_db_cursor(commit=True) as cur:
-            cur.execute("BEGIN IMMEDIATE")
+            begin_write_lock(cur, f"workslop:{workspace_id}")
             # 2. Index reference documents & lock (document_id, source_version) manifest
             manifest = []
             for rid in ref_ids:

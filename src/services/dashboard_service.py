@@ -6,7 +6,7 @@ Follows Zero Trust Data principles with robust numeric safety.
 """
 from datetime import datetime
 from typing import Dict, Any, List, Optional
-from src.database import get_db_cursor
+from src.database import get_db_cursor, is_postgres
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
     if val is None:
@@ -80,7 +80,7 @@ class DashboardService:
                     CASE
                         WHEN e.invoice_date LIKE '__/__/____' THEN SUBSTR(e.invoice_date, 7, 4) || '-' || SUBSTR(e.invoice_date, 4, 2)
                         WHEN LENGTH(e.invoice_date) >= 7 THEN SUBSTR(e.invoice_date, 1, 7)
-                        ELSE strftime('%Y-%m', d.created_at)
+                        ELSE SUBSTR(CAST(d.created_at AS TEXT), 1, 7)
                     END as month_str,
                     COUNT(d.id) as doc_count,
                     COALESCE(SUM(e.total_amount), 0) as month_total
@@ -217,12 +217,17 @@ class DashboardService:
             pass_rate = round((audit_counts["PASS"] / total_validations * 100), 1) if total_validations > 0 else 100.0
 
             # 6. Average Handling Time / Processing Time (from jobs)
-            cur.execute("""
+            duration_expr = (
+                "EXTRACT(EPOCH FROM (completed_at - started_at))"
+                if is_postgres()
+                else "CAST((strftime('%s', completed_at) - strftime('%s', started_at)) AS REAL)"
+            )
+            cur.execute(f"""
                 SELECT 
                     AVG(
                         CASE 
                             WHEN completed_at IS NOT NULL AND started_at IS NOT NULL
-                            THEN CAST((strftime('%s', completed_at) - strftime('%s', started_at)) AS REAL)
+                            THEN {duration_expr}
                             ELSE 1.25
                         END
                     ) as avg_sec

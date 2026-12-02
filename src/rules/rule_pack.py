@@ -34,6 +34,8 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.database import table_exists
+
 
 EDUCATION_KEYWORDS = (
     "giáo dục", "đào tạo", "học phí", "đại học", "cao đẳng", "trường",
@@ -1164,9 +1166,7 @@ def load_workspace_non_cash_rows(cur, workspace_id: str) -> List[Dict[str, Any]]
 
     # Aggregate confirmed (reviewed) 3-Way Match allocations when migration 0011 is applied
     alloc_by_inv: Dict[str, Dict[str, Any]] = {}
-    has_allocations = cur.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payment_allocations'"
-    ).fetchone()
+    has_allocations = table_exists(cur, "payment_allocations")
     deferred_by_invoice = {}
     if has_allocations:
         cur.execute("""

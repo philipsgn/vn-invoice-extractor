@@ -599,3 +599,26 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
   2. Khi `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1`, app yêu cầu DB và CAS ở dưới data root, nằm trên mount ghi được có filesystem local được hỗ trợ; từ chối NFS/FUSE/unknown.
   3. Production theo kiến trúc SQLite WAL dùng một host đơn có local persistent block volume và backup riêng đã restore-test. HF Space ZeroGPU miễn phí chỉ là demo stateless.
 - **Hệ quả**: App không còn âm thầm chấp nhận filesystem tạm thời khi persistence bắt buộc. Production trên Space không được xác nhận nếu chưa có host/database storage phù hợp; không đặt WAL DB trên bucket/network mount.
+
+---
+
+## ADR-039: Kiến trúc VNExtract v3 Cloud Split (Vercel Lightweight Flask + Supabase Postgres/Storage + Stateless HF AI Worker)
+
+- **Bối cảnh**: Người dùng yêu cầu vận hành bền vững dữ liệu hóa đơn/hồ sơ và chạy online **0 đồng/tháng** thay vì lưu SQLite/CAS trên máy cục bộ hoặc HF Space stateless (mất dữ liệu khi restart/sleep). Release `v2.0.1` (`4480779`) giữ nguyên làm mốc chuẩn local-first SQLite WAL. Tiếp tục triển khai VNExtract v3 trực tiếp trên nhánh `main` qua các chặng không phá vỡ tương thích ngược.
+- **Quyết định**:
+  1. **Kiến trúc tách lớp 0đ (Cloud Split)**:
+     - **Web App & Control Plane (Vercel Python Serverless)**: Flask + Jinja2/JS gọn nhẹ (không đóng gói PyTorch/LayoutLMv3/OCR nặng vào bundle Vercel).
+     - **Persistent Data Plane (Supabase Free)**: PostgreSQL 500MB cho toàn bộ 29 bảng nghiệp vụ (28 bảng domain + `schema_migrations`) và Supabase Storage 1GB bằng cơ chế **Direct Signed Upload** từ trình duyệt (vượt giới hạn 4.5MB payload của Vercel).
+     - **Stateless AI Worker (Hugging Face Space ZeroGPU)**: Chỉ thực hiện OCR + LayoutLMv3 + E5 embedding nhận webhook/job không đồng bộ (`202 Accepted`) và callback có chữ ký HMAC về Web App.
+  2. **Stage 1 — Dual-Backend DB Adapter & Portable SQL (đã triển khai trên `main`)**:
+     - `src/database.py` tự động chuyển backend qua `DATABASE_URL` (`postgres://` / `postgresql://` -> Supabase Postgres; không cấu hình -> SQLite WAL cục bộ giữ 100% hành vi cũ).
+     - Cung cấp `_HybridRow` (hỗ trợ cả `row["col"]` và `row[idx]`), bộ dịch SQL an toàn quote/comment (`translate_sql_for_postgres`), khóa ghi di động (`begin_write_lock` -> `BEGIN IMMEDIATE` trên SQLite / `pg_advisory_xact_lock` trên Postgres), `table_exists`, và bỏ qua `DB_DIR.mkdir` trên filesystem chỉ đọc khi chạy Postgres.
+     - Tạo schema PostgreSQL đầy đủ 29 bảng tại `migrations_pg/0001_v3_postgres_full.sql` gồm khóa ngoại ghép `(workspace_id, id) ON DELETE CASCADE`, partial unique indexes cho `payment_allocations`, cột `evidence_units.search_tsv tsvector GENERATED ALWAYS AS (...) STORED` kèm `GIN` index thay thế `sqlite3` FTS5, cùng PL/pgSQL trigger bảo toàn tenant và detach `match_runs`.
+     - Port toàn bộ truy vấn đặc thù SQLite trong `src/rules/rule_pack.py`, `src/verification/evidence_store.py`, `src/verification/workslop_service.py`, `src/reconcile/three_way_matcher.py`, `src/services/document_service.py`, `src/services/dashboard_service.py`, và `src/rag/vector_store.py` mà **không** sửa ngưỡng/chấm điểm Workslop Guard hay Rule Pack.
+  3. **Lộ trình Stage 2–4 tiếp theo (triển khai từng chặng có kiểm thử)**:
+     - **Stage 2**: Supabase Storage backend + Direct Signed Upload API + tương thích CAS local.
+     - **Stage 3**: Tách Stateless HF AI Worker + Async Job dispatch/HMAC callback (`202`).
+     - **Stage 4**: Vercel entrypoint (`api/index.py`, `vercel.json`, requirements nhẹ) + Smoke/E2E checklist trên môi trường miễn phí.
+- **Hệ quả**:
+  - Chế độ local SQLite WAL và Docker VPS (`v2.0.1`) tiếp tục hoạt động nguyên vẹn 100% khi không đặt `DATABASE_URL`.
+  - Lớp dữ liệu sẵn sàng kết nối Supabase PostgreSQL mà không phải viết lại 20+ service đang dùng cursor DB chuẩn của VNExtract.
