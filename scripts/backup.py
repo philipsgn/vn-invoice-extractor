@@ -19,9 +19,9 @@ from datetime import datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_ROOT / "data"
-DB_PATH = Path(os.environ.get("VN_INVOICE_DB_PATH", str(DATA_DIR / "app.db")))
-STORAGE_DIR = DATA_DIR / "storage"
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+from src.data_paths import DATA_DIR, DB_PATH, STORAGE_DIR
 BACKUP_DIR = PROJECT_ROOT / "backups"
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 

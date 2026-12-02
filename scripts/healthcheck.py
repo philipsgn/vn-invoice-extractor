@@ -13,9 +13,20 @@ from pathlib import Path
 from datetime import datetime, timezone
 from typing import Dict, Any
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_ROOT / "data"
-DB_PATH = Path(os.environ.get("VN_INVOICE_DB_PATH", str(DATA_DIR / "app.db")))
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+from src.data_paths import (
+    DATA_DIR, DB_PATH, STORAGE_DIR, filesystem_type,
+    persistent_mount_point, require_persistent_storage,
+)
 
 def check_system_health() -> Dict[str, Any]:
     """Inspects all core components and aggregates status."""
@@ -25,6 +36,29 @@ def check_system_health() -> Dict[str, Any]:
         "components": {}
     }
     is_degraded = False
+
+    mount_point = persistent_mount_point(DATA_DIR)
+    persistence_required = require_persistent_storage()
+    db_on_data_dir = DB_PATH.resolve().is_relative_to(DATA_DIR.resolve())
+    files_on_data_dir = STORAGE_DIR.resolve().is_relative_to(DATA_DIR.resolve())
+    mounted_fs = filesystem_type(mount_point) if mount_point else None
+    persistence_ready = bool(
+        mount_point and mounted_fs in {"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "zfs"}
+        and db_on_data_dir and files_on_data_dir
+    )
+    persistence_status = "ok" if persistence_ready else "warning"
+    if persistence_required and not persistence_ready:
+        persistence_status = "error"
+        is_degraded = True
+    health["components"]["persistent_storage"] = {
+        "status": persistence_status,
+        "required": persistence_required,
+        "mounted": bool(mount_point),
+        "filesystem": mounted_fs,
+        "writable": os.access(DATA_DIR, os.W_OK) if DATA_DIR.exists() else False,
+        "database_on_data_dir": db_on_data_dir,
+        "files_on_data_dir": files_on_data_dir,
+    }
 
     # 1. Database Check
     db_status = {"status": "ok", "wal": False, "integrity": "unknown", "tables": 0}

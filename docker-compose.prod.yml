@@ -1,0 +1,34 @@
+# VNExtract Production Stack — Single Linux Host with Local Block Volume (ADR-038)
+# Usage:
+#   sudo mkdir -p /var/lib/vnextract && sudo chown -R 1000:1000 /var/lib/vnextract
+#   docker compose -f docker-compose.prod.yml up -d --build
+
+services:
+  vnextract:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vnextract-prod
+    restart: unless-stopped
+    ports:
+      - "${VNEXTRACT_PORT:-7860}:7860"
+    environment:
+      VNEXTRACT_ENV: "production"
+      VNEXTRACT_DATA_DIR: "/data/vnextract"
+      VNEXTRACT_REQUIRE_PERSISTENT_STORAGE: "1"
+      VNEXTRACT_AUTO_SEED: "${VNEXTRACT_AUTO_SEED:-0}"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      NUMEXPR_NUM_THREADS: "2"
+      PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION: "python"
+    volumes:
+      # Must be a local durable block filesystem (ext4/xfs/btrfs/zfs) writable by UID 1000
+      - "${VNEXTRACT_HOST_DATA_DIR:-/var/lib/vnextract}:/data/vnextract"
+      - "${VNEXTRACT_HOST_BACKUPS_DIR:-./backups}:/app/backups"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/api/v1/health')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3

@@ -3659,7 +3659,9 @@ try:
         if _doc_cnt == 0:
             seed_demo()
 except Exception as _db_err:
-    pass
+    if os.getenv("VNEXTRACT_REQUIRE_PERSISTENT_STORAGE", "0").strip() == "1" and not app.testing:
+        raise
+    logging.getLogger(__name__).exception("Database startup failed: %s", _db_err)
 
 # Th   m   c l  u    nh preview cho Dashboard batch
 PREVIEW_FOLDER = Config.BASE_DIR / "static" / "temp_previews"

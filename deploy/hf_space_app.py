@@ -27,12 +27,18 @@ os.environ["OPENBLAS_NUM_THREADS"] = "2"
 os.environ["NUMEXPR_NUM_THREADS"] = "2"
 os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
 os.environ.setdefault("VNEXTRACT_ENV", "production")
-os.environ.setdefault("VNEXTRACT_AUTO_SEED", "1")
+os.environ.setdefault("VNEXTRACT_AUTO_SEED", "0")
+os.environ.setdefault("VNEXTRACT_DATA_DIR", "/data/vnextract")
 os.environ["DEVICE"] = "cuda"
 os.environ.setdefault("GRADIO_SERVER_PORT", "7860")
 
 # ZeroGPU must patch torch before any application import loads torch.
 import spaces
+
+from src.data_paths import require_persistent_storage, validate_persistent_storage
+
+if require_persistent_storage():
+    validate_persistent_storage()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))

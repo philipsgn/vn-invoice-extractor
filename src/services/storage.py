@@ -24,8 +24,10 @@ ALLOWED_EXTENSIONS = {
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024       # 25 MB max upload
 MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024   # 100 MB max uncompressed for zip
 
-_DEFAULT_STORAGE_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "storage"
-BASE_STORAGE_DIR = Path(os.environ.get("VN_STORAGE_DIR", str(_DEFAULT_STORAGE_DIR)))
+from src.data_paths import STORAGE_DIR as _CONFIGURED_STORAGE_DIR
+
+_DEFAULT_STORAGE_DIR = _CONFIGURED_STORAGE_DIR
+BASE_STORAGE_DIR = _DEFAULT_STORAGE_DIR
 BASE_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 

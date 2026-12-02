@@ -10,9 +10,10 @@ from pathlib import Path
 from contextlib import contextmanager
 from typing import Generator, Optional
 
-DB_DIR = Path(__file__).resolve().parent.parent / "data"
+from src.data_paths import DB_PATH, DATA_DIR, require_persistent_storage, validate_persistent_storage
+
+DB_DIR = DATA_DIR
 DB_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH = Path(os.environ.get("VN_INVOICE_DB_PATH", str(DB_DIR / "app.db")))
 
 _local = threading.local()
 
@@ -30,6 +31,9 @@ def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
     """Get or create a thread-local SQLite connection configured with WAL."""
     path = str(db_path or DB_PATH)
     if not hasattr(_local, "connection") or _local.connection is None:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        if require_persistent_storage():
+            validate_persistent_storage()
         conn = sqlite3.connect(path, timeout=10.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         

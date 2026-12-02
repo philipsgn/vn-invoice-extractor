@@ -590,3 +590,12 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
   3. Phát hành mã nguồn `v2.0.0` trên `main`; triển khai app qua Gradio SDK + ZeroGPU theo ADR-035 và trang tĩnh qua GitHub Pages `/docs`. Nhánh `main` không chứa trọng số trong `models/`.
   4. Tạo tài khoản demo bằng `AuthService.hash_password`, gắn cả ba role vào `ws_default`; dữ liệu demo không dùng cho chứng từ thật.
 - **Hệ quả**: Không thu thập hay tuyên bố kết quả người dùng RQ3 trong release. Kết luận held-out chỉ phản ánh benchmark kỹ thuật đã ghi nhận.
+
+## ADR-038: Lưu trữ bền vững production và giới hạn ZeroGPU
+
+- **Bối cảnh**: SQLite WAL cùng Content-Addressed Storage hiện dùng filesystem local. Filesystem mặc định của Spaces tạm thời; Storage Bucket mount có thể là network/object-backed filesystem, nơi SQLite WAL không được bảo đảm.
+- **Quyết định**:
+  1. Dùng `VNEXTRACT_DATA_DIR` làm gốc thống nhất cho DB (`app.db`) và CAS (`storage/`), vẫn hỗ trợ các biến override hiện có.
+  2. Khi `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1`, app yêu cầu DB và CAS ở dưới data root, nằm trên mount ghi được có filesystem local được hỗ trợ; từ chối NFS/FUSE/unknown.
+  3. Production theo kiến trúc SQLite WAL dùng một host đơn có local persistent block volume và backup riêng đã restore-test. HF Space ZeroGPU miễn phí chỉ là demo stateless.
+- **Hệ quả**: App không còn âm thầm chấp nhận filesystem tạm thời khi persistence bắt buộc. Production trên Space không được xác nhận nếu chưa có host/database storage phù hợp; không đặt WAL DB trên bucket/network mount.

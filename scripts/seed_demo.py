@@ -20,6 +20,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "inference" / "web_app"))
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.database import get_db_cursor, run_migrations
+from src.data_paths import STORAGE_DIR
 from src.services.semantic_verifier import RuleBasedSemanticVerifier
 from src.pipeline.orchestrator import PipelineOrchestrator
 from src.services.auth_service import AuthService
@@ -70,7 +71,7 @@ def seed_demo():
     run_migrations()
 
     sample_img = PROJECT_ROOT / "docs" / "assets" / "sample_invoice_demo.png"
-    demo_storage_dir = Path(os.environ.get("VNEXTRACT_DEMO_STORAGE_DIR", str(PROJECT_ROOT / "data" / "storage"))) / "ws_default" / "demo"
+    demo_storage_dir = Path(os.environ.get("VNEXTRACT_DEMO_STORAGE_DIR", str(STORAGE_DIR))) / "ws_default" / "demo"
     demo_storage_dir.mkdir(parents=True, exist_ok=True)
 
     demo_img_path = demo_storage_dir / "mau_hoa_don_demo.png"

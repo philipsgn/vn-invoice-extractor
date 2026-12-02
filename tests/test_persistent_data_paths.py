@@ -1,0 +1,48 @@
+import pytest
+
+import src.data_paths as data_paths
+
+
+def _set_paths(monkeypatch, tmp_path):
+    root = tmp_path / "mounted-data"
+    monkeypatch.setattr(data_paths, "DATA_DIR", root)
+    monkeypatch.setattr(data_paths, "DB_PATH", root / "app.db")
+    monkeypatch.setattr(data_paths, "STORAGE_DIR", root / "storage")
+    return root
+
+
+def test_required_storage_rejects_ephemeral_directory(monkeypatch, tmp_path):
+    root = _set_paths(monkeypatch, tmp_path)
+    monkeypatch.setattr(data_paths, "persistent_mount_point", lambda _path: None)
+
+    with pytest.raises(RuntimeError, match="not on a mounted volume"):
+        data_paths.validate_persistent_storage()
+
+    assert root.is_dir()
+
+
+def test_required_storage_checks_mount_writability(monkeypatch, tmp_path):
+    root = _set_paths(monkeypatch, tmp_path)
+    monkeypatch.setattr(data_paths, "persistent_mount_point", lambda _path: root)
+    monkeypatch.setattr(data_paths, "filesystem_type", lambda _path: "ext4")
+
+    assert data_paths.validate_persistent_storage() == root
+    assert (root / "storage").is_dir()
+    assert list(root.glob(".vnextract-write-check-*")) == []
+
+
+def test_required_storage_rejects_network_mount_for_sqlite_wal(monkeypatch, tmp_path):
+    root = _set_paths(monkeypatch, tmp_path)
+    monkeypatch.setattr(data_paths, "persistent_mount_point", lambda _path: root)
+    monkeypatch.setattr(data_paths, "filesystem_type", lambda _path: "nfs4")
+
+    with pytest.raises(RuntimeError, match="SQLite WAL requires a supported local filesystem"):
+        data_paths.validate_persistent_storage()
+
+
+def test_required_storage_rejects_database_outside_data_directory(monkeypatch, tmp_path):
+    root = _set_paths(monkeypatch, tmp_path)
+    monkeypatch.setattr(data_paths, "DB_PATH", tmp_path / "ephemeral.db")
+
+    with pytest.raises(RuntimeError, match="VN_INVOICE_DB_PATH must be inside"):
+        data_paths.validate_persistent_storage()

@@ -9,7 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     NUMEXPR_NUM_THREADS=2 \
     PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python \
     VNEXTRACT_ENV=production \
-    VNEXTRACT_AUTO_SEED=1 \
+    VNEXTRACT_AUTO_SEED=0 \
+    VNEXTRACT_DATA_DIR=/data/vnextract \
     PORT=7860 \
     HOME=/home/user \
     PYTHONPATH=/app:/app/inference/web_app
@@ -35,8 +36,8 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 COPY --chown=user:user . /app
 
-RUN mkdir -p /app/data/storage /app/backups /app/logs /app/inference/web_app/static/temp_previews /home/user/.paddleocr \
-    && chown -R user:user /app /home/user
+RUN mkdir -p /app/data/storage /data/vnextract /app/backups /app/logs /app/inference/web_app/static/temp_previews /home/user/.paddleocr \
+    && chown -R user:user /app /data/vnextract /home/user
 
 USER user
 EXPOSE 7860

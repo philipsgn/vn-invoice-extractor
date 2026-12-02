@@ -36,12 +36,20 @@ Khi cần xác thực, dùng Hugging Face write token qua Git Credential Manager
 Trong **Settings → Variables and secrets**, đặt:
 
 - `VNEXTRACT_ENV` = `production`
-- `VNEXTRACT_AUTO_SEED` = `1` cho Space demo mới cần dữ liệu mẫu, hoặc `0` để khởi tạo rỗng
+- `VNEXTRACT_AUTO_SEED` = `0` cho production; chỉ đặt `1` cho Space demo mới cần dữ liệu mẫu
+- `VNEXTRACT_DATA_DIR` = `/data/vnextract`
+- `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE` = `1` trên host production có local persistent volume; app sẽ dừng nếu đường dẫn DB/tệp không nằm trên volume local có thể ghi
 - `GEMINI_API_KEY` chỉ khi workspace chủ động bật tính năng cloud
 
 Entrypoint tự giới hạn PyTorch ở 2 luồng và dùng ZeroGPU cho inference. Không khai báo các biến môi trường hệ thống dành riêng cho Space như `OMP_NUM_THREADS` trong Settings.
 
-Filesystem của Space không bền vững. Chỉ dùng dữ liệu demo; không tải lên submissions Pilot RQ3 hoặc chứng từ doanh nghiệp nhạy cảm. Xuất dữ liệu cần giữ trước khi Space rebuild hoặc reset.
+### Lưu dữ liệu bền vững
+
+Filesystem mặc định của Space là tạm thời; rebuild, restart hoặc pause có thể làm mất database SQLite và tệp upload. Không đưa chứng từ khách hàng lên Space miễn phí. Hugging Face cho phép Storage Bucket mount qua NFS/FUSE, nhưng **không dùng network/object-storage mount làm database SQLite WAL**: WAL yêu cầu các tiến trình cùng host và không hỗ trợ network filesystem ([SQLite WAL](https://www.sqlite.org/wal.html)).
+
+Production theo kiến trúc hiện tại cần một host đơn có persistent **local block volume** (ví dụ ext4/XFS), đặt `VNEXTRACT_DATA_DIR` trên volume đó, bật `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1` và tắt auto-seed. `/api/v1/health` phải báo `persistent_storage.status=ok`; app từ chối khởi động nếu mount thiếu, không ghi được, ở filesystem mạng/không xác định, hoặc DB/CAS nằm ngoài data directory. Kiểm thử backup/restore trên staging và giữ bản backup ngoài volume chính trước khi tiếp nhận chứng từ thật.
+
+Space ZeroGPU giữ vai trò demo stateless. Không dùng storage của Space repository/Git để ghi database thay đổi thường xuyên.
 
 ## 4. Bật GitHub Pages
 
@@ -55,4 +63,4 @@ Trong GitHub repository, vào **Settings → Pages → Build and deployment → 
 4. Mở Space root, đăng nhập và chạy một mẫu demo được phép qua luồng Flask; thao tác này phải hoàn tất qua ZeroGPU. Kiểm tra `/_zerogpu` để xác nhận host Gradio hoạt động.
 5. Kiểm tra GitHub Pages cùng browser console để phát hiện CORS, Mixed Content, cookie hoặc asset lỗi.
 
-Với vận hành liên tục và dữ liệu nghiệp vụ bền vững, triển khai Flask trên máy chủ do doanh nghiệp quản lý có storage lâu dài. Space ZeroGPU miễn phí là môi trường demo có quota và filesystem tạm thời.
+ZeroGPU là accelerator cho app Gradio; nó không cung cấp persistent local disk. Giữ Space miễn phí ở chế độ Live Demo công khai (`VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=0`, không chứa chứng từ khách hàng). Với Production bền vững cho SQLite WAL trên một máy chủ có local SSD volume (`VNEXTRACT_DATA_DIR=/data/vnextract` + `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1`), triển khai theo [`docker-compose.prod.yml`](../docker-compose.prod.yml) và [`VPS_DEPLOY_GUIDE.md`](VPS_DEPLOY_GUIDE.md).
