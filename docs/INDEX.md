@@ -34,7 +34,7 @@ flowchart TD
 | **5** | [`PHASES.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PHASES.md) | **Lộ trình Kỹ thuật 8 Giai đoạn**, cấu trúc từng phase từ tiếp nhận, xử lý đến xuất dữ liệu và trí tuệ nhân tạo. |
 | **6** | [`PLAN.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PLAN.md) | **Kế hoạch Triển khai Master**, bảng checkbox nghiệm thu các Prompt 0-11, số đo KPI thực tế và 5 Phase xác minh A $\rightarrow$ E. |
 | **7** | [`README.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/README.md) | **Tài liệu Hướng dẫn Sử dụng & Khởi chạy**, hướng dẫn cài đặt, tài khoản mặc định, các lệnh kiểm thử và vận hành. |
-| **8** | [`deploy/HF_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/HF_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Gradio SDK + ZeroGPU** trên Hugging Face Spaces (Live Demo stateless, hoặc gắn Persistent Storage SSD cho dữ liệu thật). Live: [VNExtract ZeroGPU](https://phatphan2005-vnextract.hf.space/). |
+| **8** | [`deploy/HF_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/HF_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Gradio SDK + ZeroGPU** trên Hugging Face Spaces (Stateless Demo only; không lưu chứng từ thật hoặc SQLite WAL trên Space/Storage Buckets/NFS/FUSE/network mounts). Live: [VNExtract ZeroGPU](https://phatphan2005-vnextract.hf.space/). |
 | **9** | [`deploy/VPS_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/VPS_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Production bền vững** trên VPS Linux `x86_64` đơn (`docker-compose.prod.yml`) với local SSD volume `/data/vnextract` và `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1` (ADR-038). |
 
 ---

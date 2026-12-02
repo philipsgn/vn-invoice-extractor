@@ -2,7 +2,7 @@
 
 Kiến trúc **2 chế độ trên cùng nhánh `main`** phân tách rõ:
 - **Live Demo Công khai (`$0`)**: Hugging Face Space (Gradio + ZeroGPU, filesystem tạm thời, `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=0`) — xem [`HF_DEPLOY_GUIDE.md`](HF_DEPLOY_GUIDE.md).
-- **Production Doanh nghiệp Bền vững**: Một máy chủ **Linux `x86_64` (AMD64)** đơn (VPS Ubuntu `~$5/tháng`, Oracle Free `x86_64` — lưu ý `paddlepaddle==2.6.2` trong `requirements-prod.txt` dùng wheel chính thức cho `x86_64`; máy ARM64 sẽ cần tự build wheel Paddle riêng) chạy [`docker-compose.prod.yml`](../docker-compose.prod.yml) với ổ local SSD (`ext4`/`xfs`) cho SQLite WAL (29 bảng) và Content-Addressable Storage. Nếu không muốn tự quản trị VPS, có thể dùng **Hugging Face Space Private gắn Persistent Storage SSD (`~$5/tháng`, mount `/data`)** với `VNEXTRACT_DATA_DIR=/data/vnextract` và `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1`.
+- **Production Doanh nghiệp Bền vững**: Một máy chủ **Linux `x86_64` (AMD64)** đơn (VPS Ubuntu `~$5/tháng`, Oracle Free `x86_64` — lưu ý `paddlepaddle==2.6.2` trong `requirements-prod.txt` dùng wheel chính thức cho `x86_64`; máy ARM64 sẽ cần tự build wheel Paddle riêng) chạy [`docker-compose.prod.yml`](../docker-compose.prod.yml) với ổ local SSD (`ext4`/`xfs`) cho SQLite WAL (29 bảng) và Content-Addressable Storage. Production SQLite WAL chỉ chạy trên host đơn có local persistent block volume; không dùng Hugging Face Space hoặc Storage Bucket/NFS/FUSE/network mount để lưu dữ liệu thật.
 
 ---
 
