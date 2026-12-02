@@ -46,3 +46,25 @@ def test_required_storage_rejects_database_outside_data_directory(monkeypatch, t
 
     with pytest.raises(RuntimeError, match="VN_INVOICE_DB_PATH must be inside"):
         data_paths.validate_persistent_storage()
+
+
+def test_healthcheck_marks_readonly_mount_not_ok(monkeypatch, tmp_path):
+    import scripts.healthcheck as healthcheck
+
+    root = tmp_path / "mounted-data"
+    root.mkdir()
+    db_file = root / "app.db"
+    storage_dir = root / "storage"
+
+    monkeypatch.setattr(healthcheck, "DATA_DIR", root)
+    monkeypatch.setattr(healthcheck, "DB_PATH", db_file)
+    monkeypatch.setattr(healthcheck, "STORAGE_DIR", storage_dir)
+    monkeypatch.setattr(healthcheck, "persistent_mount_point", lambda _p: root)
+    monkeypatch.setattr(healthcheck, "filesystem_type", lambda _p: "ext4")
+    monkeypatch.setattr(healthcheck, "require_persistent_storage", lambda: True)
+    monkeypatch.setattr(healthcheck.os, "access", lambda _p, _m: False)
+
+    res = healthcheck.check_system_health()
+    assert res["components"]["persistent_storage"]["writable"] is False
+    assert res["components"]["persistent_storage"]["status"] == "error"
+    assert res["status"] == "degraded"

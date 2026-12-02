@@ -42,8 +42,10 @@ def check_system_health() -> Dict[str, Any]:
     db_on_data_dir = DB_PATH.resolve().is_relative_to(DATA_DIR.resolve())
     files_on_data_dir = STORAGE_DIR.resolve().is_relative_to(DATA_DIR.resolve())
     mounted_fs = filesystem_type(mount_point) if mount_point else None
+    data_dir_writable = os.access(DATA_DIR, os.W_OK) if DATA_DIR.exists() else False
     persistence_ready = bool(
         mount_point and mounted_fs in {"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "zfs"}
+        and data_dir_writable
         and db_on_data_dir and files_on_data_dir
     )
     persistence_status = "ok" if persistence_ready else "warning"
@@ -55,7 +57,7 @@ def check_system_health() -> Dict[str, Any]:
         "required": persistence_required,
         "mounted": bool(mount_point),
         "filesystem": mounted_fs,
-        "writable": os.access(DATA_DIR, os.W_OK) if DATA_DIR.exists() else False,
+        "writable": data_dir_writable,
         "database_on_data_dir": db_on_data_dir,
         "files_on_data_dir": files_on_data_dir,
     }
