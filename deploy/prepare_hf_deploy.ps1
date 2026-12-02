@@ -112,5 +112,20 @@ try {
     Write-Host "     Review the branch, then push with: git push hf $Branch`:main --force" -ForegroundColor Yellow
 }
 finally {
-    git checkout $origBranch | Out-Null
+    git checkout -f $origBranch | Out-Null
+    git show-ref --verify --quiet "refs/heads/$Branch"
+    if ($LASTEXITCODE -eq 0) {
+        git checkout $Branch -- models/layoutlmv3_all_in_one models/vietocr | Out-Null
+        git reset HEAD -- models/layoutlmv3_all_in_one models/vietocr | Out-Null
+        foreach ($f in Get-ChildItem -Recurse -File models/layoutlmv3_all_in_one, models/vietocr) {
+            if ($f.Length -lt 512) {
+                $txt = Get-Content -Path $f.FullName -Raw -ErrorAction SilentlyContinue
+                if ($txt -match "oid sha256:([0-9a-f]{64})") {
+                    $oid = $Matches[1]
+                    $lfsObj = Join-Path ".git\lfs\objects" (Join-Path $oid.Substring(0,2) (Join-Path $oid.Substring(2,2) $oid))
+                    if (Test-Path $lfsObj) { Copy-Item -Force -Path $lfsObj -Destination $f.FullName }
+                }
+            }
+        }
+    }
 }
