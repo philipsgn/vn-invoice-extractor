@@ -12,7 +12,7 @@ import re
 import uuid
 import secrets
 import hashlib
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional, Tuple, List
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -74,12 +74,15 @@ class AuthService:
                 return False, 0
 
             try:
-                # Handle SQLite string timestamps
-                locked_until_str = row["locked_until"]
-                if isinstance(locked_until_str, str):
-                    locked_until = datetime.fromisoformat(locked_until_str)
+                # Handle SQLite ISO string timestamps and PostgreSQL TIMESTAMPTZ datetimes
+                locked_until_raw = row["locked_until"]
+                if isinstance(locked_until_raw, str):
+                    locked_until = datetime.fromisoformat(locked_until_raw.replace("Z", "+00:00"))
                 else:
-                    locked_until = locked_until_str
+                    locked_until = locked_until_raw
+
+                if isinstance(locked_until, datetime) and locked_until.tzinfo is not None:
+                    locked_until = locked_until.astimezone(timezone.utc).replace(tzinfo=None)
 
                 now = datetime.utcnow()
                 if locked_until > now:
@@ -206,7 +209,7 @@ class AuthService:
                 "role": row["role"],
                 "is_active": bool(row["is_active"]),
                 "csrf_token": row["csrf_token"],
-                "expires_at": row["expires_at"]
+                "expires_at": row["expires_at"].isoformat() if isinstance(row["expires_at"], datetime) else row["expires_at"]
             }
 
     @classmethod

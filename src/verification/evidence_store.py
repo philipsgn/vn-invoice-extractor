@@ -631,13 +631,24 @@ class EvidenceStore:
         existing = cur.fetchone()["cnt"]
         locked = False
         if existing and force:
-            cur.execute("""
-                SELECT 1 FROM verification_runs vr, json_each(vr.reference_manifest_json) ref
-                WHERE vr.workspace_id = ?
-                  AND json_extract(ref.value, '$.document_id') = ?
-                  AND json_extract(ref.value, '$.source_version') = ?
-                LIMIT 1
-            """, key)
+            if is_postgres():
+                cur.execute("""
+                    SELECT 1
+                    FROM verification_runs vr
+                    CROSS JOIN LATERAL jsonb_array_elements(vr.reference_manifest_json::jsonb) AS ref(value)
+                    WHERE vr.workspace_id = ?
+                      AND (ref.value->>'document_id') = ?
+                      AND CAST(ref.value->>'source_version' AS INTEGER) = ?
+                    LIMIT 1
+                """, key)
+            else:
+                cur.execute("""
+                    SELECT 1 FROM verification_runs vr, json_each(vr.reference_manifest_json) ref
+                    WHERE vr.workspace_id = ?
+                      AND json_extract(ref.value, '$.document_id') = ?
+                      AND json_extract(ref.value, '$.source_version') = ?
+                    LIMIT 1
+                """, key)
             locked = cur.fetchone() is not None
         if existing and (not force or locked):
             return {

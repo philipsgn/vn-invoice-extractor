@@ -64,3 +64,6 @@ Trong GitHub repository, vào **Settings → Pages → Build and deployment → 
 5. Kiểm tra GitHub Pages cùng browser console để phát hiện CORS, Mixed Content, cookie hoặc asset lỗi.
 
 ZeroGPU là accelerator cho app Gradio; nó không cung cấp persistent local disk. Giữ Space miễn phí ở chế độ Live Demo công khai (`VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=0`, không chứa chứng từ khách hàng). Với Production bền vững cho SQLite WAL trên một máy chủ có local SSD volume (`VNEXTRACT_DATA_DIR=/data/vnextract` + `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1`), triển khai theo [`docker-compose.prod.yml`](../docker-compose.prod.yml) và [`VPS_DEPLOY_GUIDE.md`](VPS_DEPLOY_GUIDE.md).
+
+> [!NOTE]
+> Trong kiến trúc **VNExtract v3 Cloud Split ($0/tháng, ADR-039)** đang triển khai từng chặng trên `main`, ZeroGPU Space sẽ chỉ đảm nhận vai trò **Stateless AI Worker** ở Stages 3–4 (không lưu DB hay tệp chứng từ lâu dài). Xem [`V3_CLOUD_SPLIT_GUIDE.md`](V3_CLOUD_SPLIT_GUIDE.md).

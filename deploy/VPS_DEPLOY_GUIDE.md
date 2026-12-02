@@ -1,8 +1,9 @@
 # Hướng dẫn Triển khai VNExtract Production trên VPS Linux Đơn (Docker + Local SSD Volume)
 
-Kiến trúc **2 chế độ trên cùng nhánh `main`** phân tách rõ:
-- **Live Demo Công khai (`$0`)**: Hugging Face Space (Gradio + ZeroGPU, filesystem tạm thời, `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=0`) — xem [`HF_DEPLOY_GUIDE.md`](HF_DEPLOY_GUIDE.md).
-- **Production Doanh nghiệp Bền vững**: Một máy chủ **Linux `x86_64` (AMD64)** đơn (VPS Ubuntu `~$5/tháng`, Oracle Free `x86_64` — lưu ý `paddlepaddle==2.6.2` trong `requirements-prod.txt` dùng wheel chính thức cho `x86_64`; máy ARM64 sẽ cần tự build wheel Paddle riêng) chạy [`docker-compose.prod.yml`](../docker-compose.prod.yml) với ổ local SSD (`ext4`/`xfs`) cho SQLite WAL (29 bảng) và Content-Addressable Storage. Production SQLite WAL chỉ chạy trên host đơn có local persistent block volume; không dùng Hugging Face Space hoặc Storage Bucket/NFS/FUSE/network mount để lưu dữ liệu thật.
+Kiến trúc **3 chế độ trên cùng nhánh `main`** phân tách rõ:
+- **Live Demo Công khai (`$0`, `v2.0.1`)**: Hugging Face Space (Gradio + ZeroGPU, filesystem tạm thời, `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=0`) — xem [`HF_DEPLOY_GUIDE.md`](HF_DEPLOY_GUIDE.md).
+- **Production Doanh nghiệp Bền vững SQLite WAL (`v2.0.1`)**: Một máy chủ **Linux `x86_64` (AMD64)** đơn (VPS Ubuntu `~$5/tháng`, Oracle Free `x86_64` — lưu ý `paddlepaddle==2.6.2` trong `requirements-prod.txt` dùng wheel chính thức cho `x86_64`; máy ARM64 sẽ cần tự build wheel Paddle riêng) chạy [`docker-compose.prod.yml`](../docker-compose.prod.yml) với ổ local SSD (`ext4`/`xfs`) cho SQLite WAL (29 bảng) và Content-Addressable Storage. Production SQLite WAL chỉ chạy trên host đơn có local persistent block volume; không dùng Hugging Face Space hoặc Storage Bucket/NFS/FUSE/network mount để lưu dữ liệu thật.
+- **Lộ trình VNExtract v3 Cloud Split (`$0/tháng`, `v3.0-dev`, ADR-039)**: Tách lớp **Vercel Lightweight Flask + Supabase (Postgres/Storage) + Stateless HF Worker** — hiện đã xong **Stage 1 (Dual-Backend DB + 29 bảng Postgres)**, **Stages 2–4 chưa triển khai**; xem [`V3_CLOUD_SPLIT_GUIDE.md`](V3_CLOUD_SPLIT_GUIDE.md).
 
 ---
 

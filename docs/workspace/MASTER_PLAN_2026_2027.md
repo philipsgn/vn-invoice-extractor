@@ -1,6 +1,6 @@
 # VNExtract — Master Plan kỹ thuật và nghiên cứu 2026–2027
 
-Ngày đối chiếu gần nhất **30/11/2026** (`v2.0.0`). **MVP 1** đạt `CONDITIONAL GO` (27/11, `88` test). **MVP 2A/2B (Blind Held-Out v2.2)** đạt **`GO`** tại `afb4830` (`0509291` freeze). **MVP 3 (3-Way Match)** đạt **`GO`** tại `c9f7f6a` (`15/15` test). SQLite WAL có `29` bảng qua migration `0012`. Pilot RQ3 đã dừng theo ADR-034; không còn là cổng phát hành. Mục 1 lưu snapshot trước tích hợp MVP 1 và mục 6 ghi bằng chứng MVP 1.
+Ngày đối chiếu gần nhất **02/12/2026** (mốc phát hành ổn định `v2.0.1` tại `4480779`, ADR-038; đang phát triển `v3.0-dev` Stage 1 Dual-Backend DB theo ADR-039). **MVP 1** đạt `CONDITIONAL GO` (27/11, `88` test). **MVP 2A/2B (Blind Held-Out v2.2)** đạt **`GO`** tại `afb4830` (`0509291` freeze). **MVP 3 (3-Way Match)** đạt **`GO`** tại `c9f7f6a` (`15/15` test). Dual-Backend có `29` bảng (SQLite `migrations/0012` & PostgreSQL `migrations_pg/0001_v3_postgres_full.sql`), `229 pytest + 19 Node DOM E2E`. Pilot RQ3 đã dừng theo ADR-034; không còn là cổng phát hành. Mục 1 lưu snapshot trước tích hợp MVP 1 và mục 6 ghi bằng chứng MVP 1.
 
 **Định vị** — VNExtract là nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam. Hướng nghiên cứu chính của SP27AI28 là *Numeric and Table-Aware Reference-Grounded Verification of LLM-Generated Vietnamese Enterprise Documents* (Direction 1).
 
@@ -180,3 +180,15 @@ Cả bốn lệnh trả exit code 0. Restore dùng thư mục tạm. `os.path.sa
 
 **Tài liệu phương pháp** — [FActScore](https://aclanthology.org/2023.emnlp-main.741/) cho atomic claims, [SAFE](https://arxiv.org/abs/2403.18802) cho fact checking có truy hồi, [RAGAS](https://aclanthology.org/2024.eacl-demo.16/) cho baseline faithfulness. Ba tài liệu là căn cứ thiết kế thí nghiệm; chưa có số đo của VNExtract trên benchmark.
 
+---
+
+## 7. Lộ trình VNExtract v3 Cloud Split — $0/tháng (ADR-039)
+
+Kiến trúc tách lớp 3 tầng miễn phí (Vercel Lightweight Flask + Supabase Postgres/Storage + Stateless HF ZeroGPU AI Worker) được triển khai từng chặng trực tiếp trên nhánh `main` mà không phá vỡ chế độ local-first / Docker VPS của mốc ổn định `v2.0.1` (`4480779`):
+
+| Chặng | Phạm vi kỹ thuật chính | Thành phần mục tiêu | Trạng thái & Cổng kiểm chứng |
+| :--- | :--- | :--- | :--- |
+| **Stage 1** | Dual-Backend DB Adapter & 29-Table Postgres Schema | `src/database.py`, `migrations_pg/0001_v3_postgres_full.sql`, port truy vấn `src/` (`rule_pack.py`, `evidence_store.py` GIN + `jsonb_array_elements`, `workslop_service.py`, `three_way_matcher.py`, `document_service.py`, `dashboard_service.py`, `vector_store.py`, `auth_service.py` `TIMESTAMPTZ`), `tests/test_v3_postgres_compat.py`, đồng bộ toàn bộ tài liệu | ✅ **Đã triển khai trên `main`** (`229 pytest + 19 Node DOM E2E` xanh) — **chờ Codex GO** trước khi sang Stage 2 |
+| **Stage 2** | Supabase Storage & Direct Signed Upload (`>4.5 MB`) | Storage abstraction (`local CAS` mặc định vs `Supabase Storage` bucket qua Signed URL), API cấp signed URL có kiểm tra tenant & RBAC | ⏳ **Chưa triển khai** (kế hoạch sau Stage 1 GO) |
+| **Stage 3** | Stateless HF ZeroGPU AI Worker & Async Callback | Endpoint worker nhẹ (`OCR + LayoutLMv3 + E5`), Web App đẩy job bất đồng bộ (`202 Accepted`), callback HMAC-SHA256 vào DB Supabase | ⏳ **Chưa triển khai** |
+| **Stage 4** | Vercel Lightweight Serverless Entrypoint & Cloud E2E | `api/index.py`, `vercel.json`, requirements không chứa PyTorch, cô lập cache SQLite phụ (`duplicate_detector.py`, `mst_lookup.py`), kiểm thử Smoke/E2E live | ⏳ **Chưa triển khai** — hướng dẫn tự test tay trong `deploy/V3_CLOUD_SPLIT_GUIDE.md` |

@@ -1,15 +1,15 @@
 # VNExtract
 
-> Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam (**v2.0.1**). Ứng dụng local-first hỗ trợ trích xuất bảy nhóm tài liệu, đã hoàn thiện ba trụ cột: **Regulation-Aware Rule Pack 2026** (MVP 1, ADR-030), **SP27AI28 Workslop Guard** (MVP 2A/2B, **GO** Blind Held-Out v2.2 tại `afb4830`, ADR-031), và **Đối soát Ba Bên — 3-Way Match** (MVP 3, **GO** tại `c9f7f6a`, ADR-032). Pilot RQ3 đã được loại khỏi phạm vi release theo ADR-034. Xem [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
-> *Thiết kế tối ưu cho môi trường nội bộ doanh nghiệp (Intel Core i3, 2 Cores/4 Threads, RAM khả dụng <1GB), hỗ trợ Live Demo stateless trên Hugging Face Gradio + ZeroGPU (`deploy/HF_DEPLOY_GUIDE.md`), đồng thời sẵn sàng chạy Production bền vững trên host Linux `x86_64` đơn có local SSD volume (`docker-compose.prod.yml` & `deploy/VPS_DEPLOY_GUIDE.md`, ADR-038), kèm công tắc tăng cường AI Global tùy chọn theo từng Workspace.*
+> Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam (**mốc ổn định `v2.0.1` · đang phát triển `v3.0-dev` Stage 1 Dual-Backend DB**). Ứng dụng local-first hỗ trợ trích xuất bảy nhóm tài liệu, đã hoàn thiện ba trụ cột: **Regulation-Aware Rule Pack 2026** (MVP 1, ADR-030), **SP27AI28 Workslop Guard** (MVP 2A/2B, **GO** Blind Held-Out v2.2 tại `afb4830`, ADR-031), và **Đối soát Ba Bên — 3-Way Match** (MVP 3, **GO** tại `c9f7f6a`, ADR-032). Pilot RQ3 đã được loại khỏi phạm vi release theo ADR-034. Xem [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
+> *Thiết kế tối ưu cho môi trường nội bộ doanh nghiệp (Intel Core i3, 2 Cores/4 Threads, RAM khả dụng <1GB): chạy mặc định với **SQLite WAL** trên máy trạm / VPS Linux `x86_64` (`docker-compose.prod.yml` & `deploy/VPS_DEPLOY_GUIDE.md`, ADR-038), hỗ trợ Demo stateless trên Hugging Face Gradio + ZeroGPU (`deploy/HF_DEPLOY_GUIDE.md`), và đã hoàn tất **Stage 1 Dual-Backend DB Adapter** (`src/database.py` + `migrations_pg/0001_v3_postgres_full.sql`, ADR-039) cho lộ trình **v3 Cloud Split $0/tháng** (`deploy/V3_CLOUD_SPLIT_GUIDE.md` — Stages 2–4 đang triển khai).*
 
 ---
 
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/Flask-Modular%20Monolith-000000?logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
-[![SQLite](https://img.shields.io/badge/SQLite-WAL%20Mode%20(29%20Tables)-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![Database](https://img.shields.io/badge/Database-SQLite%20WAL%20%7C%20Supabase%20Postgres%20(29%20Tables)-003B57?logo=postgresql&logoColor=white)](docs/workspace/DATA_MODEL.md)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+%20(2%20Threads%20Clamped)-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
-[![Pytest](https://img.shields.io/badge/Pytest-220%20Passing-brightgreen)](tests/)
+[![Pytest](https://img.shields.io/badge/Pytest-229%20Passing-brightgreen)](tests/)
 [![Node%20DOM](https://img.shields.io/badge/Node%20DOM%20E2E-19%20Passing-brightgreen)](tests/e2e_mvp2b/js_e2e_nav.test.mjs)
 [![Compliance](https://img.shields.io/badge/Compliance-Lu%E1%BA%ADt%2048%2F2024%20%7C%20N%C4%90%20320%2F2025%20%7C%20TT%2091%2F2026-blue)](src/rules/)
 [![Hardware](https://img.shields.io/badge/Target%20Hardware-Intel%20i3%20%7C%20<1GB%20RAM-orange)](AGENTS.md)
@@ -60,8 +60,8 @@ Toàn bộ hệ thống (Pipeline, Semantic Verifier, Đối soát 3 lớp, VAT/
 - Tuyến 2 — **Vector Store SQLite + multilingual-e5-small**: Tra cứu ngữ nghĩa các văn bản quy phạm pháp luật và ghi chú kiểm toán nội bộ.
 
 ### 7. SP27AI28 Workslop Guard & Đối soát Ba Bên (3-Way Match)
-- **SP27AI28 Workslop Guard (`src/verification/`, ADR-031)**: Trích xuất atomic claim, truy hồi bằng chứng có phiên bản (`evidence_units` FTS5/BM25 + snapshot `0010`), kiểm tra số & ô bảng (`%` vs `pp`, `VND` vs `USD`, xung đột nguồn $\rightarrow$ `Unverified`), điều hướng `WorkslopNav` trên Split-View Inspector và ghi nhận triage có audit trail.
-- **Đối soát Ba Bên (`src/reconcile/three_way_matcher.py`, ADR-032)**: Khớp **PO/Hợp đồng ↔ Hóa đơn ↔ Phân bổ Thanh toán** (`1 -> N`, `M -> 1`), kiểm soát số dư trong SQLite `BEGIN IMMEDIATE`, chặn dùng trùng giao dịch sao kê/nộp tiền mặt và nối trực tiếp vào `Rule Pack 2026`.
+- **SP27AI28 Workslop Guard (`src/verification/`, ADR-031)**: Trích xuất atomic claim, truy hồi bằng chứng có phiên bản (`evidence_units` FTS5/BM25 trên SQLite hoặc `search_tsv` GIN `pg_tsvector` trên PostgreSQL + snapshot `0010`), kiểm tra số & ô bảng (`%` vs `pp`, `VND` vs `USD`, xung đột nguồn $\rightarrow$ `Unverified`), điều hướng `WorkslopNav` trên Split-View Inspector và ghi nhận triage có audit trail.
+- **Đối soát Ba Bên (`src/reconcile/three_way_matcher.py`, ADR-032)**: Khớp **PO/Hợp đồng ↔ Hóa đơn ↔ Phân bổ Thanh toán** (`1 -> N`, `M -> 1`), kiểm soát số dư qua khóa ghi di động `begin_write_lock` (`BEGIN IMMEDIATE` trên SQLite / `pg_advisory_xact_lock` trên PostgreSQL), chặn dùng trùng giao dịch sao kê/nộp tiền mặt và nối trực tiếp vào `Rule Pack 2026`.
 
 ---
 
@@ -109,6 +109,11 @@ invoice_ocr/
 │   ├── verification/        # Workslop Guard, bằng chứng có phiên bản và vị trí nguồn
 │   └── jobs/                # SQLite Task Queue & Inference Lock Worker
 ├── migrations/              # 12 migration scripts SQLite (0001–0012)
+├── migrations_pg/           # Schema PostgreSQL/Supabase đầy đủ 29 bảng (0001_v3_postgres_full.sql)
+├── deploy/
+│   ├── HF_DEPLOY_GUIDE.md   # Demo stateless Gradio + ZeroGPU (v2.0.1)
+│   ├── VPS_DEPLOY_GUIDE.md  # Production SQLite WAL trên VPS Linux (ADR-038)
+│   └── V3_CLOUD_SPLIT_GUIDE.md # Lộ trình v3 Cloud Split $0/tháng (ADR-039: Stage 1 Done, Stages 2–4 Planned)
 ├── data/                    # Thư mục dữ liệu cục bộ (Được quản lý trong .gitignore)
 │   ├── app.db               # SQLite WAL, 29 bảng qua migration 0012 + FTS5 theo yêu cầu
 │   ├── storage/             # Content-Addressable Storage (<ws>/<sha256[:2]>/)
@@ -117,8 +122,9 @@ invoice_ocr/
 │   ├── seed_demo.py         # Kịch bản nạp dữ liệu tài chính Việt Nam mẫu (Demo Workspace)
 │   ├── backup.py            # Sao lưu trực tuyến & Kiểm tra khôi phục toàn vẹn
 │   └── healthcheck.py       # Kiểm tra sức khỏe 5 Subsystems hệ thống
-├── tests/                   # Bộ kiểm thử tự động (220 pytest + 19 Node DOM E2E)
+├── tests/                   # Bộ kiểm thử tự động (229 pytest + 19 Node DOM E2E)
 │   ├── e2e_mvp2b/           # Kiểm thử DOM Inspector & WorkslopNav (19/19 passed)
+│   ├── test_v3_postgres_compat.py # Unit & contract tests cho Dual-Backend PostgreSQL Stage 1
 │   ├── test_persistent_data_paths.py
 │   ├── test_rule_pack_2026.py
 │   ├── test_three_way_match.py
@@ -175,7 +181,7 @@ python scripts/seed_demo.py
 pytest tests/ -v
 node --test tests/e2e_mvp2b/js_e2e_nav.test.mjs
 ```
-*(Kết quả: **220 pytest + 19 Node DOM E2E** — 100% Green trên môi trường offline 2 luồng CPU).*
+*(Kết quả: **229 pytest + 19 Node DOM E2E** — 100% Green trên môi trường offline 2 luồng CPU).*
 
 ### 6. Sao lưu và Kiểm tra khôi phục dữ liệu
 ```bash
@@ -208,7 +214,7 @@ Phần này được biên soạn sẵn theo chuẩn **STAR (Situation – Task 
   - **High-Integrity Backend Architecture:** Built a modular monolith web platform on Flask and SQLite WAL (29 schema tables across 12 migrations) with Optimistic Locking (HTTP 409 conflict detection), strict tenant isolation, SP27AI28 Workslop Guard, 3-Way Match allocation guard, and direct 13-column MISA SME.NET 2024 Excel generation.
 - **Result:**
   - Delivered 100% offline inference within <1GB available RAM with zero OOM crashes under 50-consecutive-document load testing.
-  - Achieved 100% automated test pass rate (220 pytest + 19 Node DOM E2E passing).
+  - Achieved 100% automated test pass rate (229 pytest + 19 Node DOM E2E passing).
   - Eliminated silent financial data corruption through atomic database verification at the point of accounting export.
 
 ---
@@ -228,7 +234,7 @@ Phần này được biên soạn sẵn theo chuẩn **STAR (Situation – Task 
   - **Kỹ thuật Backend Vững chắc:** Thiết kế kiến trúc Modular Monolith trên SQLite WAL (29 bảng schema, 12 migrations), áp dụng Khóa lạc quan (Optimistic Locking) chống ghi đè đồng thời và xuất khẩu tệp Excel MISA 13 cột nghiệp vụ nguyên bản.
 - **Kết quả (Result):**
   - Vận hành mượt mà trên môi trường CPU hạn chế với mức tiêu thụ RAM <1GB, hoàn toàn không phát sinh lỗi tràn bộ nhớ (0 OOM crashes).
-  - Hoàn thành bộ kiểm thử tự động với **220 pytest + 19 Node DOM E2E** đạt 100% tỷ lệ pass.
+  - Hoàn thành bộ kiểm thử tự động với **229 pytest + 19 Node DOM E2E** đạt 100% tỷ lệ pass.
   - Ngăn chặn triệt để tình trạng sai lệch số liệu kế toán nhờ cơ chế khóa kiểm toán nguyên tử (Atomic Export Lock).
 
 ---

@@ -1,5 +1,8 @@
 # SYNC_AUDIT.md — Báo Cáo Kiểm Kê & Đối Chiếu Mã Nguồn với Tài Liệu
 
+> [!NOTE]
+> **HISTORICAL SNAPSHOT (2026-11-20)**: Báo cáo này lưu nguyên trạng đợt đối chiếu ổn định ban đầu (mốc 17 tests / 19 bảng SQLite trước MVP 1–3 và trước VNExtract v3). Để xem kiến trúc và số liệu hiện hành (**`v2.0.1` baseline + `v3.0-dev` Stage 1 Dual-Backend DB, 29 bảng SQLite WAL & PostgreSQL/Supabase, `229 pytest + 19 Node DOM E2E`, ADR-030–039**), vui lòng đọc [`TECH_ARCHITECTURE.md`](../../TECH_ARCHITECTURE.md), [`DATA_MODEL.md`](DATA_MODEL.md), [`MASTER_PLAN_2026_2027.md`](MASTER_PLAN_2026_2027.md) và [`DECISIONS.md`](DECISIONS.md).
+
 > **Người thực hiện**: Lead AI Agent (Chief Architect + Technical Writer + Release Manager)  
 > **Thời điểm kiểm kê**: 2026-11-20  
 > **Phương pháp kiểm kê**: Quét mã nguồn thực tế, chạy kiểm tra tính toàn vẹn ứng dụng, chạy kiểm thử tự động `pytest tests/ -v`, chạy script backup/healthcheck và đo đạc KPI đối chuẩn PRD.

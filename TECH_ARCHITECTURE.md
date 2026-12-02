@@ -1,8 +1,8 @@
 # Technical Architecture — VNExtract
 
-> **Trạng thái**: Đã triển khai và hoạt động thực tế (Implemented & Verified).  
-> **Kiến trúc lõi**: Local-first, 100% Offline, Single-process Modular Monolith + SQLite WAL + Filesystem.  
-> **Cấu hình máy đích**: Intel Core i3 (2 Cores, 4 Threads), 8GB RAM (trống khả dụng ~1GB).
+> **Trạng thái**: Đã triển khai và nghiệm thu mốc ổn định `v2.0.1` (`4480779`, ADR-038); đang mở rộng **`v3.0-dev` Cloud Split** theo ADR-039 (**Stage 1 Dual-Backend DB đã xong**, Stages 2–4 theo lộ trình).
+> **Kiến trúc lõi**: Local-first Modular Monolith (mặc định SQLite WAL + Local Filesystem) & Dual-Backend DB Adapter (`DATABASE_URL` → Supabase PostgreSQL).
+> **Cấu hình máy đích cục bộ**: Intel Core i3 (2 Cores, 4 Threads), 8GB RAM (trống khả dụng ~1GB).
 
 ---
 
@@ -12,10 +12,10 @@
    - Vận hành khép kín trên máy tính trạm hoặc máy chủ nội bộ.
    - Không phụ thuộc Internet, không bắt buộc dịch vụ điện toán đám mây.
    - Các API Cloud/Gemini là Feature Flag thứ cấp, **mặc định TẮT**, chỉ kích hoạt khi có sự đồng ý tường minh của từng Workspace.
-2. **Lưu trữ SQLite WAL + Local Filesystem**:
-   - Sử dụng SQLite ở chế độ Write-Ahead Logging (WAL) giúp xử lý đồng thời đọc/ghi an toàn.
-   - Quản lý tệp nhị phân trên filesystem với cấu trúc content-addressable storage: `data/storage/<ws_id>/<sha256[:2]>/<sha256>.<ext>`.
-   - **Không sử dụng** PostgreSQL, Redis, Celery hay Elasticsearch; vận hành nội bộ không yêu cầu Docker (`Dockerfile` chỉ phục vụ tùy chọn đóng gói deploy lên Hugging Face Spaces hoặc VPS Linux).
+2. **Lưu trữ Dual-Backend (SQLite WAL Mặc định + Supabase PostgreSQL Tùy chọn) & Local CAS**:
+   - **Mặc định cục bộ**: Sử dụng SQLite ở chế độ Write-Ahead Logging (WAL) qua `migrations/0001–0012` và Content-Addressable Storage (`data/storage/<ws_id>/<sha256[:2]>/<sha256>.<ext>`).
+   - **Chế độ Cloud PostgreSQL (Stage 1, ADR-039)**: Khi đặt biến `DATABASE_URL` (`postgres://` / `postgresql://`), `src/database.py` tự động chuyển kết nối sang PostgreSQL (`psycopg3` + `row_factory=dict_row`) dùng schema tương đương 29 bảng tại `migrations_pg/0001_v3_postgres_full.sql`, khóa ghi di động `begin_write_lock()`, và bỏ qua tạo thư mục `DB_DIR` cục bộ trên filesystem chỉ đọc.
+   - **Không sử dụng** Redis, Celery hay Elasticsearch; vận hành nội bộ không bắt buộc Docker (`Dockerfile` và `docker-compose.prod.yml` phục vụ deploy VPS Linux `x86_64` bền vững theo ADR-038 hoặc Space Demo).
 3. **Quản lý tài nguyên phần cứng nghiêm ngặt**:
    - Khống chế CPU 2 luồng: `torch.set_num_threads(2)` và biến môi trường `OMP_NUM_THREADS=2`.
    - Hàng đợi Job SQLite nội tại với duy nhất **1 worker suy luận đồng thời** thông qua `inference_lock` (`threading.Lock()`).
@@ -90,11 +90,28 @@ flowchart TB
     RAG_SVC --> DB
 ```
 
+### 2.1. Kiến trúc Dual-Backend DB (Stage 1 — Đã triển khai) & Đích đến v3 Cloud Split (Stage 2–4 — Lộ trình ADR-039)
+
+- **Đã triển khai trên `main` (`v3.0-dev` Stage 1)**:
+  - `src/database.py` đóng vai trò lớp trừu tượng Dual-Backend (`SQLite WAL` ↔ `Supabase PostgreSQL` qua `DATABASE_URL`), cung cấp `_HybridRow(dict)`, trình dịch SQL an toàn quote/comment (`translate_sql_for_postgres`), khóa giao dịch di động (`begin_write_lock` → `BEGIN IMMEDIATE` / `pg_advisory_xact_lock(hashtext(?))`), và `table_exists()`.
+  - Toàn bộ truy vấn đặc thù SQLite trong `rule_pack.py`, `evidence_store.py` (`pg_tsvector` + `jsonb_array_elements`), `workslop_service.py`, `three_way_matcher.py`, `document_service.py`, `dashboard_service.py`, `vector_store.py`, và xử lý `TIMESTAMPTZ` trong `auth_service.py` đã hỗ trợ chạy song song hai backend mà không thay đổi logic/ngưỡng Rule Pack 2026 hay Workslop Guard.
+  - *Giới hạn hiện hành của Stage 1*: Hai helper cache phụ độc lập (`src/services/duplicate_detector.py`, `src/services/mst_lookup.py`) vẫn tự mở tệp SQLite cục bộ riêng, và lưu trữ tệp vật lý vẫn chạy local CAS — phạm vi này sẽ được tách cô lập ở các chặng Stage 2–4.
+- **Lộ trình Stage 2–4 chưa triển khai (`deploy/V3_CLOUD_SPLIT_GUIDE.md`)**:
+  - **Stage 2**: Supabase Storage backend + Direct Signed Upload API (vượt giới hạn 4.5MB của Vercel, vẫn giữ fallback local CAS).
+  - **Stage 3**: Stateless Hugging Face ZeroGPU AI Worker (OCR + LayoutLMv3 + E5) xử lý bất đồng bộ (`202 Accepted`) + HMAC webhook callback.
+  - **Stage 4**: Vercel Lightweight Python Serverless entrypoint (`api/index.py`, `vercel.json`, requirements gọn nhẹ) + cô lập cache phụ & Smoke/E2E checklist $0/tháng.
+
 ---
 
-## 3. MÔ HÌNH DỮ LIỆU (29 BẢNG SQLITE)
+## 3. MÔ HÌNH DỮ LIỆU (29 BẢNG — DUAL-BACKEND SQLITE WAL & POSTGRESQL)
 
-Danh mục sau migrations `0001`–`0012` gồm bảng quản lý migration. Migration `0011` tạo ba bảng 3-Way Match. Migration `0012` bổ sung trigger kiểm tra tenant của giao dịch ngân hàng và gỡ tham chiếu run khi xóa run. FTS5 khởi tạo theo yêu cầu và thêm một bảng ảo cùng năm bảng phụ.
+Danh mục sau `migrations/0001`–`0012` (SQLite) và `migrations_pg/0001_v3_postgres_full.sql` (PostgreSQL/Supabase) gồm 28 bảng nghiệp vụ và `schema_migrations` (= 29 bảng). Chi tiết cột, ánh xạ kiểu dữ liệu và trigger xem tại [`docs/workspace/DATA_MODEL.md`](docs/workspace/DATA_MODEL.md).
+
+- **Đồng bộ 2 backend (ADR-039)**:
+  - `evidence_units`: SQLite dùng bảng ảo `FTS5` (fallback lexical khi thiếu FTS5); PostgreSQL dùng cột sinh `search_tsv tsvector GENERATED ALWAYS AS (...) STORED` kèm index `USING GIN (search_tsv)` (`plainto_tsquery('simple', ?)` + `ts_rank_cd`), và truy vấn manifest khóa dùng `jsonb_array_elements`.
+  - Khóa ghi giao dịch qua `begin_write_lock()`: `BEGIN IMMEDIATE` (SQLite) ↔ `pg_advisory_xact_lock(hashtext(?))` (PostgreSQL).
+  - Toàn vẹn 3-Way Match: PL/pgSQL triggers `fn_check_bank_tx_workspace()` và `fn_detach_match_run_links()` kèm khóa ngoại `match_links(workspace_id, run_id)` `ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED`; partial unique indexes `idx_pay_alloc_unique_btx` / `idx_pay_alloc_unique_vch`.
+  - Thời gian xác thực: `auth_service.py` chuẩn hóa `TIMESTAMPTZ` có múi giờ về UTC trước khi so sánh lockout và trả ISO-8601.
 
 | Nhóm | Bảng |
 | --- | --- |
@@ -132,9 +149,9 @@ erDiagram
     document_claims ||--o{ claim_evidences : cites
 ```
 
-MVP 2A/2B SP27AI28 đặt lõi tại `src/verification/`, giao diện điều hướng tại `inference/web_app/templates/workspaces/inspector.html` + `inference/web_app/static/js/evidence_navigation.js` (`WorkslopNav`), và bộ đo offline tại `scripts/eval_workplace_factbench.py` (`data/benchmarks/workplace_factbench_vn_mini/`). Manifest khóa tài liệu nguồn theo workspace và phiên bản extraction. Các trigger của Evidence Store đồng bộ FTS5 với evidence khi thêm, cập nhật hoặc xóa. Trên SQLite thiếu FTS5, truy xuất từ vựng đọc trực tiếp các evidence thuộc manifest. Chi tiết ở [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md#3-mvp-2--sp27ai28-workslop-guard).
+MVP 2A/2B SP27AI28 đặt lõi tại `src/verification/`, giao diện điều hướng tại `inference/web_app/templates/workspaces/inspector.html` + `inference/web_app/static/js/evidence_navigation.js` (`WorkslopNav`), và bộ đo offline tại `scripts/eval_workplace_factbench.py` (`data/benchmarks/workplace_factbench_vn_mini/`). Manifest khóa tài liệu nguồn theo workspace và phiên bản extraction. Trên SQLite, trigger của Evidence Store đồng bộ FTS5 với evidence khi thêm, cập nhật hoặc xóa (fallback lexical khi thiếu FTS5); trên PostgreSQL/Supabase, cột `search_tsv` cập nhật tự động qua generated `tsvector` + GIN index. Chi tiết ở [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md#3-mvp-2--sp27ai28-workslop-guard).
 
-Giao dịch tạo run dùng `BEGIN IMMEDIATE` để lập chỉ mục, tách claim, ghi manifest và lưu snapshot trên các phiên bản nhất quán. Bước truy hồi và so bằng chứng chạy sau khi giao dịch này commit.
+Giao dịch tạo run dùng `begin_write_lock` (`BEGIN IMMEDIATE` trên SQLite / `pg_advisory_xact_lock` trên PostgreSQL) để lập chỉ mục, tách claim, ghi manifest và lưu snapshot trên các phiên bản nhất quán. Bước truy hồi và so bằng chứng chạy sau khi giao dịch này commit.
 
 ---
 
@@ -239,5 +256,5 @@ flowchart TD
 
 - **Rule Pack** cung cấp phiên bản theo `effective_from` / `effective_to`, ngày nghiệp vụ và phạm vi thuế. Trả căn cứ, dữ kiện, lý do và trạng thái; workspace giữ ranh giới truy vấn và cộng dồn.
 - **Workslop Guard** chụp phiên bản nguồn, tách claim, truy hồi BM25 và kiểm tra số hoặc ô bảng. Locator hỗ trợ BBox `[0..1000]`, ô bảng và đoạn văn. SQLite WAL, 2 luồng và một `inference_lock` là ràng buộc runtime. Hybrid E5-RRF và NLI chọn lọc cần nghiệm thu riêng theo giới hạn RAM.
-- **3-Way Match** liên kết hóa đơn, hợp đồng/PO và chứng từ thanh toán. Giao dịch `BEGIN IMMEDIATE` kiểm tra số dư chính xác và ghi audit log cùng phân bổ. Giao dịch sao kê có một đường giữ chỗ giữa BankMatcher và 3-Way Match. Rule Pack đọc bằng chứng đã xác nhận, có nguồn còn hiệu lực và đủ số tiền. Xóa mềm nguồn thu hồi cạnh và tính lại trạng thái liên quan.
+- **3-Way Match** liên kết hóa đơn, hợp đồng/PO và chứng từ thanh toán. Giao dịch `begin_write_lock` (`BEGIN IMMEDIATE` trên SQLite / `pg_advisory_xact_lock` trên PostgreSQL) kiểm tra số dư chính xác và ghi audit log cùng phân bổ. Giao dịch sao kê có một đường giữ chỗ giữa BankMatcher và 3-Way Match. Rule Pack đọc bằng chứng đã xác nhận, có nguồn còn hiệu lực và đủ số tiền. Xóa mềm nguồn thu hồi cạnh và tính lại trạng thái liên quan.
 - Nguồn pháp lý, hợp đồng hàm, schema MVP và lịch giao ở [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md). Trạng thái thiết kế được ghi trong ADR-030/031/032.

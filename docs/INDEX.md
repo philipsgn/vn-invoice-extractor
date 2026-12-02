@@ -1,7 +1,7 @@
 # docs/INDEX.md — Mục Lục Tài Liệu Chuẩn & Thứ Tự Đọc Bắt Buộc
 
-> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — `v2.0.1`) · **Cập nhật ngày**: 2026-12-02
-> **Trạng thái**: Đã hoàn thiện Rule Pack 2026, SP27AI28 Workslop Guard, Blind Held-Out v2.2 và 3-Way Match; SQLite WAL có `29` bảng qua migration `0012` và đóng gói lưu trữ bền vững ADR-038 (`docker-compose.prod.yml` + `deploy/VPS_DEPLOY_GUIDE.md`). Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034. Space Demo Gradio/ZeroGPU: [VNExtract](https://phatphan2005-vnextract.hf.space/).
+> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — mốc phát hành ổn định `v2.0.1` · đang phát triển `v3.0-dev` Stage 1) · **Cập nhật ngày**: 2026-12-02
+> **Trạng thái**: Đã hoàn thiện Rule Pack 2026, SP27AI28 Workslop Guard, Blind Held-Out v2.2 và 3-Way Match; hoàn tất **Stage 1 VNExtract v3 Cloud Split** (`src/database.py` Dual-Backend Adapter + `migrations_pg/0001_v3_postgres_full.sql` 29 bảng PostgreSQL/Supabase, `229 pytest + 19 Node DOM E2E`, ADR-039; Stages 2–4 theo lộ trình). Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034. Space Demo Gradio/ZeroGPU: [VNExtract](https://phatphan2005-vnextract.hf.space/).
 
 ---
 
@@ -13,10 +13,10 @@ Trước khi bắt đầu bất kỳ tác vụ đọc hiểu, refactor hoặc ph
 flowchart TD
     D1["1. docs/INDEX.md (Mục lục & Thứ tự đọc)"] --> D2["2. AGENTS.md (Context Lock, Vai trò & Ràng buộc)"]
     D2 --> D3["3. PRD.md (Yêu cầu chức năng FR-01 đến FR-09)"]
-    D3 --> D4["4. TECH_ARCHITECTURE.md (Kiến trúc SQLite WAL, 29 bảng qua migration 0012, Pipeline)"]
+    D3 --> D4["4. TECH_ARCHITECTURE.md (Kiến trúc Dual-Backend 29 bảng: SQLite 0012 + Postgres 0001, Pipeline)"]
     D4 --> D5["5. DESIGN_SYSTEM.md (VNExtract Warm Cream & Emerald Mint UI)"]
     D5 --> D6["6. PHASES.md & PLAN.md (Lộ trình & Checkbox Master)"]
-    D6 --> D7["7. docs/workspace/DECISIONS.md (Lịch sử ADR-001 đến ADR-038)"]
+    D6 --> D7["7. docs/workspace/DECISIONS.md (Lịch sử ADR-001 đến ADR-039)"]
     D7 --> D8["8. Master Plan 2026–2027"]
 ```
 
@@ -27,15 +27,16 @@ flowchart TD
 | Thứ tự | Tệp tài liệu | Mục đích & Nội dung chính |
 | :---: | :--- | :--- |
 | **0** | [`docs/INDEX.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/INDEX.md) | **Mục lục điều hướng duy nhất** và quy định thứ tự đọc tài liệu. |
-| **1** | [`AGENTS.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/AGENTS.md) | **Context Lock**, nguyên tắc bất biến (Local-first, SQLite WAL, i3/8GB RAM, Zero Trust Data), phân vai Agent và ma trận RBAC. |
+| **1** | [`AGENTS.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/AGENTS.md) | **Context Lock**, nguyên tắc bất biến (Local-first + Dual-Backend SQLite/Supabase Postgres, i3/8GB RAM, Zero Trust Data), phân vai Agent và ma trận RBAC. |
 | **2** | [`PRD.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PRD.md) | **Yêu cầu Sản phẩm**, Personas, 7 nhóm chứng từ doanh nghiệp, Thước đo KPI và danh mục Functional Requirements (`FR-AUTH-01` $\rightarrow$ `FR-DASH-05`). |
-| **3** | [`TECH_ARCHITECTURE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/TECH_ARCHITECTURE.md) | **Kiến trúc Kỹ thuật chi tiết**, Data Model SQLite WAL, Pipeline đa chứng từ 7 nhóm, State Machine, RAG 2 đường và cấu hình Production. |
+| **3** | [`TECH_ARCHITECTURE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/TECH_ARCHITECTURE.md) | **Kiến trúc Kỹ thuật chi tiết**, Dual-Backend Data Model (SQLite WAL & Supabase PostgreSQL 29 bảng), Pipeline đa chứng từ 7 nhóm, State Machine, RAG 2 đường và lộ trình Cloud Split ADR-039. |
 | **4** | [`DESIGN_SYSTEM.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/DESIGN_SYSTEM.md) | **Hệ thống Thiết kế VNExtract** (Warm Cream & Emerald Mint), Bảng Full-Width + Slide-Over Preview, 7 màu Tag, Sidebar Google Drive. |
-| **5** | [`PHASES.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PHASES.md) | **Lộ trình Kỹ thuật 8 Giai đoạn**, cấu trúc từng phase từ tiếp nhận, xử lý đến xuất dữ liệu và trí tuệ nhân tạo. |
-| **6** | [`PLAN.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PLAN.md) | **Kế hoạch Triển khai Master**, bảng checkbox nghiệm thu các Prompt 0-11, số đo KPI thực tế và 5 Phase xác minh A $\rightarrow$ E. |
+| **5** | [`PHASES.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PHASES.md) | **Lộ trình Kỹ thuật 8 Giai đoạn**, cấu trúc từng phase đến mở rộng MVP 1/2/3 và lộ trình v3 Cloud Split. |
+| **6** | [`PLAN.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PLAN.md) | **Kế hoạch Triển khai Master**, bảng checkbox nghiệm thu các Prompt 0–17 (`Stage 1` done, `Stages 2–4` open), số đo KPI thực tế và 5 Phase xác minh A $\rightarrow$ E. |
 | **7** | [`README.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/README.md) | **Tài liệu Hướng dẫn Sử dụng & Khởi chạy**, hướng dẫn cài đặt, tài khoản mặc định, các lệnh kiểm thử và vận hành. |
-| **8** | [`deploy/HF_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/HF_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Gradio SDK + ZeroGPU** trên Hugging Face Spaces (Stateless Demo only; không lưu chứng từ thật hoặc SQLite WAL trên Space/Storage Buckets/NFS/FUSE/network mounts). Live: [VNExtract ZeroGPU](https://phatphan2005-vnextract.hf.space/). |
-| **9** | [`deploy/VPS_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/VPS_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Production bền vững** trên VPS Linux `x86_64` đơn (`docker-compose.prod.yml`) với local SSD volume `/data/vnextract` và `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1` (ADR-038). |
+| **8** | [`deploy/HF_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/HF_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Gradio SDK + ZeroGPU** trên Hugging Face Spaces (Stateless Demo cho `v2.0.1`; dự kiến vai trò Stateless AI Worker ở v3 Stages 3–4). Live: [VNExtract ZeroGPU](https://phatphan2005-vnextract.hf.space/). |
+| **9** | [`deploy/VPS_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/VPS_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Production SQLite WAL (`v2.0.1`)** trên VPS Linux `x86_64` đơn (`docker-compose.prod.yml`) với local SSD volume `/data/vnextract` và `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1` (ADR-038). |
+| **10** | [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/V3_CLOUD_SPLIT_GUIDE.md) | **Lộ trình triển khai VNExtract v3 Cloud Split ($0/tháng, ADR-039)**: Vercel + Supabase (Postgres/Storage) + Stateless HF Worker (`Stage 1 DB` sẵn sàng + hướng dẫn test live Supabase thủ công; `Stages 2–4` chưa triển khai). |
 
 ---
 
@@ -47,14 +48,14 @@ Các quy tắc cưỡng chế hành vi lập trình và kiểm soát mã nguồn
 - [`zero-trust-data.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/rules/zero-trust-data.md): Quy tắc chuẩn hóa số liệu qua `_safe_cast_to_numeric` và filter `| safe_currency`.
 - [`hardware-limits.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/rules/hardware-limits.md): Quy tắc khống chế luồng CPU (`torch.set_num_threads(2)`) và khóa `inference_lock`.
 - [`ui-design-rules.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/rules/ui-design-rules.md): Quy chuẩn giao diện Apple Bento Squircle, cấm 3 nút cửa sổ macOS và cấm viền đen thô.
-- [`migration-and-testing.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/rules/migration-and-testing.md): Quy chuẩn nâng cấp Schema SQLite và 2 cổng kiểm thử bắt buộc (App integrity + Pytest).
+- [`migration-and-testing.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/rules/migration-and-testing.md): Quy chuẩn Dual-Migration (`migrations/` + `migrations_pg/`), quy tắc SQL di động và 4 cổng kiểm thử bắt buộc (App integrity + Pytest + Node DOM E2E + `git diff --check`).
 
 ---
 
 ## 4. QUY TRÌNH THỰC HIỆN (AGENT WORKFLOWS — `.agents/workflows/`)
 
 - [`add-feature.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/workflows/add-feature.md): Quy trình 5 bước thêm tính năng mới an toàn.
-- [`add-migration.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/workflows/add-migration.md): Quy trình thêm tệp nâng cấp Schema SQLite có đánh số.
+- [`add-migration.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/workflows/add-migration.md): Quy trình thêm tệp nâng cấp Schema song song cho cả SQLite WAL (`migrations/`) và PostgreSQL/Supabase (`migrations_pg/`).
 - [`add-extractor.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/workflows/add-extractor.md): Quy trình tích hợp mô hình/trình trích xuất mới qua `BaseExtractor`.
 - [`release-checklist.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/workflows/release-checklist.md): Danh mục kiểm tra nghiệm thu trước khi phát hành.
 - [`kaggle-training.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/.agents/workflows/kaggle-training.md): Hướng dẫn huấn luyện ngoại vi trên Kaggle GPU.
@@ -63,8 +64,9 @@ Các quy tắc cưỡng chế hành vi lập trình và kiểm soát mã nguồn
 
 ## 5. THƯ MỤC LƯU TRỮ VÀ GHI NHẬN (WORKSPACE & ARCHIVES)
 
-- [`docs/workspace/DECISIONS.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/DECISIONS.md): Ghi nhận toàn bộ các quyết định kiến trúc (ADR-001 đến ADR-038).
-- [Master Plan 2026–2027](workspace/MASTER_PLAN_2026_2027.md) — Kiểm kê runtime, ma trận pháp lý, phán quyết CONDITIONAL GO và bằng chứng kiểm thử độc lập (27/11/2026), thiết kế MVP 2–3 và lịch sprint tăng tốc 27/11–03/12/2026 + lộ trình tuần đến 04/2027.
-- [`docs/workspace/SYNC_AUDIT.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/SYNC_AUDIT.md): Báo cáo kiểm kê đối chiếu tài liệu vs mã nguồn thực tế.
+- [`docs/workspace/DECISIONS.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/DECISIONS.md): Ghi nhận toàn bộ các quyết định kiến trúc (ADR-001 đến ADR-039).
+- [`docs/workspace/DATA_MODEL.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/DATA_MODEL.md): Thiết kế chi tiết 29 bảng Dual-Backend (SQLite WAL `0001–0012` & PostgreSQL/Supabase `migrations_pg/0001`) kèm trigger và parity FTS5 ↔ GIN `search_tsv`.
+- [Master Plan 2026–2027](workspace/MASTER_PLAN_2026_2027.md) — Kiểm kê runtime, ma trận pháp lý, phán quyết CONDITIONAL GO (27/11/2026), thiết kế MVP 1–3 và lộ trình **VNExtract v3 Cloud Split ($0/tháng, ADR-039)**.
+- [`docs/workspace/SYNC_AUDIT.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/workspace/SYNC_AUDIT.md): Snapshot lịch sử ngày 2026-11-20 (bảng đối chiếu thời điểm ổn định 17 tests / 19 bảng; xem `TECH_ARCHITECTURE.md` & `DATA_MODEL.md` cho hiện trạng mới nhất).
 - [`docs/archive/2026-11-20/`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/archive/2026-11-20/): Bản sao lưu nguyên trạng 8 tài liệu gốc trước ngày 2026-11-20.
 - [`docs/implementation_plan.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/docs/implementation_plan.md): Backlog ý tưởng nghiệp vụ và cấu trúc cột MISA tham khảo.

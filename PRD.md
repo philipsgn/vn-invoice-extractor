@@ -1,8 +1,8 @@
 # Product Requirements Document (PRD) — VNExtract
 
-> **Phiên bản**: 2.2 (`v2.0.1`) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
-> **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3). Pilot RQ3 nằm ngoài phạm vi release theo ADR-034.
-> **Kiến trúc**: On-premise, Local-first (Opt-in Hybrid Global AI), SQLite WAL, Minimalist Full-Width Table + Slide-Over Preview (Warm Cream & Emerald Mint).  
+> **Phiên bản**: 2.2 (mốc ổn định `v2.0.1` · đang phát triển `v3.0-dev` Stage 1 Dual-Backend DB) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
+> **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3 tại `v2.0.1`; hoàn tất Stage 1 Dual-Backend DB theo ADR-039; Stages 2–4 đang triển khai). Pilot RQ3 nằm ngoài phạm vi release theo ADR-034.
+> **Kiến trúc**: Local-first mặc định (SQLite WAL + CAS, Opt-in Hybrid Global AI) & Dual-Backend DB Adapter (`DATABASE_URL` → Supabase PostgreSQL 29 bảng), Minimalist Full-Width Table + Slide-Over Preview (Warm Cream & Emerald Mint).
 > **Mục tiêu**: Nền tảng trích xuất dữ liệu 7 nhóm tài liệu doanh nghiệp (Hóa đơn GTGT/Bán hàng/XML TT78, Hợp đồng/Báo giá, Báo cáo Tài chính B01/B02/B03-DN, Ủy nhiệm chi/Ngân hàng, Phiếu thu chi/Kho, Thuế TNCN/Lương, Tài liệu tri thức nội bộ), báo cáo Data Analyst bằng văn xuôi dễ hiểu và kiểm toán tuân thủ thuế Việt Nam.
 
 ---
@@ -54,7 +54,7 @@
 - [x] **`FR-EXP-05`**: Lưu trữ Content-Addressable Storage an toàn, chống tấn công Path Traversal.
 
 ### 4.3. Hàng đợi Xử lý & Pipeline Suy luận (Job Queue & Extraction)
-- [x] **`FR-JOB-01`**: Hàng đợi tác vụ bất đồng bộ trên bảng `jobs` SQLite WAL, hỗ trợ retry và tự phục hồi khi crash (`processing` $\rightarrow$ `pending`).
+- [x] **`FR-JOB-01`**: Hàng đợi tác vụ bất đồng bộ trên bảng `jobs` (tương thích Dual-Backend SQLite WAL & PostgreSQL), hỗ trợ retry và tự phục hồi khi crash (`processing` $\rightarrow$ `pending`).
 - [x] **`FR-JOB-02`**: Cơ chế khóa suy luận phần cứng `inference_lock` đảm bảo duy nhất 1 worker AI chạy đồng thời trên CPU i3.
 - [x] **`FR-JOB-03`**: Phân loại tài liệu tự động (Classifier) theo mật độ chữ PyMuPDF và phần mở rộng tệp.
 - [x] **`FR-JOB-04`**: Tích hợp trừu tượng `BaseExtractor`, All-in-One model adapter (49 BIO tags), Excel parser và Docx handler.
@@ -103,6 +103,11 @@
 
 1. ✅ **Regulation-Aware Rule Pack 2026 (MVP 1, ADR-030)** — Cùng một kết quả có căn cứ cho Inspector, đối soát, RAG và xuất bảng kê nội bộ.
 2. ✅ **SP27AI28 Workslop Guard (MVP 2A/2B, ADR-031, GO `afb4830`)** — Tách claim trong báo cáo/báo giá, kiểm chứng số và ô bảng bằng tài liệu tham chiếu, hiển thị verdict và vị trí bằng chứng trên Inspector.
-3. ✅ **3-Way Match (MVP 3, ADR-032, GO `c9f7f6a`)** — Liên kết hóa đơn, hợp đồng/PO và chứng từ thanh toán; kiểm soát phân bổ `BEGIN IMMEDIATE` và audit trail trước khi kết luận.
+3. ✅ **3-Way Match (MVP 3, ADR-032, GO `c9f7f6a`)** — Liên kết hóa đơn, hợp đồng/PO và chứng từ thanh toán; kiểm soát phân bổ `begin_write_lock` (`BEGIN IMMEDIATE` / `pg_advisory_xact_lock`) và audit trail trước khi kết luận.
+4. 🚧 **VNExtract v3 Cloud Split (`v3.0-dev`, $0/tháng, ADR-039)** — Chuyển dần năng lực vận hành sang kiến trúc tách lớp Vercel + Supabase + Stateless HF AI Worker mà vẫn giữ nguyên `v2.0.1` local-first:
+   - ✅ **Stage 1**: Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), truy vấn SQL & FTS/GIN di động.
+   - ⏳ **Stage 2**: Supabase Storage backend + Direct Signed Upload API (vượt giới hạn 4.5MB của Vercel, giữ fallback CAS cục bộ).
+   - ⏳ **Stage 3**: Tách Stateless HF ZeroGPU AI Worker + Async `202` + HMAC webhook callback.
+   - ⏳ **Stage 4**: Vercel Lightweight Flask entrypoint (`api/index.py`, `vercel.json`) + Smoke/E2E checklist trên môi trường miễn phí.
 
-Tiêu chí nghiệm thu sản phẩm và trạng thái phát hành được theo dõi tại [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
+Tiêu chí nghiệm thu sản phẩm và trạng thái phát hành được theo dõi tại [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md) và [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](deploy/V3_CLOUD_SPLIT_GUIDE.md).

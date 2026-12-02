@@ -1,7 +1,7 @@
 # CURRENT_STATE.md — Hiện Trạng Kiến Trúc & Phân Tích Kỹ Thuật
 
 > [!NOTE]
-> **HISTORICAL SNAPSHOT (Tài liệu Chụp Lịch Sử trước Refactor Modular Monolith)**: Tài liệu này lưu lại bức tranh giải phẫu ban đầu của `VN-Invoice-Extractor` (khi `app.py` còn monolithic 4,600+ dòng và dùng `AsyncJobQueue` trên RAM). Kiến trúc thực tế hiện tại (**VNExtract v2.0.0-rc1**, 29 bảng SQLite WAL qua `migrations/0012`, 9 Blueprints, Rule Pack 2026, Workslop Guard, 3-Way Match) được mô tả đầy đủ tại [`TECH_ARCHITECTURE.md`](../../TECH_ARCHITECTURE.md) và [`MASTER_PLAN_2026_2027.md`](MASTER_PLAN_2026_2027.md).
+> **HISTORICAL SNAPSHOT (Tài liệu Chụp Lịch Sử trước Refactor Modular Monolith)**: Tài liệu này lưu lại bức tranh giải phẫu ban đầu của `VN-Invoice-Extractor` (khi `app.py` còn monolithic 4,600+ dòng và dùng `AsyncJobQueue` trên RAM). Kiến trúc thực tế hiện tại (**mốc ổn định `v2.0.1` + `v3.0-dev` Stage 1 Dual-Backend DB**, 29 bảng SQLite WAL qua `migrations/0012` và PostgreSQL/Supabase qua `migrations_pg/0001_v3_postgres_full.sql`, 9 Blueprints, Rule Pack 2026, Workslop Guard, 3-Way Match, ADR-038, ADR-039) được mô tả đầy đủ tại [`TECH_ARCHITECTURE.md`](../../TECH_ARCHITECTURE.md), [`DATA_MODEL.md`](DATA_MODEL.md) và [`MASTER_PLAN_2026_2027.md`](MASTER_PLAN_2026_2027.md).
 
 > **Mục tiêu tài liệu**: Bức tranh giải phẫu hiện trạng ban đầu của hệ thống **VN-Invoice-Extractor** (mã nguồn, luồng dữ liệu thật, cấu trúc bộ nhớ, nợ kỹ thuật) trước khi xây dựng các tầng tính năng doanh nghiệp mới.
 

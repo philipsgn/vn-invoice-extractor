@@ -218,3 +218,64 @@ def test_evidence_store_postgres_tsvector_branch(monkeypatch):
     assert "plainto_tsquery('simple', ?)" in executed_sql
     assert "ts_rank_cd" in executed_sql
     assert "MATCH ?" not in executed_sql
+
+
+def test_evidence_store_postgres_force_reindex_lock_check(monkeypatch):
+    import src.verification.evidence_store as evidence_mod
+
+    class _SeqFakeCursor(_RecordingFakeCursor):
+        def __init__(self, fetchone_seq):
+            super().__init__()
+            self._seq = list(fetchone_seq)
+
+        def fetchone(self):
+            return self._seq.pop(0) if self._seq else None
+
+    fake_cur = _SeqFakeCursor([{"cnt": 3}, {"?column?": 1}])
+
+    @contextmanager
+    def _fake_cursor(commit=False):
+        yield fake_cur
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/postgres")
+    monkeypatch.setattr(evidence_mod, "is_postgres", lambda: True)
+    monkeypatch.setattr(evidence_mod, "get_db_cursor", _fake_cursor)
+    monkeypatch.setattr(
+        EvidenceStore,
+        "extract_units_from_db",
+        classmethod(lambda cls, ws_id, doc_id: (1, [])),
+    )
+
+    res = EvidenceStore.index_document("ws-1", "doc-1", force=True)
+
+    assert res["snapshot_locked"] is True
+    assert res["reindexed"] is False
+    assert res["indexed_units"] == 3
+
+    lock_sqls = [sql for sql, _ in fake_cur.calls if "verification_runs" in sql]
+    assert len(lock_sqls) == 1
+    assert "jsonb_array_elements" in lock_sqls[0]
+    assert "ref.value->>'document_id'" in lock_sqls[0]
+    assert "json_each" not in lock_sqls[0]
+    assert "json_extract" not in lock_sqls[0]
+
+
+def test_auth_service_check_lockout_handles_postgres_timestamptz(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from src.services.auth_service import AuthService
+
+    future_utc = datetime.now(timezone.utc) + timedelta(minutes=10)
+    fake_cur = _RecordingFakeCursor(
+        rows=[db._HybridRow({"failed_attempts": 5, "locked_until": future_utc})]
+    )
+
+    @contextmanager
+    def _fake_cursor(commit=False):
+        yield fake_cur
+
+    monkeypatch.setattr("src.services.auth_service.get_db_cursor", _fake_cursor)
+
+    locked, remaining = AuthService.check_lockout("admin@vnextract.vn")
+
+    assert locked is True
+    assert remaining > 0

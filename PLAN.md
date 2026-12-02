@@ -132,6 +132,16 @@ gantt
   - [x] Đồng bộ [notebook tái lập CPU](kaggle/kaggle-eval-sp27ai28.ipynb) với evaluator CLI và kiểm thử hồi quy.
   - [x] **Tập khóa mới Blind Held-Out v2.2 `data/benchmarks/workplace_factbench_vn_heldout/` (`40` `template_id` hoàn toàn độc lập: `10 dev` / `30 test`, `120` claims qua `7` miền, `entities_bbox` chuẩn PDF, `CONFLICTING_EVIDENCE` theo ADR-031, static locator-schema assertions, `seed = 202611295`, SHA-256 `f124f521...`, khóa tại Freeze Commit `0509291` trên verifier `c38b019`)**: BM25 full `test` đạt Macro-F1 `0.516050` (`4.613 ms`, `32.69 MiB` RSS, Precision `1.000000`, `Loc = 1.000000`, `CONFLICTING_EVIDENCE: 4/4`), `no_unit_norm` `0.445988`, `no_table_align` `0.591795` (Precision `Contradicted = 0.875`), E5-RRF `0.516050`, E5-RRF + Selective NLI `0.490854` (`Δ = -0.025196`, CI ghép cặp `[-0.113021, 0.067960]`, `doc_f1` `0.684211`, `1,868.75 MiB` RSS). Xem [báo cáo tập khóa mới](docs/workspace/WORKPLACE_FACTBENCH_HELDOUT_REPORT.md). Pilot RQ3 người dùng đã dừng theo ADR-034; kết quả này chỉ báo cáo benchmark kỹ thuật.
 
+- [x] **Prompt 17: VNExtract v3 Stage 1 — Dual-Backend DB Adapter, Schema PostgreSQL 29 bảng & Đồng bộ toàn bộ Tài liệu (ADR-039, 2026-12-02)**:
+  - [x] Xây dựng Dual-Backend DB Adapter trong `src/database.py` (tự động chuyển SQLite WAL ↔ PostgreSQL/Supabase qua `DATABASE_URL`, `_HybridRow`, `translate_sql_for_postgres()`, `_PgCursorWrapper`/`_PgConnectionWrapper`, `begin_write_lock()`, `table_exists()`, chặn tạo `DB_DIR` khi chạy Postgres).
+  - [x] Tạo migration PostgreSQL đầy đủ 29 bảng tại `migrations_pg/0001_v3_postgres_full.sql` (28 bảng domain + `schema_migrations`), khóa ngoại ghép `(workspace_id, id) ON DELETE CASCADE`, partial unique indexes cho `payment_allocations`, cột `evidence_units.search_tsv tsvector GENERATED ALWAYS AS (...) STORED` kèm index `USING GIN`, cùng PL/pgSQL trigger `fn_check_bank_tx_workspace()` và `fn_detach_match_run_links()` (`DEFERRABLE INITIALLY DEFERRED`).
+  - [x] Port toàn bộ truy vấn đặc thù SQLite và kiểu dữ liệu Postgres trong `src/rules/rule_pack.py`, `src/verification/evidence_store.py` (`pg_tsvector`, `jsonb_array_elements`, `begin_write_lock`), `src/verification/workslop_service.py`, `src/reconcile/three_way_matcher.py`, `src/services/document_service.py`, `src/services/dashboard_service.py`, `src/rag/vector_store.py`, và chuẩn hóa `TIMESTAMPTZ` tại `src/services/auth_service.py` mà không làm thay đổi ngưỡng/chấm điểm Workslop Guard hay Rule Pack.
+  - [x] Bổ sung bộ kiểm thử `tests/test_v3_postgres_compat.py` (9 unit/contract tests), tạo `deploy/V3_CLOUD_SPLIT_GUIDE.md`, nâng cấp `docs/workspace/DATA_MODEL.md` và đồng bộ toàn bộ tài liệu dự án.
+
+- [ ] **Prompt 18–20: VNExtract v3 Cloud Split Stages 2–4 (Kế hoạch — Chưa triển khai)**:
+  - [ ] **Stage 2**: Supabase Storage backend + Direct Signed Upload API (vượt giới hạn 4.5MB của Vercel, giữ fallback CAS cục bộ).
+  - [ ] **Stage 3**: Tách Stateless HF ZeroGPU AI Worker + Async Job dispatch (`202`) & HMAC webhook callback.
+  - [ ] **Stage 4**: Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`), tách cô lập helper cache SQLite phụ (`duplicate_detector.py`, `mst_lookup.py`), và Smoke/E2E checklist $0/tháng.
 
 ---
 
@@ -145,7 +155,7 @@ gantt
 | **Tài nguyên Bộ nhớ (Peak RAM)** | $\le 2048$ MB | **$253.9$ MB** (Load test) / **$21.4$ MB** (Idle) | ✅ Tiết kiệm RAM |
 | **Tỷ lệ Lỗi Hệ thống (500 Error)** | $0\%$ Unhandled | **$0\%$ (100% bắt qua error handler)** | ✅ Đạt chuẩn |
 | **Khả năng Phục hồi sau Sự cố** | Tự động khôi phục | **$100\%$ job processing $\rightarrow$ pending** | ✅ Đạt chuẩn |
-| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **218 pytest, 19 Node DOM** (Python 3.10.11, 29 bảng qua migration 0012) | ✅ Đạt chuẩn |
+| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **229 pytest, 19 Node DOM E2E** (Python 3.10.11, 29 bảng Dual-Backend SQLite `0012` / Postgres `0001`) | ✅ Đạt chuẩn |
 | **Khóa Xuất khẩu Zero-Trust** | $100\%$ draft blocked | **$100\%$ chặn xuất hóa đơn chưa duyệt** | ✅ Đạt chuẩn |
 
 ---
@@ -178,6 +188,8 @@ gantt
 - [x] **MVP 2A (27/11/2026, CONDITIONAL GO sang MVP 2B)** — 113/113 test xanh, benchmark Fast Offline đúng 10/10 claim. Trên Core i3, yêu cầu E5-RRF bị chặn dưới 1.200 MiB RAM khả dụng và tiếp tục bằng BM25. Selective NLI hiện chỉ có trạng thái bỏ qua.
 - [x] **MVP 2B & Blind Held-Out v2.2 (`afb4830`, GO)** — Inspector chuyển tài liệu và hiển thị ô bảng nguồn theo snapshot. FactBench mini gồm 12 kịch bản / 39 claims (`Macro-F1 = 0.947531`, `Peak RSS = 179.91 MiB`). Tập mở rộng 120 kịch bản đạt `Macro-F1 = 1.000000` (BM25 full). Tập khóa **Blind Held-Out v2.2** (`0509291` / `afb4830`, 40 template độc lập) đạt `Precision = 1.000000` và `Localization = 1.000000`, `19/19` Node DOM và `214+` pytest.
 - [x] **MVP 3 (`c9f7f6a`, GO)** — 3-Way Match khóa số dư (`BEGIN IMMEDIATE`), nguồn và phiên bản; nối Rule Pack 2026 (`remaining_po_vnd` loại trừ `conflict`); `15/15` tests tại `tests/test_three_way_match.py`; migration `0012` giữ schema ở 29 bảng.
-- [x] **Release `v2.0.0`** — Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034; các cổng phát hành dựa trên benchmark held-out và QA sản phẩm.
+- [x] **Release `v2.0.1` (`4480779`, ADR-038)** — Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034; các cổng phát hành dựa trên benchmark held-out, Docker/VPS persistent storage và QA sản phẩm.
+- [x] **VNExtract v3 Cloud Split — Stage 1 (`v3.0-dev`, ADR-039)** — Hoàn tất Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), port SQL di động và `tests/test_v3_postgres_compat.py` (**229 pytest + 19 Node DOM E2E** xanh); chờ Codex GO trước khi sang Stage 2.
+- [ ] **VNExtract v3 Cloud Split — Stages 2–4 (ADR-039)** — Stage 2 (Supabase Storage + Direct Signed Upload), Stage 3 (Stateless HF ZeroGPU AI Worker + HMAC callback), Stage 4 (Vercel Lightweight Flask Entrypoint & E2E $0/tháng).
 
 [Lịch theo tuần, Sprint tăng tốc 7 ngày và các tiêu chí nghiệm thu](docs/workspace/MASTER_PLAN_2026_2027.md).

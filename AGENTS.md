@@ -1,6 +1,6 @@
 # AGENTS.md — VNExtract Agent Guidelines & Context Lock
 
-> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** — Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam, vận hành local-first.
+> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` release baseline · `v3.0-dev` Stage 1 Dual-Backend DB) — Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam, ưu tiên local-first và hỗ trợ mở rộng Dual-Backend PostgreSQL/Supabase theo ADR-039.
 
 ---
 
@@ -10,11 +10,11 @@
    - `docs/INDEX.md` (Mục lục tài liệu và thứ tự đọc chuẩn)
    - `AGENTS.md` (Tài liệu này — Hướng dẫn và cam kết kiến trúc)
    - `PRD.md` (Product Requirements Document — Yêu cầu nghiệp vụ & Functional Requirements)
-   - `TECH_ARCHITECTURE.md` (Technical Architecture — Kiến trúc kỹ thuật, 29 bảng SQLite qua migration 0012, State Machine)
-   - `PHASES.md` (Lộ trình Kỹ thuật & Nghiệm thu từng Phase)
+   - `TECH_ARCHITECTURE.md` (Technical Architecture — Kiến trúc kỹ thuật, 29 bảng Dual-Backend SQLite `0012` + PostgreSQL `migrations_pg/0001`, State Machine)
+   - `PHASES.md` (Lộ trình Kỹ thuật & Nghiệm thu từng Phase + v3 Cloud Split)
    - `PLAN.md` (Kế hoạch Triển khai Master với Checkbox & Metrics)
    - `DESIGN_SYSTEM.md` (Hệ thống Thiết kế Apple macOS Bento Glass)
-   - `docs/workspace/MASTER_PLAN_2026_2027.md` và `docs/workspace/DECISIONS.md` (lộ trình 2026–2027; MVP 1 Rule Pack theo ADR-030; SP27AI28 theo ADR-031; MVP 3 3-Way Match theo ADR-032).
+   - `docs/workspace/MASTER_PLAN_2026_2027.md`, `docs/workspace/DATA_MODEL.md`, và `docs/workspace/DECISIONS.md` (ADR-001–ADR-039; MVP 1 Rule Pack theo ADR-030; SP27AI28 theo ADR-031; MVP 3 3-Way Match theo ADR-032; v3 Cloud Split theo ADR-039).
    - *Ghi chú*: Bản gốc cũ trước ngày 2026-11-20 được lưu trữ tại `docs/archive/2026-11-20/` (bao gồm cả `docs/implementation_plan.md` làm backlog tham khảo).
 
 2. **Quy tắc Bất biến về Tài liệu**:
@@ -32,9 +32,11 @@
 - **Local-first, 100% offline**:
   - Hệ thống vận hành độc lập hoàn toàn trên CPU cục bộ.
   - Các kết nối Cloud/Gemini chỉ là Feature Flag bổ trợ, **mặc định TẮT**, chỉ bật theo từng workspace khi có sự đồng ý (consent) tường minh của người dùng.
-- **Lưu trữ & Dữ liệu**:
-  - Sử dụng **SQLite (chế độ WAL - Write-Ahead Logging)** kết hợp hệ thống tệp cục bộ (`filesystem`).
-  - **TUYỆT ĐỐI KHÔNG** đưa vào các dependency cồng kềnh như: PostgreSQL, Redis, Celery, Elasticsearch, hoặc Docker trong phạm vi vận hành này.
+- **Lưu trữ & Dữ liệu (Dual-Backend DB + Local-First Baseline)**:
+  - Mặc định khi không đặt `DATABASE_URL`: vận hành bằng **SQLite (chế độ WAL - Write-Ahead Logging)** (`migrations/0001–0012`) kết hợp hệ thống tệp cục bộ (`filesystem`).
+  - Khi đặt `DATABASE_URL` (`postgres://` / `postgresql://`): chuyển sang **Supabase PostgreSQL** (`migrations_pg/0001_v3_postgres_full.sql`) thông qua Dual-Backend DB Adapter (`src/database.py`, ADR-039).
+  - **TUYỆT ĐỐI KHÔNG** đưa vào các dependency dịch vụ nền nặng như: Redis, Celery, hoặc Elasticsearch (chế độ local nội bộ cũng không bắt buộc Docker).
+  - **Quy tắc SQL di động bắt buộc trong `src/`**: Mọi thay đổi schema phải tạo migration song song cho cả `migrations/` và `migrations_pg/`. Cấm viết trực tiếp `BEGIN IMMEDIATE`, `INSERT OR`, `sqlite_master`, `json_each` / `json_extract`, hoặc `strftime(...)` trên truy vấn DB dùng chung — bắt buộc dùng `begin_write_lock()`, `table_exists()`, `ON CONFLICT ... DO ...`, hoặc nhánh tường minh `if is_postgres():`; mọi cột `TIMESTAMPTZ` đọc vào Python phải chuẩn hóa múi giờ an toàn. *(Hai helper cache cục bộ độc lập `duplicate_detector.py` và `mst_lookup.py` được khoanh vùng tách riêng ở Stage 4).*
 - **Regulation-Aware Rule Pack 2026 (ADR-030 — đã tích hợp, kiểm toán độc lập CONDITIONAL GO tại `src/rules/rule_pack.py`)**:
   - Chọn phiên bản theo ngày nghiệp vụ và kỳ áp dụng của từng quy tắc (`evaluate_vat_input_non_cash`, `evaluate_cit_expense_non_cash`, `evaluate_vat_treatment`, `evaluate_e_invoice_regime`, `evaluate_workspace_same_day_non_cash`). Dùng `invoice_date` cho GTGT thông thường, giữ căn cứ, khoảng hiệu lực và bằng chứng. Ngày hoặc hồ sơ không đủ thì chuyển rà soát (`NEEDS_REVIEW`).
   - GTGT dùng ngưỡng lịch sử 20 triệu và ngưỡng 5 triệu từ 01/07/2025 (cùng NĐ 144 trả chậm từ 20/06/2026), xét cộng dồn cùng người mua, MST người bán và ngày mua trong workspace; loại trừ nộp tiền mặt trực tiếp vào tài khoản bên bán. TNDN dùng mốc áp dụng riêng theo NĐ 320 (hiệu lực 15/12/2025) và TT 20. Tách KCT khỏi 0% và `MISSING_DATA`. HĐĐT phân kỳ NĐ 123/70 (`< 01/07/2026`) và Luật 108/NĐ 254/TT 91 (`>= 01/07/2026`).
@@ -97,7 +99,7 @@
 | **VerificationGuardAgent** | Rule Pack và SP27AI28 Workslop Guard: phiên bản pháp lý, bằng chứng, claim và nghiệm thu benchmark. | `src/rules/rule_pack.py`, `src/verification/*`, `blueprints/verification.py`, `scripts/eval_workplace_factbench.py`, `data/benchmarks/workplace_factbench_vn_mini/`. Phối hợp với ReviewAuditAgent và RAGCopilotAgent. |
 | **ExportAgent** | Trung tâm xuất dữ liệu MISA SME.NET 2024 (13 cột chuẩn), Bảng kê thuế GTGT, CSV, Quản lý Batch xuất. | `src/services/misa_exporter.py`, `vat_report_exporter.py`, `csv_exporter.py`, `export_service.py`, `blueprints/exports.py`, `templates/exports.html` |
 | **RAGCopilotAgent** | Knowledge Base đa workspace, Chunker phân đoạn ngữ cảnh, Embedder CPU, Vector Store SQLite, SQL Analytics Router. | `src/rag/chunker.py`, `embedder.py`, `kb_service.py`, `router.py`, `analytics_tools.py`, `blueprints/rag.py`, `templates/rag.html` |
-| **DashboardAndQAAgent**| Executive Dashboard tài chính, Biểu đồ Chart.js, Sao lưu/Khôi phục (`backup.py`), Healthcheck (`healthcheck.py`), Hardening & Performance. | `blueprints/dashboard.py`, `templates/dashboard_workspace.html`, `static/js/charts.js`, `scripts/backup.py`, `scripts/healthcheck.py`, `tests/` |
+| **DashboardAndQAAgent**| Executive Dashboard tài chính, Biểu đồ Chart.js, Dual-Backend DB Adapter (`src/database.py`, `migrations/`, `migrations_pg/`), Sao lưu/Khôi phục (`backup.py`), Healthcheck (`healthcheck.py`), Hardening & Performance. | `src/database.py`, `migrations/`, `migrations_pg/`, `blueprints/dashboard.py`, `templates/dashboard_workspace.html`, `static/js/charts.js`, `scripts/backup.py`, `scripts/healthcheck.py`, `tests/` |
 
 ---
 
@@ -132,7 +134,9 @@ Mỗi khi nhận một nhiệm vụ mới, AI Agent bắt buộc phải thực h
      ```bash
      python -c "import sys; sys.path.extend(['inference/web_app', '.']); import app; print('App integrity verified!')"
      pytest tests/ -v
+     node --test tests/e2e_mvp2b/js_e2e_nav.test.mjs
+     git diff --check
      ```
-   - Đảm bảo app import thành công, các dịch vụ lõi khởi tạo trơn tru và 100% test cases xanh.
+   - Đảm bảo app import thành công, 100% test cases (`pytest` + Node DOM E2E) xanh và không có lỗi whitespace.
 5. **Báo cáo nghiệm thu**:
    - Báo cáo rõ ràng: Danh sách file đã đổi, Các quyết định kỹ thuật đã đưa ra, Rủi ro tiềm ẩn (nếu có), và Hướng dẫn kiểm thử cụ thể cho người dùng.
