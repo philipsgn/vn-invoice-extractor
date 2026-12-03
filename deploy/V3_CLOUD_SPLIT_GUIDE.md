@@ -1,9 +1,9 @@
 # Hướng dẫn Lộ trình VNExtract v3 Cloud Split ($0/tháng — ADR-039)
 
-> **Trạng thái trên nhánh `main` (`v3.0-dev`)**: Đã hoàn tất **Stages 1–3** — Dual-Backend DB Adapter & 29-Table Postgres Schema (**Stage 1**), Supabase Storage REST & Direct Signed Upload (**Stage 2**), và Stateless HF ZeroGPU AI Worker + Async `202` Dispatch & HMAC Callback (**Stage 3**); chặng **Stage 4 đã lên kế hoạch, chưa triển khai**. Mốc phát hành ổn định hiện tại vẫn là **`v2.0.1` (`4480779`)** chạy Local-First SQLite WAL hoặc VPS Linux (`deploy/VPS_DEPLOY_GUIDE.md`) + Demo ZeroGPU (`deploy/HF_DEPLOY_GUIDE.md`).
+> **Trạng thái trên nhánh `main` (`v3.0-dev`)**: Đã hoàn tất **Stages 1–4** — Dual-Backend DB (**Stage 1**), Supabase Storage REST & Direct Signed Upload (**Stage 2**), Stateless HF ZeroGPU AI Worker (**Stage 3**, Codex **`GO`** tại `41ca410`), và Vercel Lightweight Serverless Entrypoint + Auxiliary Cache Isolation (**Stage 4**, chờ Codex **`GO`** & nghiệm thu live 3 tầng bên dưới). Mốc phát hành ổn định Local-First SQLite WAL / VPS Linux vẫn là **`v2.0.1` (`4480779`)**.
 
-> [!WARNING]
-> **Chưa triển khai lên Vercel ở Stage 3**: Không push/deploy bản `main` hiện tại lên Vercel Serverless vì `requirements.txt` vẫn còn PyTorch/OCR và chưa có `api/index.py` / `vercel.json` (**Stage 4** sẽ tách Vercel lightweight entrypoint và cô lập 2 helper cache SQLite phụ).
+> [!IMPORTANT]
+> **Ranh giới kiểm chứng**: Toàn bộ Stages 1–4 đã đạt **243 pytest + 23 Node JS tests** bằng kiểm thử offline/mock trên `%TEMP%` DB (không chạm `data/app.db` thật và chưa gọi Supabase/HF/Vercel live từ CI). Người vận hành dùng Mục 3 và Mục 4 dưới đây để kiểm chứng triển khai live 3 tầng miễn phí.
 
 ---
 
@@ -11,65 +11,70 @@
 
 | Tầng | Nền tảng mục tiêu (Free Tier) | Trách nhiệm | Trạng thái |
 | :--- | :--- | :--- | :---: |
-| **Control Plane & Web UI** | **Vercel Python Serverless** | Flask Blueprints gọn nhẹ + Jinja2/JS (không đóng gói PyTorch/Paddle/LayoutLMv3) | ⏳ Stage 4 (Kế hoạch) |
+| **Control Plane & Web UI** | **Vercel Python Serverless** | Entrypoint `api/index.py` + `vercel.json` + `requirements-vercel.txt` (không chứa PyTorch/Paddle/Transformers/NumPy), route OCR cục bộ trả `503 LOCAL_AI_UNAVAILABLE` | ✅ **Stage 4 (Xong)** |
 | **Database Bền vững** | **Supabase Free PostgreSQL (500MB)** | Toàn bộ **29 bảng** nghiệp vụ, Full-Text Search `search_tsv` GIN, Trigger 3-Way Match | ✅ **Stage 1 (Xong)** |
 | **File Storage (`>4.5MB` safe)** | **Supabase Free Storage (1GB)** | Trình duyệt upload trực tiếp qua **Direct Signed Upload URL** để né giới hạn 4.5MB của Vercel, tải xuống qua `302` signed URL (`Cache-Control: no-store`) | ✅ **Stage 2 (Xong)** |
 | **Stateless AI Worker** | **Hugging Face Space ZeroGPU** | Chạy Zero-DB (`GET /api/v1/worker/health`, `POST /api/v1/worker/extract` trả `202 Accepted`), stream tải file qua Signed URL `600s` và callback HMAC-SHA256 về Web App | ✅ **Stage 3 (Xong)** |
 
 ---
 
-## 2. Lộ trình Chi tiết 4 Chặng trên `main`
+## 2. Tổng kết 4 Chặng trên `main`
 
-- ✅ **Stage 1 — Dual-Backend DB Adapter & 29-Table PostgreSQL Schema** (đã hoàn tất trên `main`, kiểm toán Codex `2425d18`):
-  - `src/database.py`: tự động chọn SQLite WAL (local mặc định) hoặc PostgreSQL/Supabase (`DATABASE_URL=postgres://...` / `postgresql://...`), kèm `_HybridRow`, `translate_sql_for_postgres()`, `begin_write_lock()`, `table_exists()`, và bỏ qua tạo `DB_DIR` khi chạy Postgres.
-  - `migrations_pg/0001_v3_postgres_full.sql`: 28 bảng domain + `schema_migrations` (= **29 bảng**), GIN `search_tsv`, PL/pgSQL triggers (`fn_check_bank_tx_workspace`, `fn_detach_match_run_links`).
-  - Đã port các truy vấn đặc thù SQLite trong `rule_pack.py`, `evidence_store.py` (`pg_tsvector`, `jsonb_array_elements`), `workslop_service.py`, `three_way_matcher.py`, `document_service.py`, `dashboard_service.py`, `vector_store.py`, và chuẩn hóa `TIMESTAMPTZ` tại `auth_service.py`.
-- ✅ **Stage 2 — Supabase Storage REST & Direct Signed Upload** (đã hoàn tất trên `main`, kiểm toán Codex **`GO`** tại `97fd235`):
-  - `src/services/storage.py`: tự bật Supabase Storage REST bằng stdlib `urllib.request` (không thêm SDK nặng) khi đặt `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (`SUPABASE_STORAGE_BUCKET`, mặc định `vnextract-docs`), lưu URI `supabase://<bucket>/<ws_id>/<sha256[:2]>/<sha256>.<ext>` (hoặc `<ws_id>/exports/<filename>` cho batch xuất) trên cột `file_path` hiện có, bỏ qua `mkdir` khi chạy cloud storage và giới hạn byte khi đọc (`max_bytes`).
-  - Backend API & Services: `upload-config`, `upload-url` (hỗ trợ `dedup_hit`), `upload-complete` (tải lại kiểm tra SHA-256 + magic bytes/XXE/zip-bomb phía server và xóa rác an toàn nếu lỗi mà vẫn bảo toàn object đang được tham chiếu), cập nhật `DocumentOrchestrator`, `WorkslopService`, `ExportService`, trả `302` signed download (`Cache-Control: no-store`) cho `/file` & `/exports/<batch_id>/download`, render PDF từng trang `/preview?page=N` từ bytes (`X-Total-Pages`).
-  - Frontend: `inference/web_app/static/js/direct_upload.js` tính SHA-256 trên trình duyệt qua Web Crypto và nối vào `base.html`, `explorer.html`, `explorer.js` (tự động fallback multipart khi chạy local).
-- ✅ **Stage 3 — Stateless HF ZeroGPU AI Worker & Async Dispatch/Callback** (đã hoàn tất trên `main`, chờ Codex GO):
-  - `src/jobs/remote_worker.py`: helper thuần stdlib `urllib.request` xử lý cấu hình (`AI_WORKER_URL`, `AI_WORKER_SECRET`, `APP_PUBLIC_URL`, `is_remote_worker_enabled()`), ký & xác thực HMAC-SHA256 kèm chống replay `±300s`, tải stream `download_signed_file()` giới hạn `max_bytes`, chạy `extract_document_stateless()` Zero-DB, làm sạch lỗi (`sanitize_worker_error()`) và gửi callback bất đồng bộ.
-  - `src/jobs/queue.py` & `src/pipeline/orchestrator.py`: khi bật remote worker, Web App tắt luồng worker cục bộ, tạo signed download URL `600s` qua `StorageService`, đẩy job sang HF Worker (`dispatch_failed` nếu lỗi mạng mà không chạy OCR nặng trên Web App), đồng thời tách `extract_stateless_bytes()` (Zero-DB) và `apply_remote_extraction_result()` (áp dụng Rule Pack 2026, Semantic Verifier, Data Analyst & KB index tại Web App).
-  - `deploy/hf_space_app.py`, `inference/web_app/blueprints/jobs.py`, `inference/web_app/app.py`: gắn 2 FastAPI routes `GET /api/v1/worker/health` và `POST /api/v1/worker/extract` trả `202 Accepted` ngay (giữ nguyên demo Gradio `/_zerogpu` và Flask `/` của `v2.0.1`), cùng webhook `POST /api/v1/jobs/<job_id>/callback` (kiểm tra chữ ký HMAC-SHA256, khớp tenant `workspace_id` + `document_id`, idempotent `200`).
-  - Kiểm thử offline: `tests/test_v3_remote_worker.py` (`4 passed`, mock HTTP hoàn toàn, không kết nối HF Space live).
-- ⏳ **Stage 4 — Vercel Lightweight Entrypoint & Cloud E2E (Đã lên kế hoạch, chưa triển khai)**: Thêm `api/index.py`, `vercel.json`, `requirements-vercel.txt`, cô lập helper cache SQLite phụ (`src/services/duplicate_detector.py`, `src/services/mst_lookup.py`), và nghiệm thu end-to-end.
+- ✅ **Stage 1 — Dual-Backend DB Adapter & 29-Table PostgreSQL Schema** (`2425d18`): `src/database.py`, `migrations_pg/0001_v3_postgres_full.sql`, truy vấn SQL/GIN/trigger di động, `tests/test_v3_postgres_compat.py` (9 passed).
+- ✅ **Stage 2 — Supabase Storage REST & Direct Signed Upload** (`97fd235`, Codex **`GO`**): `src/services/storage.py`, Direct Signed Upload API (`upload-config`, `upload-url`, `upload-complete`), `/file` `302`, `/preview?page=N`, `static/js/direct_upload.js`, `tests/test_v3_supabase_storage.py` (6 passed) & `js_direct_upload.test.mjs` (4 passed).
+- ✅ **Stage 3 — Stateless HF ZeroGPU AI Worker & Async Dispatch/Callback** (`41ca410`, Codex **`GO`**): `src/jobs/remote_worker.py` (HMAC-SHA256 `±300s`, streaming download `max_bytes`, `sanitize_worker_error`), `extract_stateless_bytes` + `apply_remote_extraction_result`, `PersistentJobQueue` (`600s` signed URL + `dispatch_failed` isolation), `POST /api/v1/jobs/<id>/callback`, FastAPI worker routes trên `deploy/hf_space_app.py`, `tests/test_v3_remote_worker.py` (4 passed).
+- ✅ **Stage 4 — Vercel Lightweight Serverless Entrypoint & Auxiliary Cache Isolation** (`HEAD`, chờ Codex **`GO`**):
+  - Đóng gói nhẹ: `api/index.py` (`VNEXTRACT_SERVERLESS=1`), `vercel.json` (`rewrites` → `/api/index`, `excludeFiles`), `.vercelignore`, và `requirements-vercel.txt` (không chứa PyTorch/Paddle/Transformers/OpenCV/NumPy/PyQt5; giữ nguyên `requirements.txt` & `requirements-prod.txt` cho Local/VPS/HF).
+  - Cô lập cache SQLite phụ (`DuplicateDetector` & `MSTLookupService`): chuyển sang `tempfile.gettempdir()` khi `VERCEL=1` / `VNEXTRACT_SERVERLESS=1` / `DATABASE_URL` và tự fallback sang bộ nhớ RAM khi filesystem read-only (vẫn giữ nguyên `29` bảng Schema & đường dẫn `data/` cục bộ).
+  - Khởi động nhẹ & an toàn: guard `inference/__init__.py` + `inference/web_app/app.py` (`LOCAL_AI_AVAILABLE`, trả JSON `503 LOCAL_AI_UNAVAILABLE` tại 5 route OCR cục bộ cũ, chuyển `Config.init_dirs()` & `PREVIEW_FOLDER` sang `/tmp`), bổ sung pure-Python fallback khi thiếu `numpy` trong `src/rag/embedder.py` + `vector_store.py`, mở rộng `scripts/healthcheck.py` hỗ trợ `cloud_split` / PostgreSQL, và thêm `tests/test_v3_vercel_serverless.py` (4 passed).
 
 ---
 
-## 3. Hướng dẫn Tự Kiểm thử Live Supabase & HF Worker (Chạy tay trên Stages 1–3)
+## 3. Hướng dẫn Thiết lập & Kiểm thử Từng Thành phần
 
-### A. Kiểm tra Live Supabase PostgreSQL (Stage 1)
-1. Tạo dự án trên Supabase (gói Free 500MB PostgreSQL), mở **SQL Editor**, dán toàn bộ [`migrations_pg/0001_v3_postgres_full.sql`](../migrations_pg/0001_v3_postgres_full.sql) rồi chạy (**Run**), hoặc cài `pip install "psycopg[binary]>=3.1"` trong virtualenv test và chạy:
-   ```powershell
-   $env:DATABASE_URL = "postgresql://postgres:<PASSWORD>@<HOST>:5432/postgres"
-   $env:PYTHONPATH = "inference/web_app;."
-   python -m src.database
-   ```
-2. Kiểm tra trong SQL Editor: `SELECT version, name FROM schema_migrations;` trả bản ghi `1 | 0001_v3_postgres_full.sql` và `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';` trả `29` bảng.
+### A. Supabase PostgreSQL (Stage 1)
+1. Tạo dự án trên Supabase (Free 500MB PostgreSQL), mở **SQL Editor**, dán toàn bộ [`migrations_pg/0001_v3_postgres_full.sql`](../migrations_pg/0001_v3_postgres_full.sql) và nhấn **Run** (hoặc chạy `python -m src.database` với `DATABASE_URL` ở local).
+2. Xác nhận `SELECT version, name FROM schema_migrations;` có `1 | 0001_v3_postgres_full.sql` và `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';` trả `29`.
 
-### B. Kiểm tra Live Supabase Storage & Direct Signed Upload (Stage 2)
-1. Trong Supabase Dashboard → **Storage**, tạo Private Bucket tên `vnextract-docs` (Public = OFF).
-2. Nếu kiểm thử upload thẳng từ trình duyệt khác domain (`localhost` hoặc Vercel sau này), cấu hình **CORS** trên Supabase Storage cho phép `PUT`, `GET` từ origin ứng dụng Web của bạn.
-3. Đặt biến môi trường cục bộ (tuyệt đối không commit vào Git):
-   ```powershell
-   $env:SUPABASE_URL = "https://<PROJECT_REF>.supabase.co"
-   $env:SUPABASE_SERVICE_ROLE_KEY = "<YOUR_SERVICE_ROLE_KEY>"
-   $env:SUPABASE_STORAGE_BUCKET = "vnextract-docs"
-   python inference/web_app/app.py
-   ```
-4. Đăng nhập trên trình duyệt (`http://localhost:5000`), kiểm tra:
-   - `GET /api/v1/workspaces/<ws_id>/documents/upload-config` trả `"mode": "direct_signed"`.
-   - Kéo thả 1 ảnh PNG hoặc PDF trên Explorer → trình duyệt tự `upload-url` → `PUT` lên Supabase → `upload-complete` → mở Preview Drawer hoặc `/file` (redirect `302` kèm `Cache-Control: no-store`).
+### B. Supabase Storage & Direct Signed Upload (Stage 2)
+1. Tạo Private Bucket tên `vnextract-docs` (Public = OFF).
+2. Cấu hình **CORS** cho bucket `vnextract-docs` cho phép `PUT`, `GET`, `HEAD` từ domain Vercel (`https://<YOUR_VERCEL_DOMAIN>`) và/hoặc `http://localhost:5000`.
+3. Kiểm tra API local/staging với `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET=vnextract-docs`: `upload-config` trả `"mode": "direct_signed"`.
 
-### C. Kiểm tra Live HF Stateless AI Worker (Stage 3)
-1. Trên **Hugging Face Space** (`deploy/hf_space_app.py`), chỉ đặt Secret `AI_WORKER_SECRET` (chuỗi ngẫu nhiên >= 32 ký tự). **Không** đặt `DATABASE_URL` hoặc `SUPABASE_SERVICE_ROLE_KEY` trên HF Space Worker (Zero-DB).
-2. Gọi `GET https://<HF_SPACE_HOST>/api/v1/worker/health` và kiểm tra phản hồi HTTP `200` xác nhận Worker đã bật chế độ Stateless với secret hợp lệ.
-3. Trên **Web App** (đã nối Supabase PostgreSQL & Storage ở mục A–B), đặt thêm biến môi trường trỏ tới Space và URL callback công khai:
-   ```powershell
-   $env:AI_WORKER_URL = "https://<HF_SPACE_HOST>"
-   $env:AI_WORKER_SECRET = "<SAME_HMAC_SECRET>"
-   $env:APP_PUBLIC_URL = "https://<YOUR_PUBLIC_WEB_APP_URL>"  # hoặc tunnel HTTPS công khai nếu chạy Web App từ localhost
-   python inference/web_app/app.py
-   ```
-4. Upload 1 chứng từ (PNG/PDF/XML) trên Explorer: Web App tạo job, tạo Signed Download URL (`600s`) và gọi `POST /api/v1/worker/extract` (Space trả `202 Accepted`), Space stream tải file và gọi `POST <APP_PUBLIC_URL>/api/v1/jobs/<job_id>/callback` kèm chữ ký HMAC-SHA256; kiểm tra trạng thái job chuyển `done`, kết quả trích xuất + Rule Pack 2026 lưu trên Supabase PostgreSQL.
+### C. Hugging Face Space ZeroGPU — Stateless Worker (Stage 3)
+1. Trong Space **Settings → Variables and secrets**, chỉ đặt `AI_WORKER_SECRET` (khóa HMAC ngẫu nhiên `>= 32` ký tự), `VNEXTRACT_ENV=production`, `VNEXTRACT_AUTO_SEED=0`, `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=0`. **Tuyệt đối không** đặt `DATABASE_URL` hay `SUPABASE_SERVICE_ROLE_KEY` lên Space Worker (Zero-DB).
+2. Kiểm tra `GET https://<HF_SPACE_HOST>/api/v1/worker/health` trả HTTP `200`.
+
+### D. Vercel Python Serverless — Control Plane & Web UI (Stage 4)
+1. Import GitHub repository (`main`) vào **Vercel**:
+   - **Important (Install Command)**: Do thư mục gốc vẫn giữ `requirements.txt` (nặng, chứa PyTorch/Paddle cho Local/HF), trong **Vercel Project Settings → Build & Deployment → Install Command**, bật Override và đặt:
+     ```bash
+     pip install -r requirements-vercel.txt
+     ```
+     *(Ngoài ra có thể đặt `PIP_NO_CACHE_DIR=1` trong Env để bảo toàn dung lượng build `< 250 MB` unzipped).*
+2. Cấu hình **Environment Variables** trên Vercel (Production & Preview):
+   - `VNEXTRACT_ENV` = `production`
+   - `VNEXTRACT_SERVERLESS` = `1`
+   - `VNEXTRACT_AUTO_SEED` = `0`
+   - `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE` = `0`
+   - `FLASK_SECRET_KEY` = `<random-hex-64-chars>`
+   - `DATABASE_URL` = `postgresql://postgres.<PROJECT_REF>:<PASSWORD>@<POOLER_HOST>:6543/postgres?sslmode=require` *(ưu tiên Supabase Transaction/Session Pooler IPv4 cho Serverless)*
+   - `SUPABASE_URL` = `https://<PROJECT_REF>.supabase.co`
+   - `SUPABASE_SERVICE_ROLE_KEY` = `<YOUR_SERVICE_ROLE_KEY>`
+   - `SUPABASE_STORAGE_BUCKET` = `vnextract-docs`
+   - `AI_WORKER_URL` = `https://<HF_SPACE_HOST>`
+   - `AI_WORKER_SECRET` = `<SAME_SECRET_AS_HF_SPACE>`
+   - `APP_PUBLIC_URL` = `https://<YOUR_VERCEL_DOMAIN>`
+
+---
+
+## 4. Checklist Nghiệm thu Live 3 Tầng (Smoke & Cloud E2E)
+
+Sau khi deploy xong 3 dịch vụ ở Mục 3, tự kiểm chứng lần lượt các cổng sau trước khi dùng dữ liệu thật:
+
+- [ ] **Check 1 — Boot & Healthcheck (`GET https://<VERCEL>/api/v1/health`)**: Trả HTTP `200`; `components.cloud_split` báo `serverless: true`, `db_backend: "postgresql"`, `storage_backend: "supabase"`, `remote_worker_enabled: true`; `components.database.tables` = `29`.
+- [ ] **Check 2 — Guard OCR cục bộ (`POST https://<VERCEL>/api/v1/extract`)**: Đã đăng nhập phiên hợp lệ nhưng gọi route đồng bộ cũ → trả `503` kèm `"error_code": "LOCAL_AI_UNAVAILABLE"` (không crash `HTTP 500`).
+- [ ] **Check 3 — Direct Signed Upload (`> 4.5 MB` safe)**: Mở Explorer → kéo thả 1 PDF hoặc ảnh `> 4.5 MB` → trình duyệt gọi `upload-url` → `PUT` trực tiếp lên Supabase Storage → `upload-complete` tạo bản ghi document.
+- [ ] **Check 4 — Async Worker Dispatch & HMAC Callback**: Web App tạo Signed Download URL (`600s`) và gọi `POST https://<HF_SPACE>/api/v1/worker/extract` (`202 Accepted`) → HF Worker tải stream từ Supabase, chạy OCR/LayoutLMv3 và gọi `POST https://<VERCEL>/api/v1/jobs/<job_id>/callback` kèm chữ ký HMAC → job chuyển `done`, mở Inspector thấy trường trích xuất + verdict Rule Pack 2026 trên Postgres.
+- [ ] **Check 5 — Signed Download & Export**: Mở Preview Drawer / `/file` và xuất MISA / bảng kê mua vào nội bộ → trình duyệt redirect `302` (`Cache-Control: no-store`) tải trực tiếp từ Supabase Storage mà không đi qua giới hạn payload của Vercel.
+- [ ] **Check 6 — Thu hồi quyền / Cô lập Tenant**: Tài khoản `viewer` bị chặn upload/duyệt (`403`), thành viên workspace B không truy cập được document/signed URL của workspace A (`403`/`404`).

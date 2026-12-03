@@ -9,14 +9,20 @@ Bộ sinh vector nhúng đa ngôn ngữ tối ưu cho CPU (Intel Core i3 / RAM g
   khi không có kết nối internet để tải trọng lượng nặng, bảo đảm Zero Crash trên môi trường cục bộ.
 - Kẹp số luồng CPU: `torch.set_num_threads(2)`.
 """
+from __future__ import annotations
 
+from array import array as _farray
 import gc
 import hashlib
 import logging
 import math
 import re
 from typing import List, Optional, Union
-import numpy as np
+
+try:
+    import numpy as np
+except ImportError:
+    np = None  # type: ignore[assignment]
 
 logger = logging.getLogger("invoice_api.rag_embedder")
 
@@ -84,7 +90,7 @@ class LocalCPUEmbedder:
         Nhúng danh sách văn bản thành ma trận NumPy float32 (N, 384) đã chuẩn hóa L2.
         """
         if not texts:
-            return np.zeros((0, self._dim), dtype=np.float32)
+            return np.zeros((0, self._dim), dtype=np.float32) if np is not None else []
 
         self.load()
 
@@ -133,14 +139,12 @@ class LocalCPUEmbedder:
 
         return self._dense_semantic_project([query])[0]
 
-    def _dense_semantic_project(self, texts: List[str]) -> np.ndarray:
+    def _dense_semantic_project(self, texts: List[str]) -> Union[np.ndarray, List[_farray]]:
         """
         Chiếu văn bản sang không gian vector 384 chiều dựa trên phân tích từ vựng,
         n-gram, từ khóa tài chính/thuế và hàm băm bất biến.
         Đảm bảo độ tương đồng cosine cao giữa các từ khóa đồng nghĩa và liên quan.
         """
-        matrix = np.zeros((len(texts), self._dim), dtype=np.float32)
-
         # Trọng số ngữ nghĩa đặc biệt cho tài chính & thuế Việt Nam
         semantic_anchors = {
             "hóa đơn": 10, "gtgt": 15, "vat": 15, "thuế": 12, "thuế suất": 18,
@@ -159,10 +163,11 @@ class LocalCPUEmbedder:
             "văn phòng phẩm": 150, "giấy in": 150, "phần mềm": 160, "hosting": 160,
         }
 
-        for idx, text in enumerate(texts):
+        projected_vecs: List[List[float]] = []
+        for text in texts:
             raw_text = (text or "").lower()
             tokens = re.findall(r"[\w\d]+", raw_text)
-            vec = np.zeros(self._dim, dtype=np.float32)
+            vec = [0.0] * self._dim
 
             # 1. Chiếu Semantic Anchors
             for anchor, dim_slot in semantic_anchors.items():
@@ -174,12 +179,10 @@ class LocalCPUEmbedder:
 
             # 2. Chiếu n-gram tokens và số liệu
             for tok in tokens:
-                # Hash token thành 3 vị trí kích hoạt
                 h1 = int(hashlib.md5(tok.encode("utf-8")).hexdigest(), 16) % self._dim
                 h2 = int(hashlib.sha1(tok.encode("utf-8")).hexdigest(), 16) % self._dim
                 h3 = (h1 * 31 + h2) % self._dim
 
-                # Trọng số lớn hơn cho số hóa đơn, ngày tháng, MST
                 is_num = bool(re.match(r"^\d+$", tok))
                 weight = 1.5 if is_num else 1.0
 
@@ -188,12 +191,13 @@ class LocalCPUEmbedder:
                 vec[h3] += 0.3 * weight
 
             # 3. Chuẩn hóa L2 norm
-            norm = np.linalg.norm(vec)
+            norm = math.sqrt(sum(v * v for v in vec))
             if norm > 1e-6:
-                vec = vec / norm
+                vec = [v / norm for v in vec]
             else:
                 vec[0] = 1.0
+            projected_vecs.append(vec)
 
-            matrix[idx] = vec
-
-        return matrix
+        if np is not None:
+            return np.asarray(projected_vecs, dtype=np.float32)
+        return [_farray("f", v) for v in projected_vecs]

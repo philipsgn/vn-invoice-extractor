@@ -1,0 +1,14 @@
+# VNExtract Vercel Serverless Dependencies (< 250 MB unzipped target)
+# Excludes heavy local AI/OCR engines (torch, paddlepaddle, paddleocr, transformers, vietocr, opencv, PyQt5).
+# Local/VPS/HF Space inference workers continue using requirements.txt or requirements-prod.txt.
+
+Flask==3.0.3
+Werkzeug==3.0.3
+psycopg[binary]>=3.1,<4
+PyMuPDF==1.23.8
+python-docx==1.1.2
+openpyxl==3.1.2
+Pillow==10.1.0
+PyYAML==6.0.1
+python-dotenv>=1.0.0
+requests>=2.31.0

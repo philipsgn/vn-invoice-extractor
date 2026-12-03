@@ -26,8 +26,10 @@ Usage:
 import hashlib
 import json
 import logging
+import os
 import re
 import sqlite3
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -36,6 +38,14 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 logger = logging.getLogger("invoice_api.duplicate_detector")
+
+
+def _is_serverless_or_cloud_db() -> bool:
+    return (
+        os.getenv("VERCEL") == "1"
+        or os.getenv("VNEXTRACT_SERVERLESS") == "1"
+        or bool(os.getenv("DATABASE_URL", "").strip())
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -120,17 +130,27 @@ class DuplicateDetector:
         enable_near_duplicate: bool = True,
         enable_split_detection: bool = True,
     ):
-        if db_path is None:
-            db_path = (
-                Path(__file__).parent.parent.parent / "data" / "invoices.db"
-            )
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._db_path = db_path
         self._tenant_id = tenant_id
         self._enable_near = enable_near_duplicate
         self._enable_split = enable_split_detection
         self._lock = threading.Lock()
-        self._init_db()
+        self._memory_only = False
+        self._memory_records: List[dict] = []
+
+        if db_path is None:
+            if _is_serverless_or_cloud_db():
+                db_path = Path(tempfile.gettempdir()) / "vnextract_cache" / "invoices.db"
+            else:
+                db_path = (
+                    Path(__file__).parent.parent.parent / "data" / "invoices.db"
+                )
+        self._db_path = db_path
+        try:
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            self._init_db()
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("[DUP] SQLite cache unavailable (%s); falling back to in-memory store.", exc)
+            self._memory_only = True
 
     # ── DB Init ───────────────────────────────────────────────────────────────
 
@@ -260,29 +280,64 @@ class DuplicateDetector:
         inv_id    = invoice_id or str(_uuid.uuid4())
 
         with self._lock:
-            with sqlite3.connect(self._db_path) as conn:
-                try:
-                    conn.execute("""
-                        INSERT OR IGNORE INTO invoices
-                            (id, tenant_id, invoice_hash, seller_mst, invoice_number,
-                             invoice_date, total_amount, seller_name, created_at, raw_json)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, (
-                        inv_id,
-                        self._tenant_id,
-                        inv_hash,
-                        extracted.get("seller_mst"),
-                        extracted.get("invoice_number"),
-                        extracted.get("invoice_date"),
-                        extracted.get("total_amount"),
-                        extracted.get("seller_name"),
-                        time.time(),
-                        json.dumps(invoice_data, ensure_ascii=False, default=str)[:4096],
-                    ))
-                    conn.commit()
-                    logger.debug("[DUP] Registered invoice %s hash=%s", inv_id, inv_hash[:12])
-                except sqlite3.IntegrityError:
-                    pass  # Already registered
+            if self._memory_only:
+                if not any(
+                    r["id"] == inv_id
+                    for r in self._memory_records
+                ):
+                    self._memory_records.append({
+                        "id": inv_id,
+                        "tenant_id": self._tenant_id,
+                        "invoice_hash": inv_hash,
+                        "seller_mst": extracted.get("seller_mst"),
+                        "invoice_number": extracted.get("invoice_number"),
+                        "invoice_date": extracted.get("invoice_date"),
+                        "total_amount": extracted.get("total_amount"),
+                        "seller_name": extracted.get("seller_name"),
+                        "created_at": time.time(),
+                        "raw_json": json.dumps(invoice_data, ensure_ascii=False, default=str)[:4096],
+                    })
+                return inv_hash
+
+            try:
+                with sqlite3.connect(self._db_path) as conn:
+                    try:
+                        conn.execute("""
+                            INSERT OR IGNORE INTO invoices
+                                (id, tenant_id, invoice_hash, seller_mst, invoice_number,
+                                 invoice_date, total_amount, seller_name, created_at, raw_json)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (
+                            inv_id,
+                            self._tenant_id,
+                            inv_hash,
+                            extracted.get("seller_mst"),
+                            extracted.get("invoice_number"),
+                            extracted.get("invoice_date"),
+                            extracted.get("total_amount"),
+                            extracted.get("seller_name"),
+                            time.time(),
+                            json.dumps(invoice_data, ensure_ascii=False, default=str)[:4096],
+                        ))
+                        conn.commit()
+                        logger.debug("[DUP] Registered invoice %s hash=%s", inv_id, inv_hash[:12])
+                    except sqlite3.IntegrityError:
+                        pass  # Already registered
+            except (OSError, sqlite3.Error) as exc:
+                logger.warning("[DUP] SQLite write unavailable (%s); switching to in-memory store.", exc)
+                self._memory_only = True
+                self._memory_records.append({
+                    "id": inv_id,
+                    "tenant_id": self._tenant_id,
+                    "invoice_hash": inv_hash,
+                    "seller_mst": extracted.get("seller_mst"),
+                    "invoice_number": extracted.get("invoice_number"),
+                    "invoice_date": extracted.get("invoice_date"),
+                    "total_amount": extracted.get("total_amount"),
+                    "seller_name": extracted.get("seller_name"),
+                    "created_at": time.time(),
+                    "raw_json": json.dumps(invoice_data, ensure_ascii=False, default=str)[:4096],
+                })
 
         return inv_hash
 
@@ -308,6 +363,21 @@ class DuplicateDetector:
     def get_stats(self, days: int = 30) -> dict:
         """Thống kê hóa đơn đã xử lý trong N ngày qua."""
         cutoff = time.time() - days * 86_400
+        if self._memory_only:
+            with self._lock:
+                recent = [
+                    r for r in self._memory_records
+                    if r["tenant_id"] == self._tenant_id and r["created_at"] > cutoff
+                ]
+            vendors: dict = {}
+            for r in recent:
+                mst = r.get("seller_mst")
+                v = vendors.setdefault(mst, {"mst": mst, "name": r.get("seller_name"), "count": 0, "total": 0.0})
+                v["count"] += 1
+                v["total"] += float(r.get("total_amount") or 0.0)
+            top_vendors = sorted(vendors.values(), key=lambda x: x["total"], reverse=True)[:20]
+            return {"total_invoices": len(recent), "days": days, "top_vendors": top_vendors}
+
         with sqlite3.connect(self._db_path) as conn:
             total = conn.execute(
                 "SELECT COUNT(*) FROM invoices WHERE tenant_id=? AND created_at > ?",
@@ -337,6 +407,13 @@ class DuplicateDetector:
 
     def _check_exact(self, inv_hash: str) -> Optional[Tuple[str, str, float]]:
         """Returns (invoice_id, date, total) if exact match found."""
+        if self._memory_only:
+            with self._lock:
+                for r in self._memory_records:
+                    if r["invoice_hash"] == inv_hash and r["tenant_id"] == self._tenant_id:
+                        return (r["id"], r["invoice_date"], r["total_amount"])
+            return None
+
         with sqlite3.connect(self._db_path) as conn:
             row = conn.execute(
                 """
@@ -361,18 +438,31 @@ class DuplicateDetector:
         tolerance = amount * self.AMOUNT_TOLERANCE_PCT
         lo, hi = amount - tolerance, amount + tolerance
 
-        with sqlite3.connect(self._db_path) as conn:
-            rows = conn.execute(
-                """
-                SELECT id, invoice_date, total_amount
-                FROM invoices
-                WHERE seller_mst=? AND tenant_id=?
-                  AND total_amount BETWEEN ? AND ?
-                ORDER BY created_at DESC
-                LIMIT 20
-                """,
-                (mst, self._tenant_id, lo, hi)
-            ).fetchall()
+        if self._memory_only:
+            with self._lock:
+                mem_rows = [
+                    (r["id"], r["invoice_date"], r["total_amount"], r["created_at"])
+                    for r in self._memory_records
+                    if r["seller_mst"] == mst
+                    and r["tenant_id"] == self._tenant_id
+                    and r["total_amount"] is not None
+                    and lo <= r["total_amount"] <= hi
+                ]
+            mem_rows.sort(key=lambda x: x[3], reverse=True)
+            rows = [(r[0], r[1], r[2]) for r in mem_rows[:20]]
+        else:
+            with sqlite3.connect(self._db_path) as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id, invoice_date, total_amount
+                    FROM invoices
+                    WHERE seller_mst=? AND tenant_id=?
+                      AND total_amount BETWEEN ? AND ?
+                    ORDER BY created_at DESC
+                    LIMIT 20
+                    """,
+                    (mst, self._tenant_id, lo, hi)
+                ).fetchall()
 
         for row in rows:
             inv_id, inv_date, inv_total = row
@@ -394,14 +484,21 @@ class DuplicateDetector:
             return None
 
         cutoff = time.time() - self.SPLIT_WINDOW_HOURS * 3600
-        with sqlite3.connect(self._db_path) as conn:
-            count = conn.execute(
-                """
-                SELECT COUNT(*) FROM invoices
-                WHERE seller_mst=? AND tenant_id=? AND created_at > ?
-                """,
-                (mst, self._tenant_id, cutoff)
-            ).fetchone()[0]
+        if self._memory_only:
+            with self._lock:
+                count = sum(
+                    1 for r in self._memory_records
+                    if r["seller_mst"] == mst and r["tenant_id"] == self._tenant_id and r["created_at"] > cutoff
+                )
+        else:
+            with sqlite3.connect(self._db_path) as conn:
+                count = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM invoices
+                    WHERE seller_mst=? AND tenant_id=? AND created_at > ?
+                    """,
+                    (mst, self._tenant_id, cutoff)
+                ).fetchone()[0]
 
         return count if count >= self.SPLIT_MIN_COUNT else None
 

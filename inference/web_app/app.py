@@ -37,16 +37,15 @@ Endpoints:
     GET    /docs                      Swagger UI
     GET    /                          Web UI (upload form)
 """
+from __future__ import annotations
 
-#                                                                                                                                                                                                          
-# 0.  STDLIB  IMPORTS
-#                                                                                                                                                                                                          
 import copy
 import csv
 import gc
 import json
 import logging
 import os
+import tempfile
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 from io import BytesIO, StringIO
 #        Load .env FIRST     before any os.environ.get() calls                         
@@ -76,18 +75,50 @@ from typing import Any, Dict, List, Optional, Tuple
 #                                                                                                                                                                                                          
 # 1.  THIRD-PARTY  IMPORTS
 #                                                                                                                                                                                                          
-import cv2
-import numpy as np
-from PIL import Image
-
-import torch
 try:
-    torch.set_num_threads(2)
-    if torch.get_num_interop_threads() != 2:
-        torch.set_num_interop_threads(2)
-except Exception:
-    pass
-from transformers import LayoutLMv3ForTokenClassification, LayoutLMv3Processor
+    import cv2
+except ImportError:
+    cv2 = None  # type: ignore[assignment]
+
+try:
+    import numpy as np
+except ImportError:
+    np = None  # type: ignore[assignment]
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None  # type: ignore[assignment]
+
+try:
+    import torch
+    try:
+        torch.set_num_threads(2)
+        if torch.get_num_interop_threads() != 2:
+            torch.set_num_interop_threads(2)
+    except Exception:
+        pass
+except ImportError:
+    torch = None  # type: ignore[assignment]
+
+try:
+    from transformers import LayoutLMv3ForTokenClassification, LayoutLMv3Processor
+except ImportError:
+    LayoutLMv3ForTokenClassification = None  # type: ignore[assignment,misc]
+    LayoutLMv3Processor = None  # type: ignore[assignment,misc]
+
+LOCAL_AI_AVAILABLE: bool = all(
+    x is not None
+    for x in (cv2, np, torch, LayoutLMv3ForTokenClassification, LayoutLMv3Processor)
+)
+
+
+def _is_serverless_runtime() -> bool:
+    return (
+        os.getenv("VERCEL") == "1"
+        or os.getenv("VNEXTRACT_SERVERLESS") == "1"
+    )
+
 
 from flask import Flask, g, jsonify, make_response, render_template, request, send_file, redirect, url_for
 
@@ -98,8 +129,15 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 from src.jobs.queue import inference_lock
 
-from src.run_ocr import OCRRunner
-from src.engine import InvoiceExtractionEngine
+try:
+    from src.run_ocr import OCRRunner
+except ImportError:
+    OCRRunner = None  # type: ignore[assignment,misc]
+
+try:
+    from src.engine import InvoiceExtractionEngine
+except ImportError:
+    InvoiceExtractionEngine = None  # type: ignore[assignment,misc]
 
 # --- Enterprise Services ---
 try:
@@ -132,7 +170,10 @@ from inference.bio_repair_inference import (
     strip_nested_prefixes,
     clean_company_fields,
 )
-from inference.image_preprocessor import normalize_invoice_image
+try:
+    from inference.image_preprocessor import normalize_invoice_image
+except ImportError:
+    normalize_invoice_image = None  # type: ignore[assignment]
 
 #        Gemini Flash extractor (primary engine)                                                          
 try:
@@ -297,8 +338,22 @@ class Config:
 
     @classmethod
     def init_dirs(cls):
-        for d in (cls.UPLOAD_DIR, cls.TEMP_DIR, cls.LOG_DIR, cls.RESULTS_DIR):
-            d.mkdir(parents=True, exist_ok=True)
+        runtime_root = Path(tempfile.gettempdir()) / "vnextract_runtime"
+        if _is_serverless_runtime():
+            cls.UPLOAD_DIR = runtime_root / "uploads"
+            cls.TEMP_DIR = runtime_root / "tmp_normalized"
+            cls.LOG_DIR = runtime_root / "logs"
+            cls.RESULTS_DIR = runtime_root / "results"
+        try:
+            for d in (cls.UPLOAD_DIR, cls.TEMP_DIR, cls.LOG_DIR, cls.RESULTS_DIR):
+                d.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            cls.UPLOAD_DIR = runtime_root / "uploads"
+            cls.TEMP_DIR = runtime_root / "tmp_normalized"
+            cls.LOG_DIR = runtime_root / "logs"
+            cls.RESULTS_DIR = runtime_root / "results"
+            for d in (cls.UPLOAD_DIR, cls.TEMP_DIR, cls.LOG_DIR, cls.RESULTS_DIR):
+                d.mkdir(parents=True, exist_ok=True)
 
 
 #                                                                                                                                                                                                          
@@ -334,12 +389,14 @@ def setup_logging(log_dir: Path) -> logging.Logger:
         datefmt="%H:%M:%S",
     ))
 
-    fh = logging.FileHandler(log_dir / "api.jsonl", encoding="utf-8")
-    fh.setLevel(logging.DEBUG)
-    fh.setFormatter(JSONFormatter())
-
     log.addHandler(ch)
-    log.addHandler(fh)
+    try:
+        fh = logging.FileHandler(log_dir / "api.jsonl", encoding="utf-8")
+        fh.setLevel(logging.DEBUG)
+        fh.setFormatter(JSONFormatter())
+        log.addHandler(fh)
+    except OSError as exc:
+        log.warning("File logging disabled (%s); continuing with stdout logging only.", exc)
     return log
 
 
@@ -3607,7 +3664,7 @@ Config.init_dirs()
 logger    = setup_logging(Config.LOG_DIR)
 metrics   = Metrics()
 limiter   = RateLimiter(rpm=Config.RATE_LIMIT_RPM)
-job_queue = AsyncJobQueue(num_workers=1)
+job_queue = AsyncJobQueue(num_workers=0 if (_is_serverless_runtime() or not LOCAL_AI_AVAILABLE) else 1)
 
 app = Flask(__name__)
 app.config["TEMPLATES_AUTO_RELOAD"] = True
@@ -3664,8 +3721,16 @@ except Exception as _db_err:
     logging.getLogger(__name__).exception("Database startup failed: %s", _db_err)
 
 # Th   m   c l  u    nh preview cho Dashboard batch
-PREVIEW_FOLDER = Config.BASE_DIR / "static" / "temp_previews"
-PREVIEW_FOLDER.mkdir(parents=True, exist_ok=True)
+PREVIEW_FOLDER = (
+    Path(tempfile.gettempdir()) / "vnextract_runtime" / "temp_previews"
+    if _is_serverless_runtime()
+    else Config.BASE_DIR / "static" / "temp_previews"
+)
+try:
+    PREVIEW_FOLDER.mkdir(parents=True, exist_ok=True)
+except OSError:
+    PREVIEW_FOLDER = Path(tempfile.gettempdir()) / "vnextract_runtime" / "temp_previews"
+    PREVIEW_FOLDER.mkdir(parents=True, exist_ok=True)
 
 
 @app.before_request
@@ -3776,9 +3841,23 @@ def rate_limited(fn):
     return wrapper
 
 
+def _local_ai_unavailable_response():
+    return jsonify({
+        "error": (
+            "Local OCR/AI engine is disabled in lightweight serverless mode. "
+            "Use Workspace async upload with AI_WORKER_URL."
+        ),
+        "error_code": "LOCAL_AI_UNAVAILABLE",
+        "code": 503,
+        "request_id": getattr(g, "request_id", "-"),
+    }), 503
+
+
 def requires_model(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
+        if not LOCAL_AI_AVAILABLE:
+            return _local_ai_unavailable_response()
         mm = ModelManager.get()
         if not mm.ready:
             try:
@@ -3958,6 +4037,8 @@ def api_extract():
     """
     Main API endpoint for single-invoice extraction.
     """
+    if not LOCAL_AI_AVAILABLE:
+        return _local_ai_unavailable_response()
     uid = getattr(g, "request_id", str(uuid.uuid4()))
     if "file" not in request.files:
         return jsonify({"success": False, "error": "No file part", "request_id": uid}), 400
@@ -4100,6 +4181,8 @@ def extract_sync():
 @rate_limited
 @requires_model
 def extract_async():
+    if not LOCAL_AI_AVAILABLE:
+        return _local_ai_unavailable_response()
     req_id = getattr(g, "request_id", "-")
 
     if "file" not in request.files:
@@ -4858,6 +4941,8 @@ def extract_multi():
     Upload nhi   u    nh/PDF c ng l c -> tr ch xu   t t   ng file ->
     tr    v    trang k   t qu    (kh ng ph   i dashboard, kh ng c  chart).
     """
+    if not LOCAL_AI_AVAILABLE:
+        return _local_ai_unavailable_response()
     req_id = getattr(g, "request_id", "-")
     files  = request.files.getlist("files")
     if not files:
@@ -4908,6 +4993,8 @@ def extract_ajax():
     Accepts single or multi-file upload ('files' or 'file').
     Saves image preview and returns structured extraction + compliance audit JSON.
     """
+    if not LOCAL_AI_AVAILABLE:
+        return _local_ai_unavailable_response()
     req_id = getattr(g, "request_id", "-")
     files = request.files.getlist("files")
     if not files and "file" in request.files:

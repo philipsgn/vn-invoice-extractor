@@ -150,8 +150,11 @@ gantt
   - [x] Đấu nối `PersistentJobQueue` (`src/jobs/queue.py`) tự tắt worker thread cục bộ và dispatch sang `AI_WORKER_URL` (fail-safe sang `failed` khi lỗi mạng), mở `/api/v1/jobs/<job_id>/callback` (bỏ qua auth session để kiểm tra HMAC + tenant + idempotent) và mount `/api/v1/worker/health` + `/api/v1/worker/extract` (`202`) trên `deploy/hf_space_app.py`.
   - [x] Bổ sung `tests/test_v3_remote_worker.py` (4 tests HMAC, dispatch fail-safe, callback idempotency & TT78 XML end-to-end).
 
-- [ ] **Prompt 20: VNExtract v3 Cloud Split Stage 4 (Đã lên kế hoạch — Chưa triển khai)**:
-  - [ ] **Stage 4**: Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`), tách cô lập helper cache SQLite phụ (`duplicate_detector.py`, `mst_lookup.py`), và Smoke/E2E checklist $0/tháng.
+- [x] **Prompt 20: VNExtract v3 Stage 4 — Vercel Lightweight Serverless Entrypoint, Auxiliary Cache Isolation & Cloud E2E Checklist (ADR-039, 2026-12-03)**:
+  - [x] Tạo gói Vercel nhẹ không chứa PyTorch/Paddle/Transformers/NumPy (`api/index.py`, `vercel.json`, `.vercelignore`, `requirements-vercel.txt`).
+  - [x] Cô lập `DuplicateDetector` (`src/services/duplicate_detector.py`) & `MSTLookupService` (`src/services/mst_lookup.py`) chuyển sang `/tmp` + fallback in-memory an toàn khi `VERCEL=1` / filesystem read-only; giữ nguyên 100% đường dẫn `data/` cục bộ.
+  - [x] Guard `inference/__init__.py`, `inference/web_app/app.py` (`LOCAL_AI_AVAILABLE`, trả `503 LOCAL_AI_UNAVAILABLE` ở 5 route OCR cục bộ cũ, chuyển `Config.init_dirs()` & `PREVIEW_FOLDER` sang `/tmp` serverless-safe), hỗ trợ pure-Python fallback khi thiếu `numpy` trong `src/rag/embedder.py` & `vector_store.py`, và mở rộng `scripts/healthcheck.py` hỗ trợ `cloud_split` / PostgreSQL.
+  - [x] Bổ sung `tests/test_v3_vercel_serverless.py` (4 tests gồm subprocess import-blocker chặn AI libs + `numpy`) và checklist live 3 tầng tại `deploy/V3_CLOUD_SPLIT_GUIDE.md`.
 
 ---
 
@@ -165,7 +168,7 @@ gantt
 | **Tài nguyên Bộ nhớ (Peak RAM)** | $\le 2048$ MB | **$253.9$ MB** (Load test) / **$21.4$ MB** (Idle) | ✅ Tiết kiệm RAM |
 | **Tỷ lệ Lỗi Hệ thống (500 Error)** | $0\%$ Unhandled | **$0\%$ (100% bắt qua error handler)** | ✅ Đạt chuẩn |
 | **Khả năng Phục hồi sau Sự cố** | Tự động khôi phục | **$100\%$ job processing $\rightarrow$ pending** | ✅ Đạt chuẩn |
-| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **239 pytest, 23 Node JS tests** (19 DOM E2E + 4 Direct Upload, Python 3.10.11, 29 bảng Dual-Backend) | ✅ Đạt chuẩn |
+| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **243 pytest, 23 Node JS tests** (19 DOM E2E + 4 Direct Upload, Python 3.10.11, 29 bảng Dual-Backend) | ✅ Đạt chuẩn |
 | **Khóa Xuất khẩu Zero-Trust** | $100\%$ draft blocked | **$100\%$ chặn xuất hóa đơn chưa duyệt** | ✅ Đạt chuẩn |
 
 ---
@@ -199,7 +202,7 @@ gantt
 - [x] **MVP 2B & Blind Held-Out v2.2 (`afb4830`, GO)** — Inspector chuyển tài liệu và hiển thị ô bảng nguồn theo snapshot. FactBench mini gồm 12 kịch bản / 39 claims (`Macro-F1 = 0.947531`, `Peak RSS = 179.91 MiB`). Tập mở rộng 120 kịch bản đạt `Macro-F1 = 1.000000` (BM25 full). Tập khóa **Blind Held-Out v2.2** (`0509291` / `afb4830`, 40 template độc lập) đạt `Precision = 1.000000` và `Localization = 1.000000`, `19/19` Node DOM và `214+` pytest.
 - [x] **MVP 3 (`c9f7f6a`, GO)** — 3-Way Match khóa số dư (`BEGIN IMMEDIATE`), nguồn và phiên bản; nối Rule Pack 2026 (`remaining_po_vnd` loại trừ `conflict`); `15/15` tests tại `tests/test_three_way_match.py`; migration `0012` giữ schema ở 29 bảng.
 - [x] **Release `v2.0.1` (`4480779`, ADR-038)** — Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034; các cổng phát hành dựa trên benchmark held-out, Docker/VPS persistent storage và QA sản phẩm.
-- [x] **VNExtract v3 Cloud Split — Stages 1–3 (`v3.0-dev`, ADR-039)** — Hoàn tất **Stage 1** (Dual-Backend DB Adapter), **Stage 2** (`StorageService` Supabase REST + Direct Signed Upload + `direct_upload.js`), và **Stage 3** (`remote_worker.py` + async `202` dispatch + HMAC callback + FastAPI worker routes trên `deploy/hf_space_app.py`, **239 pytest + 23 Node JS tests** xanh); chờ Codex GO trước khi sang Stage 4.
-- [ ] **VNExtract v3 Cloud Split — Stage 4 (Đã lên kế hoạch, chưa triển khai, ADR-039)** — Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`), cô lập cache phụ & E2E $0/tháng.
+- [x] **VNExtract v3 Cloud Split — Stages 1–3 (`v3.0-dev`, ADR-039)** — Hoàn tất **Stage 1** (`2425d18`), **Stage 2** (Codex **`GO`** tại `97fd235`), và **Stage 3** (`remote_worker.py` + async `202` dispatch + HMAC callback + FastAPI worker routes trên `deploy/hf_space_app.py`, Codex **`GO`** tại `41ca410`).
+- [x] **VNExtract v3 Cloud Split — Stage 4 (`v3.0-dev`, ADR-039)** — Hoàn tất Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`, `.vercelignore`, `requirements-vercel.txt`), cô lập 2 helper cache SQLite phụ (`/tmp` + in-memory fallback), guard `inference/__init__.py` + pure-Python embedder/vector fallback + `LOCAL_AI_AVAILABLE` (`503 LOCAL_AI_UNAVAILABLE`), cloud-aware `healthcheck.py`, và **243 pytest + 23 Node JS tests** xanh (chờ Codex **`GO`** & kiểm thử live 3 tầng theo checklist).
 
 [Lịch theo tuần, Sprint tăng tốc 7 ngày và các tiêu chí nghiệm thu](docs/workspace/MASTER_PLAN_2026_2027.md).

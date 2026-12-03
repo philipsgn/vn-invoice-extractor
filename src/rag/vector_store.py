@@ -8,11 +8,17 @@ Bộ lưu trữ và tìm kiếm vector tương đồng dựa trên SQLite WAL v�
   triệt tiêu 100% rủi ro rò rỉ dữ liệu giữa các workspace (Tenant Isolation).
 - Tính toán cosine similarity tốc độ cao bằng phép nhân ma trận NumPy (Vectorized).
 """
+from __future__ import annotations
 
+from array import array as _farray
 import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
-import numpy as np
+
+try:
+    import numpy as np
+except ImportError:
+    np = None  # type: ignore[assignment]
 
 from src.database import get_db_cursor
 from src.rag.embedder import EMBEDDING_DIM, LocalCPUEmbedder
@@ -43,8 +49,13 @@ class LocalInvoiceVectorStore:
         inserted_count = 0
         with get_db_cursor(commit=True) as cur:
             for idx, c in enumerate(chunks):
-                vec = embeddings[idx].astype(np.float32)
-                blob = vec.tobytes()
+                vec = embeddings[idx]
+                if np is not None:
+                    blob = vec.astype(np.float32).tobytes()
+                elif hasattr(vec, "tobytes"):
+                    blob = vec.tobytes()
+                else:
+                    blob = _farray("f", vec).tobytes()
                 meta_json = json.dumps(c.get("metadata") or {}, ensure_ascii=False)
 
                 cur.execute("""
@@ -121,7 +132,7 @@ class LocalInvoiceVectorStore:
         if not rows:
             return []
 
-        # ── 2. TÍNH TOÁN COSINE SIMILARITY BẰNG NUMPY ──
+        # ── 2. TÍNH TOÁN COSINE SIMILARITY (NUMPY HOẶC PURE-PYTHON) ──
         blobs = []
         valid_rows = []
         for r in rows:
@@ -133,12 +144,19 @@ class LocalInvoiceVectorStore:
         if not valid_rows:
             return []
 
-        matrix = np.frombuffer(b"".join(blobs), dtype=np.float32).reshape(len(valid_rows), EMBEDDING_DIM)
-        # Vì vector đã chuẩn hóa L2, dot product chính là cosine similarity
-        scores = np.dot(matrix, query_vec)
+        if np is not None:
+            matrix = np.frombuffer(b"".join(blobs), dtype=np.float32).reshape(len(valid_rows), EMBEDDING_DIM)
+            # Vì vector đã chuẩn hóa L2, dot product chính là cosine similarity
+            scores = np.dot(matrix, query_vec)
+            indexed_scores = [(idx, float(scores[idx])) for idx in range(len(valid_rows))]
+        else:
+            indexed_scores = []
+            for idx, b in enumerate(blobs):
+                row_vec = _farray("f")
+                row_vec.frombytes(bytes(b))
+                indexed_scores.append((idx, float(sum(a * c for a, c in zip(row_vec, query_vec)))))
 
         # ── 3. LỌC & SẮP XẾP TOP-K ──
-        indexed_scores = [(idx, float(scores[idx])) for idx in range(len(valid_rows))]
         indexed_scores.sort(key=lambda x: x[1], reverse=True)
 
         results = []

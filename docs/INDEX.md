@@ -1,7 +1,7 @@
 # docs/INDEX.md — Mục Lục Tài Liệu Chuẩn & Thứ Tự Đọc Bắt Buộc
 
-> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — mốc phát hành ổn định `v2.0.1` · `v3.0-dev` đã xong Stages 1–3) · **Cập nhật ngày**: 2026-12-03
-> **Trạng thái**: Đã hoàn thiện Rule Pack 2026, SP27AI28 Workslop Guard, Blind Held-Out v2.2 và 3-Way Match; hoàn tất **Stage 1 Dual-Backend DB**, **Stage 2 Supabase Storage / Direct Signed Upload** và **Stage 3 Stateless HF AI Worker + HMAC Callback**, đạt `239 pytest + 23 Node JS tests` (ADR-039); **Stage 4 đã lên kế hoạch, chưa triển khai**. Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034. Space Demo Gradio/ZeroGPU: [VNExtract](https://phatphan2005-vnextract.hf.space/).
+> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — mốc phát hành ổn định `v2.0.1` · `v3.0-dev` đã xong Stages 1–4) · **Cập nhật ngày**: 2026-12-03
+> **Trạng thái**: Đã hoàn thiện Rule Pack 2026, SP27AI28 Workslop Guard, Blind Held-Out v2.2 và 3-Way Match; hoàn tất trọn bộ **v3 Cloud Split Stages 1–4** (**Dual-Backend DB**, **Supabase Storage / Direct Signed Upload**, **Stateless HF AI Worker + HMAC Callback**, **Vercel Lightweight Entrypoint + Cache Isolation**), đạt `243 pytest + 23 Node JS tests` (ADR-039, chờ Codex **`GO`** Stage 4 & kiểm thử live 3 tầng theo checklist). Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034. Space Demo Gradio/ZeroGPU: [VNExtract](https://phatphan2005-vnextract.hf.space/).
 
 ---
 
@@ -32,11 +32,11 @@ flowchart TD
 | **3** | [`TECH_ARCHITECTURE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/TECH_ARCHITECTURE.md) | **Kiến trúc Kỹ thuật chi tiết**, Dual-Backend Data Model (SQLite WAL & Supabase PostgreSQL 29 bảng), Pipeline đa chứng từ 7 nhóm, State Machine, RAG 2 đường và lộ trình Cloud Split ADR-039. |
 | **4** | [`DESIGN_SYSTEM.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/DESIGN_SYSTEM.md) | **Hệ thống Thiết kế VNExtract** (Warm Cream & Emerald Mint), Bảng Full-Width + Slide-Over Preview, 7 màu Tag, Sidebar Google Drive. |
 | **5** | [`PHASES.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PHASES.md) | **Lộ trình Kỹ thuật 8 Giai đoạn**, cấu trúc từng phase đến mở rộng MVP 1/2/3 và lộ trình v3 Cloud Split. |
-| **6** | [`PLAN.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PLAN.md) | **Kế hoạch Triển khai Master**, bảng checkbox nghiệm thu các Prompt 0–19 (`Stages 1–3` done, `Stage 4` đã lên kế hoạch), số đo KPI thực tế và 5 Phase xác minh A $\rightarrow$ E. |
+| **6** | [`PLAN.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/PLAN.md) | **Kế hoạch Triển khai Master**, bảng checkbox nghiệm thu các Prompt 0–20 (`Stages 1–4` hoàn tất trên `main`, chờ Codex GO Stage 4), số đo KPI thực tế và 5 Phase xác minh A $\rightarrow$ E. |
 | **7** | [`README.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/README.md) | **Tài liệu Hướng dẫn Sử dụng & Khởi chạy**, hướng dẫn cài đặt, tài khoản mặc định, các lệnh kiểm thử và vận hành. |
 | **8** | [`deploy/HF_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/HF_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Gradio SDK + ZeroGPU** trên Hugging Face Spaces (Stateless Demo `v2.0.1` + API Worker `/api/v1/worker/*` khi đặt `AI_WORKER_SECRET` cho Stage 3). Live: [VNExtract ZeroGPU](https://phatphan2005-vnextract.hf.space/). |
 | **9** | [`deploy/VPS_DEPLOY_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/VPS_DEPLOY_GUIDE.md) | **Hướng dẫn triển khai Production SQLite WAL (`v2.0.1`)** trên VPS Linux `x86_64` đơn (`docker-compose.prod.yml`) với local SSD volume `/data/vnextract` và `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1` (ADR-038). |
-| **10** | [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/V3_CLOUD_SPLIT_GUIDE.md) | **Lộ trình triển khai VNExtract v3 Cloud Split ($0/tháng, ADR-039)**: Vercel + Supabase (Postgres/Storage) + Stateless HF Worker (**`Stages 1–3` đã triển khai** + hướng dẫn test live Supabase & HF Worker; **`Stage 4` đã lên kế hoạch, chưa triển khai**). |
+| **10** | [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](file:///c:/Users/TanPhat/Documents/DEEPLEARNING/invoice_ocr/deploy/V3_CLOUD_SPLIT_GUIDE.md) | **Hướng dẫn VNExtract v3 Cloud Split ($0/tháng, ADR-039)**: Vercel Lightweight Flask (`api/index.py`, `vercel.json`, `requirements-vercel.txt`) + Supabase (Postgres/Storage) + Stateless HF Worker (**`Stages 1–4` đã hoàn tất mã nguồn & test offline** + Checklist Nghiệm thu Live 3 Tầng). |
 
 ---
 

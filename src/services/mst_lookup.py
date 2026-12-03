@@ -23,8 +23,10 @@ Usage:
 import hashlib
 import json
 import logging
+import os
 import re
 import sqlite3
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field, asdict
@@ -34,6 +36,14 @@ from typing import Optional
 from urllib.parse import quote
 
 logger = logging.getLogger("invoice_api.mst_lookup")
+
+
+def _is_serverless_or_cloud_db() -> bool:
+    return (
+        os.getenv("VERCEL") == "1"
+        or os.getenv("VNEXTRACT_SERVERLESS") == "1"
+        or bool(os.getenv("DATABASE_URL", "").strip())
+    )
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Enums & Data Classes
@@ -219,12 +229,20 @@ class MSTLookupService:
         enable_gdt_fallback: bool = False,
         enable_network: Optional[bool] = None,
     ):
-        import os
         if cache_dir is None:
-            cache_dir = Path(__file__).parent.parent.parent / "data" / "cache"
-        cache_dir.mkdir(parents=True, exist_ok=True)
+            if _is_serverless_or_cloud_db():
+                cache_dir = Path(tempfile.gettempdir()) / "vnextract_cache"
+            else:
+                cache_dir = Path(__file__).parent.parent.parent / "data" / "cache"
+        self._cache_dir = cache_dir
+        self._cache: Optional[_MSTCache] = None
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            self._cache = _MSTCache(cache_dir / "mst_lookup.db")
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("[MST] SQLite cache unavailable (%s); using in-memory hot cache only.", exc)
+            self._cache = None
 
-        self._cache = _MSTCache(cache_dir / "mst_lookup.db")
         self._vietqr_client_id = vietqr_client_id
         self._vietqr_api_key = vietqr_api_key
         self._timeout = timeout_seconds
@@ -269,7 +287,13 @@ class MSTLookupService:
                 return result
 
         # 2. SQLite cache
-        cached = self._cache.get(mst)
+        cached = None
+        if self._cache is not None:
+            try:
+                cached = self._cache.get(mst)
+            except (OSError, sqlite3.Error) as exc:
+                logger.warning("[MST] SQLite cache read failed (%s); disabling SQLite cache.", exc)
+                self._cache = None
         if cached:
             with self._hot_cache_lock:
                 self._hot_cache[mst] = cached
@@ -293,7 +317,12 @@ class MSTLookupService:
         result.lookup_duration_ms = (time.monotonic() - t0) * 1000
 
         # Store in both caches
-        self._cache.set(result)
+        if self._cache is not None:
+            try:
+                self._cache.set(result)
+            except (OSError, sqlite3.Error) as exc:
+                logger.warning("[MST] SQLite cache write failed (%s); disabling SQLite cache.", exc)
+                self._cache = None
         with self._hot_cache_lock:
             self._hot_cache[mst] = result
 

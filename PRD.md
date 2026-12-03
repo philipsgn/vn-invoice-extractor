@@ -1,8 +1,8 @@
 # Product Requirements Document (PRD) — VNExtract
 
-> **Phiên bản**: 2.2 (mốc ổn định `v2.0.1` · `v3.0-dev` đã xong Stages 1–3) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
-> **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3 tại `v2.0.1`; hoàn tất **Stage 1 Dual-Backend DB**, **Stage 2 Supabase Storage / Direct Signed Upload** và **Stage 3 Stateless HF AI Worker + HMAC Callback** theo ADR-039; **Stage 4 đã lên kế hoạch, chưa triển khai**). Pilot RQ3 nằm ngoài phạm vi release theo ADR-034.
-> **Kiến trúc**: Local-first mặc định (SQLite WAL + local CAS, Opt-in Hybrid Global AI) & Dual-Backend (`DATABASE_URL` → Supabase PostgreSQL 29 bảng; `SUPABASE_URL` → Supabase Storage Direct Signed Upload; `AI_WORKER_URL` → Stateless HF AI Worker `202` + HMAC callback), Minimalist Full-Width Table + Slide-Over Preview (Warm Cream & Emerald Mint).
+> **Phiên bản**: 2.2 (mốc ổn định `v2.0.1` · `v3.0-dev` đã xong Stages 1–4) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
+> **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3 tại `v2.0.1`; hoàn tất **Stages 1–4** theo ADR-039 — Dual-Backend DB, Supabase Storage / Direct Signed Upload, Stateless HF AI Worker + HMAC Callback, và Vercel Lightweight Entrypoint + Cache Isolation; chờ Codex GO Stage 4 & kiểm thử live 3 tầng). Pilot RQ3 nằm ngoài phạm vi release theo ADR-034.
+> **Kiến trúc**: Local-first mặc định (SQLite WAL + local CAS, Opt-in Hybrid Global AI) & Cloud Split (`DATABASE_URL` → Supabase PostgreSQL 29 bảng; `SUPABASE_URL` → Supabase Storage Direct Signed Upload; `AI_WORKER_URL` → Stateless HF AI Worker `202` + HMAC callback; `api/index.py` + `VERCEL=1`/`VNEXTRACT_SERVERLESS=1` → Lightweight Control Plane), Minimalist Full-Width Table + Slide-Over Preview (Warm Cream & Emerald Mint).
 > **Mục tiêu**: Nền tảng trích xuất dữ liệu 7 nhóm tài liệu doanh nghiệp (Hóa đơn GTGT/Bán hàng/XML TT78, Hợp đồng/Báo giá, Báo cáo Tài chính B01/B02/B03-DN, Ủy nhiệm chi/Ngân hàng, Phiếu thu chi/Kho, Thuế TNCN/Lương, Tài liệu tri thức nội bộ), báo cáo Data Analyst bằng văn xuôi dễ hiểu và kiểm toán tuân thủ thuế Việt Nam.
 
 ---
@@ -108,6 +108,6 @@
    - ✅ **Stage 1**: Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), truy vấn SQL & FTS/GIN di động.
    - ✅ **Stage 2**: Supabase Storage backend (`src/services/storage.py` REST nhẹ) + Direct Signed Upload API (`upload-config`, `upload-url`, `upload-complete`), phục vụ `/file`, `/preview` & `ExportService` (vượt giới hạn 4.5MB của Vercel, giữ fallback CAS cục bộ) + frontend `direct_upload.js`.
    - ✅ **Stage 3**: Stateless Zero-DB HF AI Worker (`src/jobs/remote_worker.py`, `deploy/hf_space_app.py` `/api/v1/worker/extract` trả `202`, `PersistentJobQueue` dispatch + callback `/api/v1/jobs/<id>/callback` ký HMAC-SHA256 chống replay `±300s`).
-   - ⏳ **Stage 4 (đã lên kế hoạch, chưa triển khai)**: Vercel Lightweight Flask entrypoint (`api/index.py`, `vercel.json`) + Smoke/E2E checklist trên môi trường miễn phí.
+   - ✅ **Stage 4**: Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`, `.vercelignore`, `requirements-vercel.txt`), cô lập 2 cache SQLite phụ (`duplicate_detector.py`, `mst_lookup.py` → `/tmp` + in-memory fallback), guard `inference/__init__.py` + `app.py` (`LOCAL_AI_AVAILABLE`, `503 LOCAL_AI_UNAVAILABLE`), pure-Python RAG fallback, cloud-aware `healthcheck.py`, và Checklist Smoke/E2E 3 tầng trên môi trường miễn phí (chờ Codex **`GO`** & kiểm thử live).
 
 Tiêu chí nghiệm thu sản phẩm và trạng thái phát hành được theo dõi tại [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md) và [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](deploy/V3_CLOUD_SPLIT_GUIDE.md).
