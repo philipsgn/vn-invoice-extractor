@@ -69,7 +69,13 @@ from src.jobs.remote_worker import (
 # ZeroGPU expects model placement on CUDA during startup (CUDA emulation is
 # active outside decorated calls). PaddleOCR itself remains CPU-backed.
 model_manager = flask_module.ModelManager.get()
-model_manager.load(flask_module.logger)
+try:
+    model_manager.load(flask_module.logger)
+except Exception as _load_err:
+    flask_module.logger.warning(
+        "ModelManager.load() skipped/partial on Space startup (%s); continuing with OCR/rule/XML/fastpath.",
+        _load_err,
+    )
 _pipeline_impl = flask_module.run_full_pipeline
 
 
