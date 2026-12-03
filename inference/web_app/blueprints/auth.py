@@ -7,7 +7,16 @@ Routes:
 - GET  /api/v1/workspaces/<ws_id>/members
 - PATCH/DELETE /api/v1/workspaces/<ws_id>/members/<user_id>
 """
-from flask import Blueprint, request, jsonify, render_template, redirect, url_for, g, make_response
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import urllib.error
+import urllib.parse
+import urllib.request
+from flask import Blueprint, request, jsonify, render_template, redirect, url_for, g, make_response, current_app
 from src.services.auth_service import AuthService, AuthError
 from src.services.workspace_service import WorkspaceService, WorkspaceError
 
@@ -15,6 +24,159 @@ auth_bp = Blueprint("auth", __name__)
 
 COOKIE_NAME = "vninvoice_session"
 COOKIE_MAX_AGE = 7 * 24 * 3600  # 7 days
+OAUTH_STATE_COOKIE = "vninvoice_oauth_state"
+
+
+def _oauth_signing_key() -> bytes:
+    secret = (
+        os.getenv("FLASK_SECRET_KEY", "").strip()
+        or str(getattr(current_app, "secret_key", "") or "")
+        or "vnextract-oauth-dev-fallback-key"
+    )
+    return secret.encode("utf-8")
+
+
+def _sign_oauth_state(payload: dict) -> str:
+    raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).decode("ascii")
+    sig = hmac.new(_oauth_signing_key(), raw.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{raw}.{sig}"
+
+
+def _verify_oauth_state(token: str) -> dict | None:
+    if not token or "." not in token:
+        return None
+    raw, sig = token.rsplit(".", 1)
+    expected = hmac.new(_oauth_signing_key(), raw.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        return json.loads(base64.urlsafe_b64decode(raw.encode("ascii")).decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _google_redirect_uri() -> str:
+    base = os.getenv("APP_PUBLIC_URL", "").strip().rstrip("/")
+    if not base:
+        base = request.url_root.rstrip("/")
+    return f"{base}/api/v1/auth/google/callback"
+
+
+@auth_bp.route("/api/v1/auth/google/login", methods=["GET"])
+def google_login():
+    """Initiate direct Google OAuth 2.0 Authorization Code flow."""
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    mode = "business" if request.args.get("mode") == "business" else "personal"
+    next_url = request.args.get("next", "/workspaces")
+    if not next_url.startswith("/"):
+        next_url = "/workspaces"
+
+    if not client_id or not client_secret:
+        if "application/json" in request.headers.get("Accept", ""):
+            return jsonify({
+                "error": "GOOGLE_OAUTH_NOT_CONFIGURED",
+                "message": "Chưa cấu hình GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET trên server.",
+            }), 503
+        return redirect(f"/login?error=google_not_configured&mode={mode}")
+
+    csrf_nonce = secrets.token_urlsafe(24)
+    state_payload = {"nonce": csrf_nonce, "mode": mode, "next": next_url}
+    signed_state = _sign_oauth_state(state_payload)
+
+    params = urllib.parse.urlencode({
+        "client_id": client_id,
+        "redirect_uri": _google_redirect_uri(),
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": csrf_nonce,
+        "prompt": "select_account",
+    })
+    resp = redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
+    resp.set_cookie(
+        OAUTH_STATE_COOKIE,
+        signed_state,
+        max_age=600,
+        httponly=True,
+        samesite="Lax",
+        secure=os.getenv("VNEXTRACT_ENV", "").lower() == "production",
+    )
+    return resp
+
+
+@auth_bp.route("/api/v1/auth/google/callback", methods=["GET"])
+def google_callback():
+    """Handle Google OAuth 2.0 callback, issue VNExtract session cookie."""
+    if request.args.get("error"):
+        return redirect("/login?error=google_access_denied")
+
+    code = request.args.get("code", "").strip()
+    state_param = request.args.get("state", "").strip()
+    state_cookie = request.cookies.get(OAUTH_STATE_COOKIE, "")
+    parsed_state = _verify_oauth_state(state_cookie)
+
+    if not code or not parsed_state or not hmac.compare_digest(state_param, parsed_state.get("nonce", "")):
+        return redirect("/login?error=google_invalid_state")
+
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        return redirect("/login?error=google_not_configured")
+
+    try:
+        token_body = urllib.parse.urlencode({
+            "code": code,
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "redirect_uri": _google_redirect_uri(),
+            "grant_type": "authorization_code",
+        }).encode("utf-8")
+        token_req = urllib.request.Request(
+            "https://oauth2.googleapis.com/token",
+            data=token_body,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(token_req, timeout=12) as r:
+            token_data = json.loads(r.read().decode("utf-8"))
+
+        access_token = token_data.get("access_token", "")
+        if not access_token:
+            return redirect("/login?error=google_token_failed")
+
+        info_req = urllib.request.Request(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        with urllib.request.urlopen(info_req, timeout=12) as r:
+            profile = json.loads(r.read().decode("utf-8"))
+
+        auth_res = AuthService.authenticate_google(
+            email=profile.get("email", ""),
+            full_name=profile.get("name", ""),
+            avatar_url=profile.get("picture"),
+            mode=parsed_state.get("mode", "personal"),
+            ip_address=request.remote_addr or "",
+            user_agent=request.headers.get("User-Agent", ""),
+        )
+    except Exception:
+        return redirect("/login?error=google_auth_failed")
+
+    next_url = parsed_state.get("next", "/workspaces")
+    if not isinstance(next_url, str) or not next_url.startswith("/"):
+        next_url = "/workspaces"
+
+    resp = redirect(next_url)
+    resp.delete_cookie(OAUTH_STATE_COOKIE)
+    resp.set_cookie(
+        COOKIE_NAME,
+        auth_res["token"],
+        max_age=COOKIE_MAX_AGE,
+        httponly=True,
+        samesite="Lax",
+        secure=os.getenv("VNEXTRACT_ENV", "").lower() == "production",
+    )
+    return resp
 
 @auth_bp.route("/login", methods=["GET"])
 def login_page():

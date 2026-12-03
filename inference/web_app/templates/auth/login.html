@@ -11,7 +11,7 @@
     <style>
         :root {
             --bg-warm: #FAF8F5;
-            --surface-card: #FFFFFF;
+            --surface-card: rgba(255, 255, 255, 0.92);
             --text-main: #18181B;
             --text-muted: #71717A;
             --border-subtle: #E4E4E7;
@@ -22,67 +22,234 @@
             --danger-text: #B91C1C;
             --danger-border: #FCA5A5;
         }
+        * { box-sizing: border-box; }
         body {
-            background-color: var(--bg-warm);
+            background:
+                radial-gradient(900px circle at 12% 15%, rgba(13, 148, 136, 0.08), transparent 55%),
+                radial-gradient(700px circle at 88% 85%, rgba(15, 118, 110, 0.06), transparent 50%),
+                var(--bg-warm);
             color: var(--text-main);
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             margin: 0;
-            padding: 0;
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
+            padding: 20px;
         }
-        .auth-container {
+        .auth-shell {
             width: 100%;
-            max-width: 440px;
-            padding: 24px;
-            box-sizing: border-box;
+            max-width: 1040px;
+            display: grid;
+            grid-template-columns: 1.05fr 0.95fr;
+            gap: 28px;
+            align-items: stretch;
+        }
+        @media (max-width: 900px) {
+            .auth-shell { grid-template-columns: 1fr; max-width: 460px; }
+            .showcase-panel { display: none; }
+        }
+        .showcase-panel {
+            background: linear-gradient(155deg, rgba(255, 255, 255, 0.88), rgba(230, 244, 241, 0.55));
+            backdrop-filter: blur(18px);
+            border: 1px solid rgba(13, 148, 136, 0.14);
+            border-radius: 24px;
+            padding: 36px 34px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-shadow: 0 20px 45px -18px rgba(15, 118, 110, 0.12);
+        }
+        .brand-row {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            padding: 7px 14px;
+            border-radius: 999px;
+            background: var(--mint-soft);
+            color: var(--mint-hover);
+            font-size: 13px;
+            font-weight: 700;
+            width: fit-content;
+        }
+        .hero-heading {
+            font-size: 28px;
+            font-weight: 700;
+            line-height: 1.25;
+            letter-spacing: -0.025em;
+            margin: 20px 0 12px;
+        }
+        .hero-desc {
+            font-size: 14px;
+            line-height: 1.6;
+            color: var(--text-muted);
+            margin: 0 0 24px;
+        }
+        .mode-preview-card {
+            background: #FFFFFF;
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.06);
+            transition: transform 0.25s ease, border-color 0.25s ease;
+        }
+        .mode-preview-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: var(--mint-soft);
+            color: var(--mint-hover);
+            margin-bottom: 10px;
+        }
+        .mode-preview-title {
+            font-size: 16px;
+            font-weight: 700;
+            margin: 0 0 8px;
+        }
+        .feature-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: grid;
+            gap: 9px;
+        }
+        .feature-list li {
+            display: flex;
+            align-items: flex-start;
+            gap: 9px;
+            font-size: 13px;
+            color: #3F3F46;
+            line-height: 1.45;
+        }
+        .feature-dot {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--mint-soft);
+            color: var(--mint-hover);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 700;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+        .trust-strip {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 22px;
+        }
+        .trust-pill {
+            font-size: 12px;
+            color: #52525B;
+            background: rgba(255, 255, 255, 0.8);
+            border: 1px solid var(--border-subtle);
+            border-radius: 999px;
+            padding: 5px 12px;
         }
         .auth-card {
             background: var(--surface-card);
+            backdrop-filter: blur(18px);
             border: 1px solid var(--border-subtle);
-            border-radius: 18px;
-            padding: 36px 32px;
-            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.04), 0 8px 10px -6px rgba(0, 0, 0, 0.02);
+            border-radius: 24px;
+            padding: 34px 30px;
+            box-shadow: 0 20px 45px -18px rgba(0, 0, 0, 0.08);
         }
         .auth-header {
             text-align: center;
-            margin-bottom: 28px;
-        }
-        .brand-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 6px 14px;
-            border-radius: 20px;
-            background: var(--mint-soft);
-            color: var(--mint-primary);
-            font-size: 13px;
-            font-weight: 600;
-            margin-bottom: 16px;
+            margin-bottom: 22px;
         }
         .auth-title {
             font-size: 22px;
             font-weight: 700;
-            color: var(--text-main);
-            margin: 0 0 8px 0;
+            margin: 0 0 6px;
             letter-spacing: -0.02em;
         }
         .auth-subtitle {
-            font-size: 14px;
+            font-size: 13.5px;
             color: var(--text-muted);
             margin: 0;
         }
-        .form-group {
+        .segmented-toggle {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            padding: 5px;
+            background: #F4F4F5;
+            border-radius: 12px;
             margin-bottom: 18px;
         }
+        .seg-btn {
+            border: none;
+            background: transparent;
+            border-radius: 9px;
+            padding: 9px 12px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-muted);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: all 0.18s ease;
+        }
+        .seg-btn.active {
+            background: #FFFFFF;
+            color: var(--text-main);
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+        }
+        .google-btn {
+            width: 100%;
+            height: 44px;
+            border-radius: 11px;
+            border: 1px solid var(--border-subtle);
+            background: #FFFFFF;
+            color: var(--text-main);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            text-decoration: none;
+            transition: all 0.18s ease;
+        }
+        .google-btn:hover {
+            background: #FAFAFA;
+            border-color: #D4D4D8;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+        .divider {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 18px 0;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+        .divider::before, .divider::after {
+            content: "";
+            flex: 1;
+            height: 1px;
+            background: var(--border-subtle);
+        }
+        .form-group { margin-bottom: 15px; }
         .form-label {
             display: block;
             font-size: 13px;
             font-weight: 600;
-            color: var(--text-main);
-            margin-bottom: 7px;
+            margin-bottom: 6px;
         }
         .input-wrapper {
             position: relative;
@@ -98,9 +265,8 @@
             background: #FAFAFA;
             font-size: 14px;
             color: var(--text-main);
-            transition: all 0.2s ease;
-            box-sizing: border-box;
             outline: none;
+            transition: all 0.2s ease;
         }
         .form-input:focus {
             background: #FFFFFF;
@@ -117,19 +283,15 @@
             color: var(--text-muted);
             display: flex;
             align-items: center;
-            justify-content: center;
         }
-        .password-toggle:hover {
-            color: var(--text-main);
-        }
-        .form-meta {
+        .form-actions-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 24px;
+            margin-bottom: 18px;
             font-size: 13px;
         }
-        .remember-wrap {
+        .checkbox-label {
             display: flex;
             align-items: center;
             gap: 8px;
@@ -137,19 +299,18 @@
             cursor: pointer;
             user-select: none;
         }
-        .remember-wrap input[type="checkbox"] {
+        .checkbox-label input {
             accent-color: var(--mint-primary);
             width: 16px;
             height: 16px;
-            cursor: pointer;
         }
         .btn-submit {
             width: 100%;
             height: 44px;
-            border-radius: 10px;
             background: var(--mint-primary);
             color: #FFFFFF;
             border: none;
+            border-radius: 11px;
             font-size: 14px;
             font-weight: 600;
             cursor: pointer;
@@ -157,20 +318,31 @@
             align-items: center;
             justify-content: center;
             gap: 8px;
-            transition: background 0.2s;
+            transition: all 0.18s ease;
         }
         .btn-submit:hover {
             background: var(--mint-hover);
+            transform: translateY(-1px);
+            box-shadow: 0 6px 16px rgba(13, 148, 136, 0.22);
         }
-        .btn-submit:disabled {
-            opacity: 0.6;
-            cursor: not-allowed;
+        .btn-submit:disabled { opacity: 0.7; cursor: not-allowed; transform: none; }
+        .alert-error {
+            background: var(--danger-bg);
+            border: 1px solid var(--danger-border);
+            color: var(--danger-text);
+            padding: 11px 14px;
+            border-radius: 10px;
+            font-size: 13px;
+            margin-bottom: 16px;
+            display: none;
+            align-items: flex-start;
+            gap: 8px;
         }
         .auth-footer {
-            margin-top: 24px;
-            padding-top: 20px;
-            border-top: 1px solid var(--border-subtle);
             text-align: center;
+            margin-top: 20px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border-subtle);
             font-size: 13px;
             color: var(--text-muted);
         }
@@ -179,146 +351,216 @@
             font-weight: 600;
             text-decoration: none;
         }
-        .auth-footer a:hover {
-            text-decoration: underline;
-        }
-        .error-alert {
-            display: none;
-            padding: 12px 14px;
-            border-radius: 10px;
-            background: var(--danger-bg);
-            border: 1px solid var(--danger-border);
-            color: var(--danger-text);
-            font-size: 13px;
-            margin-bottom: 20px;
-            line-height: 1.4;
-        }
-        .icon-svg {
-            width: 18px;
-            height: 18px;
-            stroke-width: 1.75;
-            stroke: currentColor;
-            fill: none;
-        }
-        .footer-note {
-            text-align: center;
-            font-size: 12px;
-            color: #A1A1AA;
-            margin-top: 20px;
-        }
+        .auth-footer a:hover { text-decoration: underline; }
     </style>
 </head>
 <body>
-    <div class="auth-container">
-        <div class="auth-card">
-            <div class="auth-header">
-                <div class="brand-badge">
-                    <svg class="icon-svg" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                    <span>VNExtract</span>
-                </div>
-                <h1 class="auth-title">Đăng nhập tài khoản</h1>
-                <p class="auth-subtitle">Cổng truy cập kiểm toán & quản lý hóa đơn doanh nghiệp</p>
+
+<div class="auth-shell">
+    <section class="showcase-panel" aria-label="Giới thiệu VNExtract">
+        <div>
+            <div class="brand-row">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span>VNExtract · ProMax Workspace</span>
             </div>
+            <h2 class="hero-heading">Trích xuất & Kiểm chứng Chứng từ Chuẩn Thuế Việt Nam</h2>
+            <p class="hero-desc">Chọn không gian <strong>Personal</strong> cho cá nhân/hộ kinh doanh hoặc <strong>Business</strong> cho đội ngũ kế toán & kiểm toán doanh nghiệp.</p>
 
-            <div id="error-box" class="error-alert"></div>
-
-            <form id="login-form">
-                <div class="form-group">
-                    <label class="form-label" for="email">Email công việc</label>
-                    <div class="input-wrapper">
-                        <input type="email" id="email" class="form-input" placeholder="ten@doanhnghiep.vn" required autocomplete="username" autofocus>
-                    </div>
-                </div>
-
-                <div class="form-group">
-                    <label class="form-label" for="password">Mật khẩu</label>
-                    <div class="input-wrapper">
-                        <input type="password" id="password" class="form-input" placeholder="••••••••" required autocomplete="current-password">
-                        <button type="button" class="password-toggle" id="toggle-pw" title="Hiện/ẩn mật khẩu">
-                            <svg class="icon-svg" id="eye-icon" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="form-meta">
-                    <label class="remember-wrap">
-                        <input type="checkbox" id="remember" checked>
-                        <span>Ghi nhớ 7 ngày</span>
-                    </label>
-                </div>
-
-                <button type="submit" class="btn-submit" id="submit-btn">
-                    <svg class="icon-svg" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
-                    <span>Đăng nhập an toàn</span>
-                </button>
-            </form>
-
-            <div class="auth-footer">
-                Chưa có tài khoản? <a href="/register">Đăng ký bằng mã mời doanh nghiệp</a>
+            <div class="mode-preview-card" id="modePreviewCard">
+                <div class="mode-preview-badge" id="previewBadge">Chế độ Personal</div>
+                <h3 class="mode-preview-title" id="previewTitle">Không gian Cá nhân / Hộ kinh doanh</h3>
+                <ul class="feature-list" id="previewFeatures">
+                    <li><span class="feature-dot">✓</span><span>Đăng nhập 1 chạm với Google — tự khởi tạo Workspace riêng không cần mã mời.</span></li>
+                    <li><span class="feature-dot">✓</span><span>Upload trực tiếp PDF/Ảnh/XML TT78, kiểm chứng Rule Pack 2026 & xuất Bảng kê mua vào.</span></li>
+                    <li><span class="feature-dot">✓</span><span>Lưu trữ bền vững trên Supabase PostgreSQL + Storage, xử lý OCR qua HF ZeroGPU Worker.</span></li>
+                </ul>
             </div>
         </div>
-        <div class="footer-note">
-            Hệ thống On-premise bảo mật · Khóa tự động sau 5 lần nhập sai
+
+        <div class="trust-strip">
+            <span class="trust-pill">Rule Pack 2026</span>
+            <span class="trust-pill">Workslop Guard</span>
+            <span class="trust-pill">3-Way Match</span>
+            <span class="trust-pill">MISA SME.NET 2024</span>
         </div>
-    </div>
+    </section>
 
-    <script>
-        const form = document.getElementById('login-form');
-        const emailInput = document.getElementById('email');
-        const pwInput = document.getElementById('password');
-        const togglePwBtn = document.getElementById('toggle-pw');
-        const eyeIcon = document.getElementById('eye-icon');
-        const submitBtn = document.getElementById('submit-btn');
-        const errorBox = document.getElementById('error-box');
+    <section class="auth-card">
+        <div class="auth-header">
+            <h1 class="auth-title">Đăng nhập tài khoản</h1>
+            <p class="auth-subtitle" id="loginSubtitle">Bắt đầu không gian làm việc Personal của bạn</p>
+        </div>
 
-        // Toggle password visibility
-        togglePwBtn.addEventListener('click', () => {
-            if (pwInput.type === 'password') {
-                pwInput.type = 'text';
-                eyeIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"/>';
-            } else {
-                pwInput.type = 'password';
-                eyeIcon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>';
-            }
+        <div class="segmented-toggle" role="tablist" aria-label="Chọn loại tài khoản">
+            <button type="button" class="seg-btn active" id="modePersonalBtn" data-mode="personal" role="tab" aria-selected="true">
+                <span>Personal</span>
+            </button>
+            <button type="button" class="seg-btn" id="modeBusinessBtn" data-mode="business" role="tab" aria-selected="false">
+                <span>Business</span>
+            </button>
+        </div>
+
+        <div id="errorBox" class="alert-error">
+            <span id="errorText"></span>
+        </div>
+
+        <a href="/api/v1/auth/google/login?mode=personal&next={{ next_url | urlencode }}" id="googleLoginBtn" class="google-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+            </svg>
+            <span id="googleBtnLabel">Tiếp tục với Google (Personal)</span>
+        </a>
+
+        <div class="divider">hoặc đăng nhập bằng email</div>
+
+        <form id="loginForm">
+            <div class="form-group">
+                <label class="form-label" for="email">Email</label>
+                <div class="input-wrapper">
+                    <input type="email" id="email" name="email" class="form-input" placeholder="ten@doanhnghiep.vn" required autocomplete="email">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="password">Mật khẩu</label>
+                <div class="input-wrapper">
+                    <input type="password" id="password" name="password" class="form-input" placeholder="••••••••" required autocomplete="current-password">
+                    <button type="button" class="password-toggle" id="togglePwdBtn" title="Hiện/ẩn mật khẩu" aria-label="Hiện hoặc ẩn mật khẩu">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="form-actions-row">
+                <label class="checkbox-label">
+                    <input type="checkbox" checked>
+                    <span>Ghi nhớ 7 ngày</span>
+                </label>
+            </div>
+
+            <button type="submit" class="btn-submit" id="submitBtn">
+                <span>Đăng nhập an toàn</span>
+            </button>
+        </form>
+
+        <div class="auth-footer" id="authFooter">
+            Chưa có tài khoản doanh nghiệp? <a href="/register">Đăng ký bằng mã mời</a>
+        </div>
+    </section>
+</div>
+
+<script>
+const NEXT_URL = {{ next_url | tojson }};
+let selectedMode = "personal";
+
+const MODE_COPY = {
+    personal: {
+        subtitle: "Bắt đầu không gian làm việc Personal của bạn",
+        googleLabel: "Tiếp tục với Google (Personal)",
+        badge: "Chế độ Personal",
+        title: "Không gian Cá nhân / Hộ kinh doanh",
+        features: [
+            "Đăng nhập 1 chạm với Google — tự khởi tạo Workspace riêng không cần mã mời.",
+            "Upload trực tiếp PDF/Ảnh/XML TT78, kiểm chứng Rule Pack 2026 & xuất Bảng kê mua vào.",
+            "Lưu trữ bền vững trên Supabase PostgreSQL + Storage, xử lý OCR qua HF ZeroGPU Worker."
+        ]
+    },
+    business: {
+        subtitle: "Cổng truy cập kiểm toán & quản lý hóa đơn doanh nghiệp",
+        googleLabel: "Tiếp tục với Google (Business)",
+        badge: "Chế độ Business",
+        title: "Đội ngũ Kế toán & Kiểm toán Doanh nghiệp",
+        features: [
+            "Phân quyền RBAC 6 cấp (director, admin, chief, auditor, accountant, viewer) & cô lập Workspace.",
+            "Đối soát 3 lớp + 3-Way Match (PO ↔ Hóa đơn ↔ Sao kê) và khóa duyệt Optimistic Locking.",
+            "Xuất trực tiếp MISA SME.NET 2024 (13 cột) & Bảng kê hóa đơn mua vào nội bộ."
+        ]
+    }
+};
+
+function applyMode(mode) {
+    selectedMode = mode === "business" ? "business" : "personal";
+    const copy = MODE_COPY[selectedMode];
+    document.getElementById("modePersonalBtn").classList.toggle("active", selectedMode === "personal");
+    document.getElementById("modePersonalBtn").setAttribute("aria-selected", selectedMode === "personal");
+    document.getElementById("modeBusinessBtn").classList.toggle("active", selectedMode === "business");
+    document.getElementById("modeBusinessBtn").setAttribute("aria-selected", selectedMode === "business");
+
+    document.getElementById("loginSubtitle").textContent = copy.subtitle;
+    document.getElementById("googleBtnLabel").textContent = copy.googleLabel;
+    document.getElementById("previewBadge").textContent = copy.badge;
+    document.getElementById("previewTitle").textContent = copy.title;
+    document.getElementById("previewFeatures").innerHTML = copy.features
+        .map(item => `<li><span class="feature-dot">✓</span><span>${item}</span></li>`)
+        .join("");
+
+    const googleBtn = document.getElementById("googleLoginBtn");
+    googleBtn.href = `/api/v1/auth/google/login?mode=${encodeURIComponent(selectedMode)}&next=${encodeURIComponent(NEXT_URL || "/workspaces")}`;
+}
+
+document.getElementById("modePersonalBtn").addEventListener("click", () => applyMode("personal"));
+document.getElementById("modeBusinessBtn").addEventListener("click", () => applyMode("business"));
+
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get("mode") === "business") applyMode("business");
+
+const oauthError = urlParams.get("error");
+if (oauthError) {
+    const errMap = {
+        google_not_configured: "Chưa cấu hình GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET trên server.",
+        google_access_denied: "Bạn đã hủy đăng nhập Google.",
+        google_invalid_state: "Phiên xác thực Google hết hạn hoặc không hợp lệ. Vui lòng thử lại.",
+        google_token_failed: "Không lấy được token từ Google. Vui lòng thử lại.",
+        google_auth_failed: "Đăng nhập Google thất bại. Vui lòng thử lại."
+    };
+    const errorBox = document.getElementById("errorBox");
+    document.getElementById("errorText").textContent = errMap[oauthError] || "Không thể đăng nhập với Google.";
+    errorBox.style.display = "flex";
+}
+
+document.getElementById("togglePwdBtn").addEventListener("click", () => {
+    const pwd = document.getElementById("password");
+    pwd.type = pwd.type === "password" ? "text" : "password";
+});
+
+document.getElementById("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errorBox = document.getElementById("errorBox");
+    const errorText = document.getElementById("errorText");
+    const btn = document.getElementById("submitBtn");
+    errorBox.style.display = "none";
+    btn.disabled = true;
+    btn.innerHTML = "<span>Đang xác thực...</span>";
+
+    try {
+        const res = await fetch("/api/v1/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                email: document.getElementById("email").value,
+                password: document.getElementById("password").value,
+                account_mode: selectedMode
+            })
         });
-
-        form.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            errorBox.style.display = 'none';
-            submitBtn.disabled = true;
-            submitBtn.querySelector('span').textContent = 'Đang xác thực...';
-
-            const email = emailInput.value.trim();
-            const password = pwInput.value;
-
-            try {
-                const res = await fetch('/api/v1/auth/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email, password })
-                });
-
-                const data = await res.json();
-
-                if (!res.ok) {
-                    errorBox.textContent = data.message || 'Đăng nhập không thành công.';
-                    errorBox.style.display = 'block';
-                    submitBtn.disabled = false;
-                    submitBtn.querySelector('span').textContent = 'Đăng nhập an toàn';
-                    return;
-                }
-
-                // Redirect to next url or workspaces
-                const urlParams = new URLSearchParams(window.location.search);
-                const nextUrl = urlParams.get('next') || '/workspaces';
-                window.location.href = nextUrl;
-            } catch (err) {
-                errorBox.textContent = 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra mạng.';
-                errorBox.style.display = 'block';
-                submitBtn.disabled = false;
-                submitBtn.querySelector('span').textContent = 'Đăng nhập an toàn';
-            }
-        });
-    </script>
+        const data = await res.json();
+        if (!res.ok) {
+            errorText.textContent = data.message || "Đăng nhập thất bại.";
+            errorBox.style.display = "flex";
+            btn.disabled = false;
+            btn.innerHTML = "<span>Đăng nhập an toàn</span>";
+            return;
+        }
+        window.location.href = NEXT_URL || "/workspaces";
+    } catch (err) {
+        errorText.textContent = "Lỗi kết nối máy chủ. Vui lòng thử lại.";
+        errorBox.style.display = "flex";
+        btn.disabled = false;
+        btn.innerHTML = "<span>Đăng nhập an toàn</span>";
+    }
+});
+</script>
 </body>
 </html>

@@ -282,6 +282,98 @@ class AuthService:
         }
 
     @classmethod
+    def authenticate_google(
+        cls,
+        email: str,
+        full_name: str = "",
+        avatar_url: Optional[str] = None,
+        mode: str = "personal",
+        ip_address: str = "",
+        user_agent: str = "",
+    ) -> Dict[str, Any]:
+        """Authenticate or onboard a user via Google OAuth 2.0 (Personal or Business mode)."""
+        email_clean = (email or "").lower().strip()
+        if not email_clean or "@" not in email_clean:
+            raise AuthError("Google không trả về địa chỉ email hợp lệ.")
+
+        account_mode = "business" if str(mode).lower().strip() == "business" else "personal"
+        display_name = (full_name or "").strip() or email_clean.split("@", 1)[0]
+
+        with get_db_cursor(commit=True) as cur:
+            cur.execute("""
+                SELECT id, email, full_name, avatar_url, role, is_active
+                FROM users
+                WHERE LOWER(email) = ?
+            """, (email_clean,))
+            user = cur.fetchone()
+
+            if user:
+                if not user["is_active"]:
+                    raise AuthError("Tài khoản này đang bị vô hiệu hóa.")
+                user_id = user["id"]
+                role = user["role"]
+                if avatar_url and not user["avatar_url"]:
+                    cur.execute("UPDATE users SET avatar_url = ? WHERE id = ?", (avatar_url, user_id))
+                user_dict = {
+                    "id": user_id,
+                    "email": user["email"],
+                    "full_name": user["full_name"] or display_name,
+                    "avatar_url": avatar_url or user["avatar_url"],
+                    "role": role,
+                }
+            else:
+                user_id = f"usr_{uuid.uuid4().hex[:12]}"
+                random_pw_hash = cls.hash_password(secrets.token_urlsafe(24))
+                role = "admin"
+                cur.execute("""
+                    INSERT INTO users (id, email, password_hash, full_name, avatar_url, role, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                """, (user_id, email_clean, random_pw_hash, display_name, avatar_url, role))
+
+                ws_id = f"ws_{uuid.uuid4().hex[:10]}"
+                ws_name = (
+                    f"Doanh nghiệp — {display_name}"
+                    if account_mode == "business"
+                    else f"Không gian cá nhân — {display_name}"
+                )
+                ws_slug = f"{account_mode}-{uuid.uuid4().hex[:8]}"
+                invite_code = f"VNE-{secrets.token_hex(3).upper()}"
+                settings_json = json.dumps({"account_mode": account_mode}, ensure_ascii=False)
+                cur.execute("""
+                    INSERT INTO workspaces (id, name, slug, description, owner_id, settings_json, invite_code)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    ws_id,
+                    ws_name,
+                    ws_slug,
+                    "Khởi tạo tự động qua Google Sign-In",
+                    user_id,
+                    settings_json,
+                    invite_code,
+                ))
+                cur.execute("""
+                    INSERT INTO workspace_members (workspace_id, user_id, role)
+                    VALUES (?, ?, ?)
+                """, (ws_id, user_id, "admin"))
+
+                user_dict = {
+                    "id": user_id,
+                    "email": email_clean,
+                    "full_name": display_name,
+                    "avatar_url": avatar_url,
+                    "role": role,
+                }
+
+        session_info = cls.create_session(user_dict["id"], ip_address, user_agent)
+        return {
+            "user": user_dict,
+            "account_mode": account_mode,
+            "token": session_info["token"],
+            "csrf_token": session_info["csrf_token"],
+            "expires_at": session_info["expires_at"],
+        }
+
+    @classmethod
     def register_user(cls, full_name: str, email: str, password: str, invite_code: str, ip_address: str = "") -> Dict[str, Any]:
         """
         Enterprise onboarding: Register a new user into a workspace using its Enterprise Invite Code.
