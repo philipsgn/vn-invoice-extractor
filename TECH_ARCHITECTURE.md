@@ -1,7 +1,7 @@
 # Technical Architecture — VNExtract
 
-> **Trạng thái**: Đã triển khai và nghiệm thu mốc ổn định `v2.0.1` (`4480779`, ADR-038); đang mở rộng **`v3.0-dev` Cloud Split** theo ADR-039 (**đã xong Stage 1 Dual-Backend DB & Stage 2 Supabase Storage / Direct Signed Upload**; **Stages 3–4 đã lên kế hoạch, chưa triển khai**).
-> **Kiến trúc lõi**: Local-first Modular Monolith (mặc định SQLite WAL + Local CAS) & Dual-Backend (`DATABASE_URL` → Supabase PostgreSQL; `SUPABASE_URL` → Supabase Storage REST).
+> **Trạng thái**: Đã triển khai và nghiệm thu mốc ổn định `v2.0.1` (`4480779`, ADR-038); đang mở rộng **`v3.0-dev` Cloud Split** theo ADR-039 (**đã xong Stage 1 Dual-Backend DB, Stage 2 Supabase Storage / Direct Signed Upload & Stage 3 Stateless HF AI Worker + HMAC Callback**; **Stage 4 đã lên kế hoạch, chưa triển khai**).
+> **Kiến trúc lõi**: Local-first Modular Monolith (mặc định SQLite WAL + Local CAS) & Dual-Backend (`DATABASE_URL` → Supabase PostgreSQL; `SUPABASE_URL` → Supabase Storage REST; `AI_WORKER_URL` → Stateless HF AI Worker `202` + HMAC callback).
 > **Cấu hình máy đích cục bộ**: Intel Core i3 (2 Cores, 4 Threads), 8GB RAM (trống khả dụng ~1GB).
 
 ---
@@ -91,15 +91,15 @@ flowchart TB
     RAG_SVC --> DB
 ```
 
-### 2.1. Kiến trúc Dual-Backend (Stages 1–2 — Đã triển khai) & Đích đến v3 Cloud Split (Stages 3–4 — Đã lên kế hoạch, chưa triển khai, ADR-039)
+### 2.1. Kiến trúc Dual-Backend (Stages 1–3 — Đã triển khai) & Đích đến v3 Cloud Split (Stage 4 — Đã lên kế hoạch, chưa triển khai, ADR-039)
 
-- **Đã triển khai trên `main` (`v3.0-dev` Stages 1–2)**:
+- **Đã triển khai trên `main` (`v3.0-dev` Stages 1–3)**:
   - **Stage 1 (DB)**: `src/database.py` đóng vai trò lớp trừu tượng Dual-Backend (`SQLite WAL` ↔ `Supabase PostgreSQL` qua `DATABASE_URL`), cung cấp `_HybridRow(dict)`, trình dịch SQL an toàn quote/comment (`translate_sql_for_postgres`), khóa giao dịch di động (`begin_write_lock` → `BEGIN IMMEDIATE` / `pg_advisory_xact_lock(hashtext(?))`), và `table_exists()`. Toàn bộ truy vấn đặc thù SQLite trong `rule_pack.py`, `evidence_store.py` (`pg_tsvector` + `jsonb_array_elements`), `workslop_service.py`, `three_way_matcher.py`, `document_service.py`, `dashboard_service.py`, `vector_store.py`, và xử lý `TIMESTAMPTZ` trong `auth_service.py` đã hỗ trợ chạy song song hai backend mà không thay đổi logic/ngưỡng Rule Pack 2026 hay Workslop Guard.
   - **Stage 2 (Storage)**: `src/services/storage.py` (REST nhẹ qua `urllib.request`), `document_service.py` (`register_preuploaded_document`, `find_existing_by_hash`, `count_references_to_path`), `export_service.py` (`save_export_file`, `resolve_batch_download`), `orchestrator.py` (`StorageService.read_bytes`), `workslop_service.py` (`compute_document_page_count` từ PDF bytes), `blueprints/documents.py` (`upload-config`, `upload-url`, `upload-complete`, `302` signed URL `/file` + render trang PDF/ảnh `/preview?page=N`), `blueprints/exports.py`, và frontend `static/js/direct_upload.js` (`explorer.html` / `explorer.js`).
-  - *Giới hạn hiện hành của Stages 1–2*: Hai helper cache phụ độc lập (`src/services/duplicate_detector.py`, `src/services/mst_lookup.py`) vẫn tự mở tệp SQLite cục bộ riêng, và pipeline OCR/LayoutLMv3 vẫn chạy trong cùng tiến trình Flask — phạm vi này thuộc Stages 3–4.
-- **Lộ trình Stages 3–4 đã lên kế hoạch, chưa triển khai (`deploy/V3_CLOUD_SPLIT_GUIDE.md`)**:
-  - **Stage 3**: Stateless Hugging Face ZeroGPU AI Worker (OCR + LayoutLMv3 + E5) xử lý bất đồng bộ (`202 Accepted`) + HMAC webhook callback.
-  - **Stage 4**: Vercel Lightweight Python Serverless entrypoint (`api/index.py`, `vercel.json`, requirements gọn nhẹ) + cô lập cache phụ & Smoke/E2E checklist $0/tháng.
+  - **Stage 3 (Stateless Remote AI Worker)**: `src/jobs/remote_worker.py` (ký/xác thực HMAC-SHA256 replay window `±300s`, HTTP `202` dispatch client, runner Zero-DB), `PipelineOrchestrator.extract_stateless_bytes` & `apply_remote_extraction_result`, `PersistentJobQueue` tự tắt local thread khi đặt `AI_WORKER_URL` + `AI_WORKER_SECRET` (fail-safe không chạy OCR nặng trên Web App), `/api/v1/jobs/<job_id>/callback` (HMAC + idempotent), và 2 route FastAPI `/api/v1/worker/health` + `/api/v1/worker/extract` (`202 Accepted`) trên `deploy/hf_space_app.py`.
+  - *Giới hạn hiện hành của Stages 1–3*: Hai helper cache phụ độc lập (`src/services/duplicate_detector.py`, `src/services/mst_lookup.py`) vẫn tự mở tệp SQLite cục bộ riêng, và gói cấu hình Vercel serverless (`api/index.py`, `vercel.json`, requirements gọn nhẹ) thuộc Stage 4.
+- **Lộ trình Stage 4 đã lên kế hoạch, chưa triển khai (`deploy/V3_CLOUD_SPLIT_GUIDE.md`)**:
+  - **Stage 4**: Vercel Lightweight Python Serverless entrypoint (`api/index.py`, `vercel.json`, requirements không chứa PyTorch) + cô lập cache phụ & Smoke/E2E checklist $0/tháng.
 
 ---
 

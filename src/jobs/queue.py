@@ -8,12 +8,20 @@ Features:
 - Progress (0-100) and stage reporting.
 - Sanitized error messages.
 """
+import json
 import time
 import uuid
 import logging
 import threading
 from typing import Optional, Dict, Any
 from src.database import get_db_cursor
+from src.jobs.remote_worker import (
+    dispatch_extraction_job,
+    get_app_public_url,
+    is_remote_worker_enabled,
+    sanitize_worker_error,
+)
+from src.services.storage import StorageService
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +44,25 @@ class PersistentJobQueue:
             return
         self._initialized = True
         self.stop_event = threading.Event()
-        self.recover_crashed_jobs()
-        if auto_start:
-            self.worker_thread = threading.Thread(target=self._worker_loop, daemon=True, name="persistent-job-worker")
-            self.worker_thread.start()
+        self.worker_thread = None
+        if not is_remote_worker_enabled():
+            self.recover_crashed_jobs()
+            if auto_start:
+                self.worker_thread = threading.Thread(
+                    target=self._worker_loop, daemon=True, name="persistent-job-worker"
+                )
+                self.worker_thread.start()
+
+    @classmethod
+    def reset_instance(cls):
+        """Reset singleton instance cleanly (primarily for unit tests toggling worker mode)."""
+        with cls._lock:
+            if cls._instance is not None:
+                try:
+                    cls._instance.stop_event.set()
+                except Exception:
+                    pass
+                cls._instance = None
 
     def recover_crashed_jobs(self):
         """Reset any 'processing' jobs left over from previous crashes back to 'pending'."""
@@ -74,7 +97,78 @@ class PersistentJobQueue:
             """, (document_id,))
             
         logger.info("Enqueued job %s for document %s", job_id, document_id)
+
+        if is_remote_worker_enabled():
+            self._dispatch_to_remote_worker(job_id, workspace_id, document_id)
+
         return job_id
+
+    def _dispatch_to_remote_worker(self, job_id: str, workspace_id: str, document_id: str) -> None:
+        """Dispatch job over HTTPS+HMAC to stateless HF AI Worker (fails safely without local OCR)."""
+        try:
+            with get_db_cursor(commit=False) as cur:
+                cur.execute(
+                    "SELECT filename, file_path FROM documents WHERE id = ? AND workspace_id = ?",
+                    (document_id, workspace_id),
+                )
+                doc_row = cur.fetchone()
+                if not doc_row:
+                    raise RuntimeError("Tài liệu không tồn tại trong workspace để gửi AI Worker.")
+
+                enable_cloud_ai = False
+                cur.execute("SELECT settings_json FROM workspaces WHERE id = ?", (workspace_id,))
+                ws_row = cur.fetchone()
+                if ws_row and ws_row["settings_json"]:
+                    try:
+                        ws_settings = json.loads(ws_row["settings_json"])
+                        if isinstance(ws_settings, dict):
+                            enable_cloud_ai = bool(ws_settings.get("enable_cloud_ai", False))
+                    except Exception:
+                        enable_cloud_ai = False
+
+            file_path = str(doc_row["file_path"] or "")
+            if not StorageService.is_remote_uri(file_path):
+                raise RuntimeError("Remote AI Worker yêu cầu tệp đã lưu trên Supabase Storage.")
+
+            file_download_url = StorageService.create_signed_download_url(file_path, expires_in=600)
+            app_url = get_app_public_url()
+            callback_url = f"{app_url}/api/v1/jobs/{job_id}/callback" if app_url else ""
+
+            dispatch_extraction_job(
+                job_id=job_id,
+                workspace_id=workspace_id,
+                document_id=document_id,
+                filename=str(doc_row["filename"] or "document"),
+                file_download_url=file_download_url,
+                callback_url=callback_url,
+                enable_cloud_ai=enable_cloud_ai,
+            )
+
+            with get_db_cursor(commit=True) as cur:
+                cur.execute("""
+                    UPDATE jobs
+                    SET status = 'processing', attempts = 1, started_at = CURRENT_TIMESTAMP,
+                        progress = 15, stage = 'dispatched_to_remote_worker'
+                    WHERE id = ?
+                """, (job_id,))
+                cur.execute("""
+                    UPDATE documents SET status = 'processing', updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND workspace_id = ? AND status IN ('uploaded', 'queued', 'failed')
+                """, (document_id, workspace_id))
+
+        except Exception as exc:
+            err_msg = sanitize_worker_error(str(exc))
+            logger.error("Remote dispatch failed for job %s: %s", job_id, err_msg)
+            with get_db_cursor(commit=True) as cur:
+                cur.execute("""
+                    UPDATE jobs
+                    SET status = 'failed', stage = 'dispatch_failed', error_message = ?, completed_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                """, (err_msg, job_id))
+                cur.execute("""
+                    UPDATE documents SET status = 'failed', updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND workspace_id = ? AND status IN ('uploaded', 'queued', 'processing', 'failed')
+                """, (document_id, workspace_id))
 
     def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
         """Fetch job status without exposing internal stack traces."""
@@ -106,6 +200,9 @@ class PersistentJobQueue:
     def _worker_loop(self):
         """Background single worker loop."""
         while not self.stop_event.is_set():
+            if is_remote_worker_enabled():
+                time.sleep(1.0)
+                continue
             job = self._fetch_next_pending_job()
             if not job:
                 time.sleep(1.0)

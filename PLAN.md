@@ -144,8 +144,13 @@ gantt
   - [x] Tạo `inference/web_app/static/js/direct_upload.js` tính SHA-256 trên trình duyệt qua Web Crypto và nối vào `base.html`, `explorer.html`, `explorer.js` (tự động fallback multipart khi chạy local).
   - [x] Bổ sung bộ kiểm thử offline `tests/test_v3_supabase_storage.py` (6 tests) và `tests/e2e_mvp2b/js_direct_upload.test.mjs` (4 tests); đóng dứt điểm điểm P2 câu chữ Stage 1 trên toàn bộ tài liệu.
 
-- [ ] **Prompt 19–20: VNExtract v3 Cloud Split Stages 3–4 (Đã lên kế hoạch — Chưa triển khai)**:
-  - [ ] **Stage 3**: Tách Stateless HF ZeroGPU AI Worker + Async Job dispatch (`202`) & HMAC webhook callback.
+- [x] **Prompt 19: VNExtract v3 Stage 3 — Stateless HF ZeroGPU AI Worker, Async `202` Dispatch & HMAC-SHA256 Callback (ADR-039, 2026-12-03)**:
+  - [x] Tạo `src/jobs/remote_worker.py` (chuẩn stdlib: ký/xác thực `X-VNExtract-Timestamp` + `X-VNExtract-Signature` HMAC-SHA256 chống replay `±300s`, dispatch HTTP `202`, tải file streaming giới hạn `max_bytes`, chạy stateless runner Zero-DB & gửi callback).
+  - [x] Tách `extract_stateless_bytes()` và `apply_remote_extraction_result()` trong `src/pipeline/orchestrator.py` để HF Worker không đụng DB trong khi Web App vẫn chạy đủ Rule Pack 2026, Semantic Verifier, Data Analyst và KB indexing.
+  - [x] Đấu nối `PersistentJobQueue` (`src/jobs/queue.py`) tự tắt worker thread cục bộ và dispatch sang `AI_WORKER_URL` (fail-safe sang `failed` khi lỗi mạng), mở `/api/v1/jobs/<job_id>/callback` (bỏ qua auth session để kiểm tra HMAC + tenant + idempotent) và mount `/api/v1/worker/health` + `/api/v1/worker/extract` (`202`) trên `deploy/hf_space_app.py`.
+  - [x] Bổ sung `tests/test_v3_remote_worker.py` (4 tests HMAC, dispatch fail-safe, callback idempotency & TT78 XML end-to-end).
+
+- [ ] **Prompt 20: VNExtract v3 Cloud Split Stage 4 (Đã lên kế hoạch — Chưa triển khai)**:
   - [ ] **Stage 4**: Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`), tách cô lập helper cache SQLite phụ (`duplicate_detector.py`, `mst_lookup.py`), và Smoke/E2E checklist $0/tháng.
 
 ---
@@ -160,7 +165,7 @@ gantt
 | **Tài nguyên Bộ nhớ (Peak RAM)** | $\le 2048$ MB | **$253.9$ MB** (Load test) / **$21.4$ MB** (Idle) | ✅ Tiết kiệm RAM |
 | **Tỷ lệ Lỗi Hệ thống (500 Error)** | $0\%$ Unhandled | **$0\%$ (100% bắt qua error handler)** | ✅ Đạt chuẩn |
 | **Khả năng Phục hồi sau Sự cố** | Tự động khôi phục | **$100\%$ job processing $\rightarrow$ pending** | ✅ Đạt chuẩn |
-| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **235 pytest, 23 Node JS tests** (19 DOM E2E + 4 Direct Upload, Python 3.10.11, 29 bảng Dual-Backend) | ✅ Đạt chuẩn |
+| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **239 pytest, 23 Node JS tests** (19 DOM E2E + 4 Direct Upload, Python 3.10.11, 29 bảng Dual-Backend) | ✅ Đạt chuẩn |
 | **Khóa Xuất khẩu Zero-Trust** | $100\%$ draft blocked | **$100\%$ chặn xuất hóa đơn chưa duyệt** | ✅ Đạt chuẩn |
 
 ---
@@ -194,7 +199,7 @@ gantt
 - [x] **MVP 2B & Blind Held-Out v2.2 (`afb4830`, GO)** — Inspector chuyển tài liệu và hiển thị ô bảng nguồn theo snapshot. FactBench mini gồm 12 kịch bản / 39 claims (`Macro-F1 = 0.947531`, `Peak RSS = 179.91 MiB`). Tập mở rộng 120 kịch bản đạt `Macro-F1 = 1.000000` (BM25 full). Tập khóa **Blind Held-Out v2.2** (`0509291` / `afb4830`, 40 template độc lập) đạt `Precision = 1.000000` và `Localization = 1.000000`, `19/19` Node DOM và `214+` pytest.
 - [x] **MVP 3 (`c9f7f6a`, GO)** — 3-Way Match khóa số dư (`BEGIN IMMEDIATE`), nguồn và phiên bản; nối Rule Pack 2026 (`remaining_po_vnd` loại trừ `conflict`); `15/15` tests tại `tests/test_three_way_match.py`; migration `0012` giữ schema ở 29 bảng.
 - [x] **Release `v2.0.1` (`4480779`, ADR-038)** — Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034; các cổng phát hành dựa trên benchmark held-out, Docker/VPS persistent storage và QA sản phẩm.
-- [x] **VNExtract v3 Cloud Split — Stages 1–2 (`v3.0-dev`, ADR-039)** — Hoàn tất **Stage 1** (Dual-Backend DB Adapter `src/database.py`, schema 29 bảng PostgreSQL `migrations_pg/0001_v3_postgres_full.sql`, port SQL di động) và **Stage 2** (`StorageService` Supabase REST + Direct Signed Upload API + `ExportService` + `direct_upload.js`, **235 pytest + 23 Node JS tests** xanh); chờ Codex GO trước khi sang Stage 3.
-- [ ] **VNExtract v3 Cloud Split — Stages 3–4 (Đã lên kế hoạch, chưa triển khai, ADR-039)** — Stage 3 (Stateless HF ZeroGPU AI Worker + HMAC callback), Stage 4 (Vercel Lightweight Flask Entrypoint & E2E $0/tháng).
+- [x] **VNExtract v3 Cloud Split — Stages 1–3 (`v3.0-dev`, ADR-039)** — Hoàn tất **Stage 1** (Dual-Backend DB Adapter), **Stage 2** (`StorageService` Supabase REST + Direct Signed Upload + `direct_upload.js`), và **Stage 3** (`remote_worker.py` + async `202` dispatch + HMAC callback + FastAPI worker routes trên `deploy/hf_space_app.py`, **239 pytest + 23 Node JS tests** xanh); chờ Codex GO trước khi sang Stage 4.
+- [ ] **VNExtract v3 Cloud Split — Stage 4 (Đã lên kế hoạch, chưa triển khai, ADR-039)** — Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`), cô lập cache phụ & E2E $0/tháng.
 
 [Lịch theo tuần, Sprint tăng tốc 7 ngày và các tiêu chí nghiệm thu](docs/workspace/MASTER_PLAN_2026_2027.md).

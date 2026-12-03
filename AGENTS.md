@@ -1,6 +1,6 @@
 # AGENTS.md — VNExtract Agent Guidelines & Context Lock
 
-> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` release baseline · `v3.0-dev` đã xong Stages 1–2: Dual-Backend DB & Supabase Storage) — Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam, ưu tiên local-first và hỗ trợ mở rộng Cloud Split theo ADR-039.
+> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` release baseline · `v3.0-dev` đã xong Stages 1–3: Dual-Backend DB, Supabase Storage & Stateless HF AI Worker) — Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam, ưu tiên local-first và hỗ trợ mở rộng Cloud Split theo ADR-039.
 
 ---
 
@@ -36,6 +36,7 @@
   - Mặc định khi không đặt `DATABASE_URL` / `SUPABASE_URL`: vận hành bằng **SQLite (chế độ WAL - Write-Ahead Logging)** (`migrations/0001–0012`) kết hợp hệ thống tệp cục bộ (`filesystem` CAS).
   - Khi đặt `DATABASE_URL` (`postgres://` / `postgresql://`): chuyển sang **Supabase PostgreSQL** (`migrations_pg/0001_v3_postgres_full.sql`) thông qua Dual-Backend DB Adapter (`src/database.py`, ADR-039 Stage 1).
   - Khi đặt `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`: `StorageService` (`src/services/storage.py`, ADR-039 Stage 2) tự chuyển sang **Supabase Storage REST** (Direct Signed Upload từ trình duyệt qua `direct_upload.js`, lưu URI `supabase://<bucket>/...` ngay trên cột `file_path`, kiểm tra SHA-256/magic bytes/XXE/zip-bomb phía server và `302` signed download).
+  - Khi đặt `AI_WORKER_URL` + `AI_WORKER_SECRET`: `PersistentJobQueue` (`src/jobs/queue.py` & `src/jobs/remote_worker.py`, ADR-039 Stage 3) tắt worker loop cục bộ, đẩy job (`202`) kèm Signed URL sang **Stateless Zero-DB HF AI Worker** (`deploy/hf_space_app.py`) và nhận kết quả qua `/api/v1/jobs/<id>/callback` ký HMAC-SHA256 chống replay `±300s`.
   - **TUYỆT ĐỐI KHÔNG** đưa vào các dependency dịch vụ nền nặng như: Redis, Celery, hoặc Elasticsearch (chế độ local nội bộ cũng không bắt buộc Docker).
   - **Quy tắc SQL di động bắt buộc trong `src/`**: Mọi thay đổi schema phải tạo migration song song cho cả `migrations/` và `migrations_pg/`. Cấm viết trực tiếp `BEGIN IMMEDIATE`, `INSERT OR`, `sqlite_master`, `json_each` / `json_extract`, hoặc `strftime(...)` trên truy vấn DB dùng chung — bắt buộc dùng `begin_write_lock()`, `table_exists()`, `ON CONFLICT ... DO ...`, hoặc nhánh tường minh `if is_postgres():`; mọi cột `TIMESTAMPTZ` đọc vào Python phải chuẩn hóa múi giờ an toàn. *(Hai helper cache cục bộ độc lập `duplicate_detector.py` và `mst_lookup.py` được khoanh vùng tách riêng ở Stage 4).*
 - **Regulation-Aware Rule Pack 2026 (ADR-030 — đã tích hợp, kiểm toán độc lập CONDITIONAL GO tại `src/rules/rule_pack.py`)**:
@@ -94,7 +95,7 @@
 | Agent Name | Trách nhiệm chính | Các file sở hữu & quản lý |
 | :--- | :--- | :--- |
 | **WorkspaceAgent** | Quản lý Workspace, Cây thư mục, Upload đa tệp & Direct Signed Upload (`Supabase Storage` / `local CAS`), Tenant Isolation, Hash-based Deduplication. | `src/services/workspace_service.py`, `folder_service.py`, `document_service.py`, `storage.py`, `blueprints/workspaces.py`, `folders.py`, `documents.py`, `templates/workspaces/explorer.html`, `static/js/explorer.js`, `static/js/direct_upload.js` |
-| **JobPipelineAgent** | Quản lý Hàng đợi Job SQLite WAL, Classifier PyMuPDF, Orchestrator điều phối BaseExtractor, Rule Engine. | `src/jobs/queue.py`, `src/pipeline/orchestrator.py`, `classifier.py`, `src/ingestion/docx_handler.py`, `blueprints/jobs.py` |
+| **JobPipelineAgent** | Quản lý Hàng đợi Job (`local SQLite` hoặc `AI_WORKER_URL` dispatch `202` + HMAC callback Zero-DB `hf_space_app.py`), Classifier PyMuPDF, Orchestrator `extract_stateless_bytes`, Rule Engine. | `src/jobs/queue.py`, `src/jobs/remote_worker.py`, `src/pipeline/orchestrator.py`, `classifier.py`, `src/ingestion/docx_handler.py`, `blueprints/jobs.py`, `deploy/hf_space_app.py` |
 | **ReviewAuditAgent** | Màn hình Split-View Inspector, Optimistic Locking (versioning), Focus Pulse BBox, Audit Logging. | `src/services/review_service.py`, `audit_service.py`, `blueprints/extractions.py`, `templates/workspaces/inspector.html`, `static/js/inspector.js`, `static/js/evidence_navigation.js` |
 | **ReconciliationAgent** | Đối soát 3 lớp và Đối soát 3 bên (3-Way Match: PO/Hợp đồng ↔ Hóa đơn ↔ Phân bổ thanh toán sao kê/UNC nối Rule Pack 2026). | `src/reconcile/internal_checks.py`, `duplicates.py`, `bank_matcher.py`, `three_way_matcher.py`, `blueprints/reconcile.py`, `templates/reconcile.html` |
 | **VerificationGuardAgent** | Rule Pack và SP27AI28 Workslop Guard: phiên bản pháp lý, bằng chứng, claim và nghiệm thu benchmark. | `src/rules/rule_pack.py`, `src/verification/*`, `blueprints/verification.py`, `scripts/eval_workplace_factbench.py`, `data/benchmarks/workplace_factbench_vn_mini/`. Phối hợp với ReviewAuditAgent và RAGCopilotAgent. |

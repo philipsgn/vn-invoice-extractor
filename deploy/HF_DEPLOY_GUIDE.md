@@ -39,6 +39,7 @@ Trong **Settings → Variables and secrets**, đặt:
 - `VNEXTRACT_AUTO_SEED` = `0` cho production; chỉ đặt `1` cho Space demo mới cần dữ liệu mẫu
 - `VNEXTRACT_DATA_DIR` = `/data/vnextract`
 - `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE` = `1` trên host production có local persistent volume; app sẽ dừng nếu đường dẫn DB/tệp không nằm trên volume local có thể ghi
+- `AI_WORKER_SECRET` (tùy chọn cho **v3 Stage 3 Stateless AI Worker**, **KHÔNG** đặt `DATABASE_URL` hay `SUPABASE_SERVICE_ROLE_KEY` trên HF Space): khóa HMAC-SHA256 dùng chung với Web App để kích hoạt `/api/v1/worker/health` và `/api/v1/worker/extract`
 - `GEMINI_API_KEY` chỉ khi workspace chủ động bật tính năng cloud
 
 Entrypoint tự giới hạn PyTorch ở 2 luồng và dùng ZeroGPU cho inference. Không khai báo các biến môi trường hệ thống dành riêng cho Space như `OMP_NUM_THREADS` trong Settings.
@@ -66,4 +67,4 @@ Trong GitHub repository, vào **Settings → Pages → Build and deployment → 
 ZeroGPU là accelerator cho app Gradio; nó không cung cấp persistent local disk. Giữ Space miễn phí ở chế độ Live Demo công khai (`VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=0`, không chứa chứng từ khách hàng). Với Production bền vững cho SQLite WAL trên một máy chủ có local SSD volume (`VNEXTRACT_DATA_DIR=/data/vnextract` + `VNEXTRACT_REQUIRE_PERSISTENT_STORAGE=1`), triển khai theo [`docker-compose.prod.yml`](../docker-compose.prod.yml) và [`VPS_DEPLOY_GUIDE.md`](VPS_DEPLOY_GUIDE.md).
 
 > [!NOTE]
-> Trong lộ trình **VNExtract v3 Cloud Split ($0/tháng, ADR-039)** (**Stages 1–2** DB & Storage đã xong trên `main`; **Stages 3–4 đã lên kế hoạch, chưa triển khai**), ZeroGPU Space dự kiến chỉ đảm nhận vai trò **Stateless AI Worker** ở Stages 3–4 (không lưu DB hay tệp chứng từ lâu dài). Xem [`V3_CLOUD_SPLIT_GUIDE.md`](V3_CLOUD_SPLIT_GUIDE.md).
+> Trong lộ trình **VNExtract v3 Cloud Split ($0/tháng, ADR-039)** (**Stages 1–3** Dual-Backend DB, Supabase Storage & Stateless AI Worker đã xong trên `main`; **Stage 4 đã lên kế hoạch, chưa triển khai**), `deploy/hf_space_app.py` đã gắn sẵn các route worker nhẹ `/api/v1/worker/health` và `/api/v1/worker/extract` (`202 Accepted` + HMAC-SHA256 callback, chạy Zero-DB không lưu DB hay tệp chứng từ lâu dài), đồng thời giữ nguyên demo Gradio tại `/_zerogpu`. Xem [`V3_CLOUD_SPLIT_GUIDE.md`](V3_CLOUD_SPLIT_GUIDE.md).

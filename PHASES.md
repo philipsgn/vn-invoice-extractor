@@ -111,7 +111,7 @@ graph TD
 5. 🚧 **VNExtract v3 Cloud Split (`v3.0-dev`, ADR-039)** — Lộ trình triển khai $0/tháng trên `main`:
    - ✅ **Stage 1**: Hoàn thành Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), port toàn bộ truy vấn SQL & `test_v3_postgres_compat.py`.
    - ✅ **Stage 2**: Hoàn thành Dual-Backend `StorageService` (Supabase Storage REST nhẹ + fallback local CAS), Direct Signed Upload API (`upload-config`, `upload-url`, `upload-complete`), phục vụ `/file`, `/preview` & `ExportService`, cùng frontend `direct_upload.js` + `test_v3_supabase_storage.py` & `js_direct_upload.test.mjs`.
-   - ⏳ **Stage 3**: Đã lên kế hoạch, chưa triển khai — Stateless HF ZeroGPU AI Worker + Async `202` & HMAC callback.
+   - ✅ **Stage 3**: Hoàn thành Stateless Zero-DB HF AI Worker (`src/jobs/remote_worker.py`), `PipelineOrchestrator.extract_stateless_bytes` & `apply_remote_extraction_result`, `PersistentJobQueue` async `202` dispatch + HMAC callback `/api/v1/jobs/<id>/callback`, FastAPI routes `/api/v1/worker/*` trên `deploy/hf_space_app.py`, và `tests/test_v3_remote_worker.py`.
    - ⏳ **Stage 4**: Đã lên kế hoạch, chưa triển khai — Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`) & Smoke/E2E checklist.
 
 Lịch theo tuần, lộ trình v3 và cổng nghiệm thu ở [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md) và [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](deploy/V3_CLOUD_SPLIT_GUIDE.md).

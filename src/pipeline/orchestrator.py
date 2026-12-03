@@ -19,7 +19,7 @@ import json
 import uuid
 import logging
 from pathlib import Path
-from typing import Dict, Any, Callable, Optional
+from typing import Dict, Any, Callable, List, Optional
 
 from src.database import get_db_cursor
 from src.services.storage import StorageService
@@ -119,234 +119,327 @@ class PipelineOrchestrator:
 
         file_bytes = StorageService.read_bytes(doc["file_path"])
         filename = doc["filename"]
+        workspace_id = doc["workspace_id"]
 
         try:
-            # 1. Classification
-            if progress_cb: progress_cb(job_id, 15, "1. Phân loại cấu trúc tài liệu...")
-            doc_type, page_count = DocumentClassifier.classify(filename, file_bytes)
-            
-            with get_db_cursor(commit=True) as cur:
-                cur.execute("UPDATE documents SET doc_type = ?, page_count = ? WHERE id = ?", (doc_type, page_count, document_id))
-
-            # 2. Branch Routing
-            extraction_result = {}
-            line_items_list = []
-            validations_list = []
-
-            if doc_type == "invoice_xml_hddt":
-                if progress_cb: progress_cb(job_id, 50, "2. Đọc chuẩn dữ liệu Hóa đơn điện tử XML Tổng cục Thuế...")
-                xml_inv = HDDTXMLParser().parse_bytes(file_bytes)
-                xml_json = xml_inv.to_invoice_json()
-                line_items_list = [
-                    {
-                        "line_no": idx + 1,
-                        "description": it.get("name") or "Hàng hóa/Dịch vụ",
-                        "unit": it.get("unit") or "ĐVT",
-                        "quantity": _safe_cast_to_numeric(it.get("quantity"), 1.0),
-                        "unit_price": _safe_cast_to_numeric(it.get("unit_price"), 0.0),
-                        "total_amount": _safe_cast_to_numeric(it.get("total") or it.get("total_before_tax"), 0.0),
-                    }
-                    for idx, it in enumerate(xml_json.get("line_items") or [])
-                ]
-                net_amt = _safe_cast_to_numeric(xml_json.get("total_amount_before_tax"), 0.0)
-                vat_amt = _safe_cast_to_numeric(xml_json.get("vat_amount"), 0.0)
-                total_amt = _safe_cast_to_numeric(xml_json.get("total_amount"), 0.0)
-                extraction_result = {
-                    "invoice_type": "HOA_DON_XML",
-                    "doc_category": "invoice_xml_hddt",
-                    "invoice_number": xml_json.get("invoice_number") or "",
-                    "invoice_series": xml_json.get("invoice_serial") or "",
-                    "invoice_date": xml_json.get("invoice_date") or "",
-                    "vendor_name": xml_json.get("seller_name") or "Đơn vị phát hành HĐĐT XML",
-                    "vendor_tax_id": xml_json.get("seller_mst") or "",
-                    "buyer_name": xml_json.get("buyer_name") or "",
-                    "buyer_tax_id": xml_json.get("buyer_mst") or "",
-                    "net_amount": net_amt,
-                    "vat_rate": f"{xml_json.get('vat_rate')}%" if xml_json.get("vat_rate") is not None else "",
-                    "vat_amount": vat_amt,
-                    "total_amount": total_amt,
-                    "confidence": 0.99,
-                    "raw_json": json.dumps(xml_json, ensure_ascii=False),
-                }
-                validations_list = cls._build_validations(
-                    {}, extraction_result, workspace_id=doc["workspace_id"], document_id=document_id
-                )
-
-            elif doc_type == "docx_knowledge":
-                if progress_cb: progress_cb(job_id, 50, "2. Phân tích cấu trúc văn bản DOCX doanh nghiệp...")
-                parsed_docx = DocxHandler.parse_docx(file_bytes)
-                full_text = parsed_docx.get("full_text", "")
-                table_lines = [
-                    " | ".join(cell for cell in row if cell)
-                    for tbl in parsed_docx.get("tables", [])
-                    for row in tbl.get("rows", [])
-                ]
-                combined_text = "\n".join([full_text] + table_lines).strip()
-                ent_cat = EnterpriseDocExtractor.detect_category(combined_text, filename)
-                if ent_cat:
-                    ent_res = EnterpriseDocExtractor().extract(combined_text, filename=filename, category=ent_cat)
-                    line_items_list = ent_res.get("line_items") or []
-                    extraction_result = {
-                        "invoice_type": ent_res.get("invoice_type", "HOP_DONG_BAO_GIA"),
-                        "doc_category": ent_cat,
-                        "invoice_number": ent_res.get("invoice_number", ""),
-                        "invoice_date": ent_res.get("invoice_date", ""),
-                        "vendor_name": ent_res.get("vendor_name", ""),
-                        "vendor_tax_id": ent_res.get("vendor_tax_id", ""),
-                        "buyer_name": ent_res.get("buyer_name", ""),
-                        "net_amount": _safe_cast_to_numeric(ent_res.get("net_amount"), 0.0),
-                        "vat_rate": "",
-                        "vat_amount": _safe_cast_to_numeric(ent_res.get("vat_amount"), 0.0),
-                        "total_amount": _safe_cast_to_numeric(ent_res.get("total_amount"), 0.0),
-                        "confidence": 0.92,
-                        "raw_json": json.dumps(ent_res, ensure_ascii=False),
-                    }
-                    validations_list = cls._build_validations(
-                    {}, extraction_result, workspace_id=doc["workspace_id"], document_id=document_id
-                )
-                else:
-                    extraction_result = {
-                        "invoice_type": "TAI_LIEU_NOI_BO",
-                        "doc_category": "docx_knowledge",
-                        "vendor_name": "Tài liệu / Quy chế nội bộ",
-                        "raw_json": json.dumps(parsed_docx, ensure_ascii=False)
-                    }
-
-            elif doc_type in ("pdf_knowledge", "enterprise_pdf"):
-                if progress_cb: progress_cb(job_id, 50, "2. Đọc nội dung văn bản PDF chuẩn doanh nghiệp...")
-                parsed_pdf = cls._parse_digital_pdf_text(file_bytes)
-                combined_text = parsed_pdf.get("full_text", "")
-                ent_cat = EnterpriseDocExtractor.detect_category(combined_text, filename)
-                if doc_type == "enterprise_pdf" and ent_cat:
-                    ent_res = EnterpriseDocExtractor().extract(combined_text, filename=filename, category=ent_cat)
-                    line_items_list = ent_res.get("line_items") or []
-                    extraction_result = {
-                        "invoice_type": ent_res.get("invoice_type", "HOP_DONG_BAO_GIA"),
-                        "doc_category": ent_cat,
-                        "invoice_number": ent_res.get("invoice_number", ""),
-                        "invoice_date": ent_res.get("invoice_date", ""),
-                        "vendor_name": ent_res.get("vendor_name", ""),
-                        "vendor_tax_id": ent_res.get("vendor_tax_id", ""),
-                        "buyer_name": ent_res.get("buyer_name", ""),
-                        "net_amount": _safe_cast_to_numeric(ent_res.get("net_amount"), 0.0),
-                        "vat_rate": "",
-                        "vat_amount": _safe_cast_to_numeric(ent_res.get("vat_amount"), 0.0),
-                        "total_amount": _safe_cast_to_numeric(ent_res.get("total_amount"), 0.0),
-                        "confidence": 0.92,
-                        "raw_json": json.dumps(ent_res, ensure_ascii=False),
-                    }
-                    validations_list = cls._build_validations(
-                    {}, extraction_result, workspace_id=doc["workspace_id"], document_id=document_id
-                )
-                else:
-                    extraction_result = {
-                        "invoice_type": "TAI_LIEU_NOI_BO",
-                        "doc_category": "pdf_knowledge",
-                        "vendor_name": "Tài liệu / Quy chế nội bộ",
-                        "raw_json": json.dumps(parsed_pdf, ensure_ascii=False),
-                    }
-
-            elif doc_type == "spreadsheet":
-                if progress_cb: progress_cb(job_id, 50, "2. Phân tích bảng tính Excel / CSV...")
-                extraction_result, line_items_list = cls._parse_spreadsheet(filename, file_bytes)
-
-            else:
-                # Invoice Image or PDF (requires Deep Learning Model Inference)
-                if progress_cb: progress_cb(job_id, 30, "2. Nhận diện văn bản & bảng biểu...")
-                
-                # Single inference worker lock to protect Core i3
-                with inference_lock:
-                    if progress_cb: progress_cb(job_id, 65, "3. Phân tích bố cục chứng từ & bóc tách trường dữ liệu...")
-                    from inference.web_app.app import run_full_pipeline, _flatten_result
-                    
-                    pipeline_res = run_full_pipeline(file_bytes, filename, logger, None, enable_cloud_ai=enable_cloud_ai)
-                    flat = _flatten_result(pipeline_res, filename)
-                    
-                    extraction_result = flat
-                    line_items_list = flat.get("line_items", [])
-                    
-                    if progress_cb: progress_cb(job_id, 80, "4. Kiểm toán đối chiếu Rule Pack 2026 (Luật 48/2024, NĐ 181/2025, NĐ 144/2026)...")
-                    audit_res = flat.get("audit_results", {})
-                    validations_list = cls._build_validations(
-                        audit_res, flat, workspace_id=doc["workspace_id"], document_id=document_id
-                    )
-
-            # 3. Chạy Semantic Verifier, Data Analyst Narrative & Đánh giá 3 mức Badge Tin cậy
-            if progress_cb: progress_cb(job_id, 90, "5. Tổng hợp báo cáo Data Analyst & kiểm tra ngữ nghĩa...")
-            is_knowledge_doc = (
-                extraction_result.get("doc_category") in ("docx_knowledge", "pdf_knowledge")
-                or extraction_result.get("invoice_type") == "TAI_LIEU_NOI_BO"
+            extracted = cls.extract_stateless_bytes(
+                filename,
+                file_bytes,
+                enable_cloud_ai=enable_cloud_ai,
+                job_id=job_id,
+                progress_cb=progress_cb,
             )
-            if is_knowledge_doc:
-                semantic_audit = {}
-                analyst_report = generate_financial_audit_report({
-                    **extraction_result,
-                    "document_type": extraction_result.get("doc_category") or "docx_knowledge",
-                    "filename": filename,
-                    "line_items": line_items_list,
-                })
-            else:
-                verifier = get_semantic_verifier()
-                verifier_input = dict(extraction_result)
-                verifier_input["workspace_id"] = doc["workspace_id"]
-                verifier_input["document_id"] = document_id
-                semantic_audit = verifier.verify(verifier_input) or {}
-                analyst_input = dict(extraction_result)
-                analyst_input["workspace_id"] = doc["workspace_id"]
-                analyst_input["document_id"] = document_id
-                analyst_input["rule_evaluation"] = semantic_audit.get("rule_pack")
-                analyst_input["line_items"] = line_items_list
-                analyst_report = generate_financial_audit_report(analyst_input)
-            semantic_audit["analyst_summary"] = analyst_report.get("executive_summary", "")
-            semantic_audit["analyst_report"] = analyst_report
-            semantic_audit["doc_category"] = extraction_result.get("doc_category") or extraction_result.get("invoice_type", "")
-            semantic_audit["buyer_name"] = extraction_result.get("buyer_name", "")
-
-            # Also mirror analyst_summary & buyer_name inside raw_json for fast drawer loading
-            try:
-                raw_obj = json.loads(extraction_result.get("raw_json") or "{}")
-                if isinstance(raw_obj, dict):
-                    raw_obj["analyst_summary"] = analyst_report.get("executive_summary", "")
-                    raw_obj["analyst_report"] = analyst_report
-                    raw_obj["doc_category"] = semantic_audit["doc_category"]
-                    if extraction_result.get("buyer_name"):
-                        raw_obj.setdefault("buyer", {})
-                        if isinstance(raw_obj["buyer"], dict) and not raw_obj["buyer"].get("name"):
-                            raw_obj["buyer"]["name"] = {"value": extraction_result["buyer_name"], "confidence": 0.9}
-                    extraction_result["raw_json"] = json.dumps(raw_obj, default=str, ensure_ascii=False)
-            except Exception:
-                pass
-
-            if is_knowledge_doc:
-                confidence_summary = {
-                    "overall_tier": "NOT_APPLICABLE",
-                    "red_count": 0,
-                    "yellow_count": 0,
-                    "green_count": 0,
-                    "red_fields": [],
-                    "yellow_fields": [],
-                    "green_fields": [],
-                    "field_tiers": {},
-                }
-            else:
-                confidence_summary = cls._evaluate_3tier_confidences(extraction_result, validations_list, semantic_audit)
-
-            # 4. Store Extractions & Versioning
-            cls._save_extractions_to_db(
-                document_id,
-                extraction_result,
-                line_items_list,
-                validations_list,
-                semantic_audit=semantic_audit,
-                confidence_summary=confidence_summary
+            cls._finalize_and_persist_extraction(
+                workspace_id=workspace_id,
+                document_id=document_id,
+                filename=filename,
+                doc_type=extracted["doc_type"],
+                page_count=extracted["page_count"],
+                extraction_result=extracted["extraction"],
+                line_items_list=extracted["line_items"],
+                job_id=job_id,
+                progress_cb=progress_cb,
             )
-            if progress_cb: progress_cb(job_id, 100, "Hoàn tất trích xuất (Bản nháp sẵn sàng rà soát)!")
+            if progress_cb:
+                progress_cb(job_id, 100, "Hoàn tất trích xuất (Bản nháp sẵn sàng rà soát)!")
 
         finally:
             # Enforce clean cleanup and RAM monitoring
             gc.collect()
             ram_after = _get_ram_usage_mb()
             logger.info("[RAM POST] Job %s | RAM: %.1f MB (Delta: %+.1f MB)", job_id, ram_after, ram_after - ram_before)
+
+    @classmethod
+    def extract_stateless_bytes(
+        cls,
+        filename: str,
+        file_bytes: bytes,
+        *,
+        enable_cloud_ai: bool = False,
+        job_id: Optional[str] = None,
+        progress_cb: Optional[Callable[[str, int, str], None]] = None,
+    ) -> Dict[str, Any]:
+        """Classify and extract structured fields/items from raw bytes with ZERO database access."""
+        cb_id = job_id or "stateless"
+        if progress_cb:
+            progress_cb(cb_id, 15, "1. Phân loại cấu trúc tài liệu...")
+        doc_type, page_count = DocumentClassifier.classify(filename, file_bytes)
+
+        extraction_result: Dict[str, Any] = {}
+        line_items_list: List[Dict[str, Any]] = []
+
+        if doc_type == "invoice_xml_hddt":
+            if progress_cb:
+                progress_cb(cb_id, 50, "2. Đọc chuẩn dữ liệu Hóa đơn điện tử XML Tổng cục Thuế...")
+            xml_inv = HDDTXMLParser().parse_bytes(file_bytes)
+            xml_json = xml_inv.to_invoice_json()
+            line_items_list = [
+                {
+                    "line_no": idx + 1,
+                    "description": it.get("name") or "Hàng hóa/Dịch vụ",
+                    "unit": it.get("unit") or "ĐVT",
+                    "quantity": _safe_cast_to_numeric(it.get("quantity"), 1.0),
+                    "unit_price": _safe_cast_to_numeric(it.get("unit_price"), 0.0),
+                    "total_amount": _safe_cast_to_numeric(it.get("total") or it.get("total_before_tax"), 0.0),
+                }
+                for idx, it in enumerate(xml_json.get("line_items") or [])
+            ]
+            net_amt = _safe_cast_to_numeric(xml_json.get("total_amount_before_tax"), 0.0)
+            vat_amt = _safe_cast_to_numeric(xml_json.get("vat_amount"), 0.0)
+            total_amt = _safe_cast_to_numeric(xml_json.get("total_amount"), 0.0)
+            extraction_result = {
+                "invoice_type": "HOA_DON_XML",
+                "doc_category": "invoice_xml_hddt",
+                "invoice_number": xml_json.get("invoice_number") or "",
+                "invoice_series": xml_json.get("invoice_serial") or "",
+                "invoice_date": xml_json.get("invoice_date") or "",
+                "vendor_name": xml_json.get("seller_name") or "Đơn vị phát hành HĐĐT XML",
+                "vendor_tax_id": xml_json.get("seller_mst") or "",
+                "buyer_name": xml_json.get("buyer_name") or "",
+                "buyer_tax_id": xml_json.get("buyer_mst") or "",
+                "net_amount": net_amt,
+                "vat_rate": f"{xml_json.get('vat_rate')}%" if xml_json.get("vat_rate") is not None else "",
+                "vat_amount": vat_amt,
+                "total_amount": total_amt,
+                "confidence": 0.99,
+                "raw_json": json.dumps(xml_json, ensure_ascii=False),
+            }
+
+        elif doc_type == "docx_knowledge":
+            if progress_cb:
+                progress_cb(cb_id, 50, "2. Phân tích cấu trúc văn bản DOCX doanh nghiệp...")
+            parsed_docx = DocxHandler.parse_docx(file_bytes)
+            full_text = parsed_docx.get("full_text", "")
+            table_lines = [
+                " | ".join(cell for cell in row if cell)
+                for tbl in parsed_docx.get("tables", [])
+                for row in tbl.get("rows", [])
+            ]
+            combined_text = "\n".join([full_text] + table_lines).strip()
+            ent_cat = EnterpriseDocExtractor.detect_category(combined_text, filename)
+            if ent_cat:
+                ent_res = EnterpriseDocExtractor().extract(combined_text, filename=filename, category=ent_cat)
+                line_items_list = ent_res.get("line_items") or []
+                extraction_result = {
+                    "invoice_type": ent_res.get("invoice_type", "HOP_DONG_BAO_GIA"),
+                    "doc_category": ent_cat,
+                    "invoice_number": ent_res.get("invoice_number", ""),
+                    "invoice_date": ent_res.get("invoice_date", ""),
+                    "vendor_name": ent_res.get("vendor_name", ""),
+                    "vendor_tax_id": ent_res.get("vendor_tax_id", ""),
+                    "buyer_name": ent_res.get("buyer_name", ""),
+                    "net_amount": _safe_cast_to_numeric(ent_res.get("net_amount"), 0.0),
+                    "vat_rate": "",
+                    "vat_amount": _safe_cast_to_numeric(ent_res.get("vat_amount"), 0.0),
+                    "total_amount": _safe_cast_to_numeric(ent_res.get("total_amount"), 0.0),
+                    "confidence": 0.92,
+                    "raw_json": json.dumps(ent_res, ensure_ascii=False),
+                }
+            else:
+                extraction_result = {
+                    "invoice_type": "TAI_LIEU_NOI_BO",
+                    "doc_category": "docx_knowledge",
+                    "vendor_name": "Tài liệu / Quy chế nội bộ",
+                    "raw_json": json.dumps(parsed_docx, ensure_ascii=False),
+                }
+
+        elif doc_type in ("pdf_knowledge", "enterprise_pdf"):
+            if progress_cb:
+                progress_cb(cb_id, 50, "2. Đọc nội dung văn bản PDF chuẩn doanh nghiệp...")
+            parsed_pdf = cls._parse_digital_pdf_text(file_bytes)
+            combined_text = parsed_pdf.get("full_text", "")
+            ent_cat = EnterpriseDocExtractor.detect_category(combined_text, filename)
+            if doc_type == "enterprise_pdf" and ent_cat:
+                ent_res = EnterpriseDocExtractor().extract(combined_text, filename=filename, category=ent_cat)
+                line_items_list = ent_res.get("line_items") or []
+                extraction_result = {
+                    "invoice_type": ent_res.get("invoice_type", "HOP_DONG_BAO_GIA"),
+                    "doc_category": ent_cat,
+                    "invoice_number": ent_res.get("invoice_number", ""),
+                    "invoice_date": ent_res.get("invoice_date", ""),
+                    "vendor_name": ent_res.get("vendor_name", ""),
+                    "vendor_tax_id": ent_res.get("vendor_tax_id", ""),
+                    "buyer_name": ent_res.get("buyer_name", ""),
+                    "net_amount": _safe_cast_to_numeric(ent_res.get("net_amount"), 0.0),
+                    "vat_rate": "",
+                    "vat_amount": _safe_cast_to_numeric(ent_res.get("vat_amount"), 0.0),
+                    "total_amount": _safe_cast_to_numeric(ent_res.get("total_amount"), 0.0),
+                    "confidence": 0.92,
+                    "raw_json": json.dumps(ent_res, ensure_ascii=False),
+                }
+            else:
+                extraction_result = {
+                    "invoice_type": "TAI_LIEU_NOI_BO",
+                    "doc_category": "pdf_knowledge",
+                    "vendor_name": "Tài liệu / Quy chế nội bộ",
+                    "raw_json": json.dumps(parsed_pdf, ensure_ascii=False),
+                }
+
+        elif doc_type == "spreadsheet":
+            if progress_cb:
+                progress_cb(cb_id, 50, "2. Phân tích bảng tính Excel / CSV...")
+            extraction_result, line_items_list = cls._parse_spreadsheet(filename, file_bytes)
+
+        else:
+            if progress_cb:
+                progress_cb(cb_id, 30, "2. Nhận diện văn bản & bảng biểu...")
+            with inference_lock:
+                if progress_cb:
+                    progress_cb(cb_id, 65, "3. Phân tích bố cục chứng từ & bóc tách trường dữ liệu...")
+                from inference.web_app.app import run_full_pipeline, _flatten_result
+
+                pipeline_res = run_full_pipeline(file_bytes, filename, logger, None, enable_cloud_ai=enable_cloud_ai)
+                flat = _flatten_result(pipeline_res, filename)
+                extraction_result = flat
+                line_items_list = flat.get("line_items", [])
+                if progress_cb:
+                    progress_cb(cb_id, 80, "4. Kiểm toán đối chiếu Rule Pack 2026 (Luật 48/2024, NĐ 181/2025, NĐ 144/2026)...")
+
+        return {
+            "doc_type": doc_type,
+            "page_count": page_count,
+            "extraction": extraction_result,
+            "line_items": line_items_list,
+        }
+
+    @classmethod
+    def _finalize_and_persist_extraction(
+        cls,
+        *,
+        workspace_id: str,
+        document_id: str,
+        filename: str,
+        doc_type: str,
+        page_count: int,
+        extraction_result: Dict[str, Any],
+        line_items_list: List[Dict[str, Any]],
+        job_id: Optional[str] = None,
+        progress_cb: Optional[Callable[[str, int, str], None]] = None,
+    ) -> Dict[str, Any]:
+        """Run Rule Pack 2026 validations, Semantic Verifier, Data Analyst & save to DB."""
+        with get_db_cursor(commit=True) as cur:
+            cur.execute(
+                "UPDATE documents SET doc_type = ?, page_count = ? WHERE id = ? AND workspace_id = ?",
+                (doc_type, int(page_count or 1), document_id, workspace_id),
+            )
+
+        ext_copy = dict(extraction_result or {})
+        items_copy = list(line_items_list or [])
+        is_knowledge_doc = (
+            ext_copy.get("doc_category") in ("docx_knowledge", "pdf_knowledge")
+            or ext_copy.get("invoice_type") == "TAI_LIEU_NOI_BO"
+        )
+
+        validations_list: List[Dict[str, Any]] = []
+        if not is_knowledge_doc and doc_type != "spreadsheet":
+            audit_res = ext_copy.get("audit_results") or {}
+            validations_list = cls._build_validations(
+                audit_res, ext_copy, workspace_id=workspace_id, document_id=document_id
+            )
+
+        if progress_cb and job_id:
+            progress_cb(job_id, 90, "5. Tổng hợp báo cáo Data Analyst & kiểm tra ngữ nghĩa...")
+
+        if is_knowledge_doc:
+            semantic_audit = {}
+            analyst_report = generate_financial_audit_report({
+                **ext_copy,
+                "document_type": ext_copy.get("doc_category") or "docx_knowledge",
+                "filename": filename,
+                "line_items": items_copy,
+            })
+        else:
+            verifier = get_semantic_verifier()
+            verifier_input = dict(ext_copy)
+            verifier_input["workspace_id"] = workspace_id
+            verifier_input["document_id"] = document_id
+            semantic_audit = verifier.verify(verifier_input) or {}
+            analyst_input = dict(ext_copy)
+            analyst_input["workspace_id"] = workspace_id
+            analyst_input["document_id"] = document_id
+            analyst_input["rule_evaluation"] = semantic_audit.get("rule_pack")
+            analyst_input["line_items"] = items_copy
+            analyst_report = generate_financial_audit_report(analyst_input)
+
+        semantic_audit["analyst_summary"] = analyst_report.get("executive_summary", "")
+        semantic_audit["analyst_report"] = analyst_report
+        semantic_audit["doc_category"] = ext_copy.get("doc_category") or ext_copy.get("invoice_type", "")
+        semantic_audit["buyer_name"] = ext_copy.get("buyer_name", "")
+
+        try:
+            raw_obj = json.loads(ext_copy.get("raw_json") or "{}")
+            if isinstance(raw_obj, dict):
+                raw_obj["analyst_summary"] = analyst_report.get("executive_summary", "")
+                raw_obj["analyst_report"] = analyst_report
+                raw_obj["doc_category"] = semantic_audit["doc_category"]
+                if ext_copy.get("buyer_name"):
+                    raw_obj.setdefault("buyer", {})
+                    if isinstance(raw_obj["buyer"], dict) and not raw_obj["buyer"].get("name"):
+                        raw_obj["buyer"]["name"] = {"value": ext_copy["buyer_name"], "confidence": 0.9}
+                ext_copy["raw_json"] = json.dumps(raw_obj, default=str, ensure_ascii=False)
+        except Exception:
+            pass
+
+        if is_knowledge_doc:
+            confidence_summary = {
+                "overall_tier": "NOT_APPLICABLE",
+                "red_count": 0,
+                "yellow_count": 0,
+                "green_count": 0,
+                "red_fields": [],
+                "yellow_fields": [],
+                "green_fields": [],
+                "field_tiers": {},
+            }
+        else:
+            confidence_summary = cls._evaluate_3tier_confidences(ext_copy, validations_list, semantic_audit)
+
+        cls._save_extractions_to_db(
+            document_id,
+            ext_copy,
+            items_copy,
+            validations_list,
+            semantic_audit=semantic_audit,
+            confidence_summary=confidence_summary,
+        )
+        return {
+            "doc_type": doc_type,
+            "page_count": int(page_count or 1),
+            "validations_count": len(validations_list),
+            "confidence_tier": confidence_summary.get("overall_tier"),
+        }
+
+    @classmethod
+    def apply_remote_extraction_result(
+        cls,
+        workspace_id: str,
+        document_id: str,
+        *,
+        doc_type: str,
+        page_count: int,
+        extraction_result: Dict[str, Any],
+        line_items_list: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Validate & persist an extraction payload returned by the stateless remote AI worker."""
+        with get_db_cursor(commit=False) as cur:
+            cur.execute(
+                "SELECT id, filename FROM documents WHERE id = ? AND workspace_id = ?",
+                (document_id, workspace_id),
+            )
+            doc_row = cur.fetchone()
+            if not doc_row:
+                raise ValueError("Tài liệu không tồn tại trong workspace hiện tại.")
+            filename = doc_row["filename"]
+
+        return cls._finalize_and_persist_extraction(
+            workspace_id=workspace_id,
+            document_id=document_id,
+            filename=filename,
+            doc_type=doc_type,
+            page_count=page_count,
+            extraction_result=extraction_result,
+            line_items_list=line_items_list,
+        )
 
     @classmethod
     def _parse_digital_pdf_text(cls, file_bytes: bytes) -> Dict[str, Any]:

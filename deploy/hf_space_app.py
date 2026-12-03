@@ -53,10 +53,18 @@ except Exception:
     pass
 
 import gradio as gr
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from starlette.middleware.wsgi import WSGIMiddleware
 
 from inference.web_app import app as flask_module
+from src.jobs.remote_worker import (
+    HMAC_SIGNATURE_HEADER,
+    HMAC_TIMESTAMP_HEADER,
+    get_ai_worker_secret,
+    process_and_callback_async,
+    verify_signature,
+)
 
 # ZeroGPU expects model placement on CUDA during startup (CUDA emulation is
 # active outside decorated calls). PaddleOCR itself remains CPU-backed.
@@ -115,6 +123,58 @@ with gr.Blocks(title="VNExtract ZeroGPU host") as zerogpu_demo:
 
 
 host = FastAPI()
+
+
+@host.get("/api/v1/worker/health")
+def worker_health():
+    """Health probe for VNExtract v3 stateless remote AI worker."""
+    return {
+        "status": "ok",
+        "worker_configured": bool(get_ai_worker_secret()),
+        "device": os.environ.get("DEVICE", "cpu"),
+    }
+
+
+@host.post("/api/v1/worker/extract")
+async def worker_extract(request: Request):
+    """Accept HMAC-signed extraction job, return 202 immediately, and process asynchronously."""
+    secret = get_ai_worker_secret()
+    if not secret:
+        return JSONResponse(
+            {"success": False, "error": {"code": "WORKER_SECRET_NOT_CONFIGURED"}},
+            status_code=503,
+        )
+
+    raw_body = await request.body()
+    ok, reason = verify_signature(
+        raw_body,
+        request.headers.get(HMAC_TIMESTAMP_HEADER),
+        request.headers.get(HMAC_SIGNATURE_HEADER),
+        secret,
+    )
+    if not ok:
+        return JSONResponse(
+            {"success": False, "error": {"code": "INVALID_SIGNATURE", "reason": reason}},
+            status_code=401,
+        )
+
+    import json as _json
+    try:
+        payload = _json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        return JSONResponse({"success": False, "error": {"code": "INVALID_JSON"}}, status_code=400)
+
+    required_fields = ("job_id", "workspace_id", "document_id", "filename", "file_download_url", "callback_url")
+    if not isinstance(payload, dict) or any(not payload.get(k) for k in required_fields):
+        return JSONResponse({"success": False, "error": {"code": "MISSING_REQUIRED_FIELDS"}}, status_code=400)
+
+    process_and_callback_async(payload, secret=secret, background=True)
+    return JSONResponse(
+        {"success": True, "accepted": True, "job_id": payload["job_id"]},
+        status_code=202,
+    )
+
+
 host = gr.mount_gradio_app(
     host,
     zerogpu_demo,

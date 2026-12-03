@@ -3705,7 +3705,11 @@ def _before():
     public_paths = ("/login", "/register", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/health", "/api/v1/ready")
     path = request.path
 
-    if path in public_paths or any(path.startswith(p) for p in public_prefixes):
+    if (
+        path in public_paths
+        or any(path.startswith(p) for p in public_prefixes)
+        or (path.startswith("/api/v1/jobs/") and path.endswith("/callback") and path.count("/") == 5)
+    ):
         return None
 
     # Unauthenticated interceptor
