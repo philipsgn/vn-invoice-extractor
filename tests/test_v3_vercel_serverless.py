@@ -237,7 +237,7 @@ def test_vercel_packaging_manifest_and_ignore_contract():
     assert "api/index.py" in vc["functions"]
 
     ignore_text = ignore_path.read_text(encoding="utf-8")
-    for pattern in ("models/", "data/", "tests/", "notebooks/", "requirements.txt", "requirements-prod.txt"):
+    for pattern in ("models/", "data/", "tests/", "notebooks/", "requirements-local.txt", "requirements-prod.txt"):
         assert pattern in ignore_text, f"Missing ignore rule {pattern!r} in .vercelignore"
 
     entry_text = entry_path.read_text(encoding="utf-8")

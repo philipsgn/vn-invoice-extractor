@@ -18,6 +18,6 @@ __pycache__/
 .env.*
 docker-compose*.yml
 Dockerfile
-requirements.txt
+requirements-local.txt
 requirements-prod.txt
 docs/archive/

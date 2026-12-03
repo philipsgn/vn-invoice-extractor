@@ -1,43 +1,14 @@
-# =========================
-# Core OCR Engine (CPU)
-# =========================
-paddlepaddle==2.6.2
-paddleocr==2.7.3
+# VNExtract Vercel Serverless Dependencies (< 250 MB unzipped target)
+# Excludes heavy local AI/OCR engines (torch, paddlepaddle, paddleocr, transformers, vietocr, opencv, PyQt5).
+# Local/VPS/HF Space inference workers continue using requirements.txt or requirements-prod.txt.
 
-# =========================
-# Image & OCR Dependencies
-# =========================
-opencv-python<=4.6.0.66
-Pillow==10.1.0
+Flask==3.0.3
+Werkzeug==3.0.3
+psycopg[binary]>=3.1,<4
 PyMuPDF==1.23.8
-pdf2image==1.16.3
-
-# =========================
-# Data Processing
-# =========================
-numpy==1.24.4
-pandas==2.1.4
+python-docx==1.1.2
 openpyxl==3.1.2
-
-# =========================
-# Vietnamese OCR
-# =========================
-vietocr==0.3.12
-
-# =========================
-# NLP / SER (CPU-safe)
-# =========================
-transformers==4.36.2
-sentencepiece==0.1.99
-
-# =========================
-# Utils / UI
-# =========================
-tqdm==4.66.1
+Pillow==10.1.0
 PyYAML==6.0.1
-PyQt5==5.15.9
-
-torch==2.1.0
-torchvision==0.16.0
-datasets
-huggingface-hub
+python-dotenv>=1.0.0
+requests>=2.31.0
