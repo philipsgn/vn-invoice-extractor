@@ -90,10 +90,18 @@ def compute_document_page_count(doc_row: Dict[str, Any], raw_obj: Optional[Dict[
     if (ext == "pdf" or "pdf" in mime_type) and isinstance(file_path, str) and file_path.strip():
         try:
             from src.services.storage import StorageService
-            abs_path = StorageService.get_absolute_path(file_path.strip())
-            if abs_path.is_file():
-                import fitz
-                pdf_doc = fitz.open(str(abs_path))
+            import fitz
+
+            fp = file_path.strip()
+            pdf_doc = None
+            if StorageService.is_remote_uri(fp):
+                pdf_bytes = StorageService.read_bytes(fp)
+                pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+            else:
+                abs_path = StorageService.get_absolute_path(fp)
+                if abs_path.is_file():
+                    pdf_doc = fitz.open(str(abs_path))
+            if pdf_doc is not None:
                 try:
                     if len(pdf_doc) > 0:
                         return len(pdf_doc)

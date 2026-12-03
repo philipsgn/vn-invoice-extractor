@@ -11,7 +11,7 @@ REST API endpoints cho việc xuất dữ liệu và tải lại các đợt xu�
 """
 
 import json
-from flask import Blueprint, request, jsonify, send_file, g
+from flask import Blueprint, request, jsonify, send_file, redirect, g
 from src.services.export_service import ExportService, ExportError
 from src.services.workspace_service import WorkspaceService, WorkspaceError
 
@@ -118,16 +118,21 @@ def download_export_batch(workspace_id, batch_id):
 
     try:
         WorkspaceService.enforce_access(workspace_id, user_id, "viewer")
-        file_path, filename, mimetype = ExportService.get_batch_file_path(workspace_id, batch_id)
+        info = ExportService.resolve_batch_download(workspace_id, batch_id)
+        if info["mode"] == "redirect":
+            resp = redirect(info["signed_url"], code=302)
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
         return send_file(
-            file_path,
+            info["path"],
             as_attachment=True,
-            download_name=filename,
-            mimetype=mimetype,
+            download_name=info["filename"],
+            mimetype=info["mimetype"],
         )
     except WorkspaceError as we:
         return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}}), 403
     except ExportError as ee:
-        return jsonify({"success": False, "data": None, "error": {"code": ee.code, "message": str(ee)}}), 404
+        status_code = 403 if ee.code == "FORBIDDEN" else 404
+        return jsonify({"success": False, "data": None, "error": {"code": ee.code, "message": str(ee)}}), status_code
     except Exception as e:
         return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": str(e)}}), 500

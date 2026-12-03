@@ -443,29 +443,39 @@ function handleFileSelect(event) {
 async function uploadFiles(files) {
   const autoExtract = window.getWorkspaceSetting('auto_extract', true);
   const categoryHint = document.getElementById('upload-category-hint')?.value || 'auto';
-  const formData = new FormData();
-  if (currentFolderId) formData.append('folder_id', currentFolderId);
-  formData.append('auto_extract', autoExtract ? 'true' : 'false');
-  formData.append('category_hint', categoryHint);
-
-  for (let i = 0; i < files.length; i++) {
-    formData.append('files', files[i]);
-  }
-
   showToast(`Đang tải lên ${files.length} tệp...`);
 
   try {
-    const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/upload`, {
-      method: 'POST',
-      body: formData
-    });
-    const result = await res.json();
-    if (result.success) {
+    let result;
+    if (window.VNExtractUpload && typeof window.VNExtractUpload.uploadFiles === 'function') {
+      result = await window.VNExtractUpload.uploadFiles({
+        workspaceId: WS_ID,
+        files,
+        folderId: currentFolderId,
+        categoryHint,
+        autoExtract,
+      });
+    } else {
+      const formData = new FormData();
+      if (currentFolderId) formData.append('folder_id', currentFolderId);
+      formData.append('auto_extract', autoExtract ? 'true' : 'false');
+      formData.append('category_hint', categoryHint);
+      for (let i = 0; i < files.length; i++) {
+        formData.append('files', files[i]);
+      }
+      const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/upload`, {
+        method: 'POST',
+        body: formData
+      });
+      result = await res.json();
+    }
+
+    if (result && result.success) {
       showToast(`Đã tải lên ${result.data.uploaded_count} tệp!`);
       loadDocuments();
       loadFolders();
     } else {
-      showToast(result.error?.message || 'Lỗi khi tải tệp', 'danger');
+      showToast(result?.error?.message || 'Lỗi khi tải tệp', 'danger');
     }
   } catch (err) {
     showToast('Lỗi kết nối khi tải tệp: ' + err.message, 'danger');

@@ -2,11 +2,18 @@
 """
 Documents Blueprint - Multipart upload, CAS storage, document listing, moving, soft deleting.
 """
+import io
 import uuid
-from flask import Blueprint, current_app, request, jsonify, g, Response, send_file
+from flask import Blueprint, current_app, request, jsonify, g, Response, send_file, redirect
 from src.services.document_service import DocumentService, DocumentError
 from src.services.workspace_service import WorkspaceService, WorkspaceError
-from src.services.storage import StorageError, StorageService
+from src.services.storage import (
+    ALLOWED_EXTENSIONS,
+    MAX_FILE_SIZE_BYTES,
+    StorageError,
+    StorageService,
+    get_supabase_bucket,
+)
 from src.jobs.queue import PersistentJobQueue
 
 documents_bp = Blueprint("documents_bp", __name__)
@@ -122,6 +129,227 @@ def upload_documents(workspace_id):
     except Exception as e:
         return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": str(e)}}), 500
 
+
+@documents_bp.route("/api/v1/workspaces/<workspace_id>/documents/upload-config", methods=["GET"])
+def get_upload_config(workspace_id):
+    """Return active upload mode (`direct_signed` when Supabase Storage enabled, else `multipart`)."""
+    try:
+        user_id = _current_user_id()
+        WorkspaceService.enforce_access(workspace_id, user_id, "viewer")
+        mode = "direct_signed" if StorageService.is_supabase_storage() else "multipart"
+        return jsonify({
+            "success": True,
+            "data": {
+                "mode": mode,
+                "max_file_size_bytes": MAX_FILE_SIZE_BYTES,
+                "max_batch_files": 50,
+                "allowed_extensions": sorted(ALLOWED_EXTENSIONS),
+            },
+            "error": None,
+        }), 200
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": str(pe)}, "request_id": _req_id()}), 401
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": _req_id()}), 403
+    except Exception:
+        req_id = _req_id()
+        current_app.logger.exception("Failed to resolve upload-config (request_id=%s)", req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể đọc cấu hình tải lên."}, "request_id": req_id}), 500
+
+
+@documents_bp.route("/api/v1/workspaces/<workspace_id>/documents/upload-url", methods=["POST"])
+def create_direct_upload_url(workspace_id):
+    """Issue a short-lived signed PUT URL to upload a file directly to Supabase Storage."""
+    try:
+        user_id = _current_user_id()
+        WorkspaceService.enforce_access(workspace_id, user_id, "accountant")
+        if not StorageService.is_supabase_storage():
+            return jsonify({
+                "success": False,
+                "data": None,
+                "error": {"code": "DIRECT_UPLOAD_NOT_ENABLED", "message": "Chế độ tải thẳng Supabase Storage chưa được bật."},
+                "request_id": _req_id(),
+            }), 400
+
+        payload = request.get_json(silent=True) or {}
+        filename = payload.get("filename") or ""
+        size_bytes = payload.get("size_bytes")
+        sha256 = payload.get("sha256") or ""
+
+        clean_filename = StorageService.sanitize_filename(filename)
+        if "." not in clean_filename:
+            raise StorageError("Tên tệp thiếu phần mở rộng hợp lệ.")
+        ext = clean_filename.rsplit(".", 1)[-1].lower().strip()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise StorageError(f"Định dạng tệp '.{ext}' không được hỗ trợ.")
+        clean_sha = StorageService.validate_sha256_hex(sha256)
+        if size_bytes is None or isinstance(size_bytes, bool):
+            raise StorageError("Thiếu dung lượng tệp hợp lệ.")
+
+        expected_object_path = StorageService.build_object_path(workspace_id, clean_sha, ext)
+        expected_uri = StorageService.build_supabase_uri(get_supabase_bucket(), expected_object_path)
+
+        existing = DocumentService.find_existing_by_hash(workspace_id, clean_sha)
+        if existing and existing.get("file_path") == expected_uri:
+            return jsonify({
+                "success": True,
+                "data": {
+                    "mode": "dedup_hit",
+                    "already_uploaded": True,
+                    "storage_uri": expected_uri,
+                    "object_path": expected_object_path,
+                    "sha256": clean_sha,
+                    "ext": ext,
+                    "clean_filename": clean_filename,
+                },
+                "error": None,
+            }), 200
+
+        signed = StorageService.create_signed_upload_url(workspace_id, clean_filename, clean_sha, int(size_bytes))
+        return jsonify({
+            "success": True,
+            "data": {
+                "mode": "direct_signed",
+                "already_uploaded": False,
+                **signed,
+            },
+            "error": None,
+        }), 200
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": str(pe)}, "request_id": _req_id()}), 401
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": _req_id()}), 403
+    except StorageError as se:
+        return jsonify({"success": False, "data": None, "error": {"code": "UPLOAD_URL_FAILED", "message": str(se)}, "request_id": _req_id()}), 400
+    except Exception:
+        req_id = _req_id()
+        current_app.logger.exception("Failed to issue signed upload URL (request_id=%s)", req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể tạo đường dẫn tải lên."}, "request_id": req_id}), 500
+
+
+@documents_bp.route("/api/v1/workspaces/<workspace_id>/documents/upload-complete", methods=["POST"])
+def complete_direct_upload(workspace_id):
+    """Verify server-side SHA-256 + magic bytes + zip-bomb on Supabase object, register doc & queue extraction."""
+    try:
+        user_id = _current_user_id()
+        WorkspaceService.enforce_access(workspace_id, user_id, "accountant")
+        if not StorageService.is_supabase_storage():
+            return jsonify({
+                "success": False,
+                "data": None,
+                "error": {"code": "DIRECT_UPLOAD_NOT_ENABLED", "message": "Chế độ tải thẳng Supabase Storage chưa được bật."},
+                "request_id": _req_id(),
+            }), 400
+
+        payload = request.get_json(silent=True) or {}
+        filename = payload.get("filename") or ""
+        sha256 = payload.get("sha256") or ""
+        provided_uri = payload.get("storage_uri")
+        folder_id = payload.get("folder_id") or None
+        if folder_id in ("all", "gtgt", "excel", "review"):
+            folder_id = None
+
+        raw_auto = payload.get("auto_extract", True)
+        if isinstance(raw_auto, str):
+            auto_extract = raw_auto.strip().lower() in ("true", "1", "yes")
+        else:
+            auto_extract = bool(raw_auto)
+        category_hint = str(payload.get("category_hint") or "auto").strip().lower()
+
+        clean_filename = StorageService.sanitize_filename(filename)
+        if "." not in clean_filename:
+            raise StorageError("Tên tệp thiếu phần mở rộng hợp lệ.")
+        ext = clean_filename.rsplit(".", 1)[-1].lower().strip()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise StorageError(f"Định dạng tệp '.{ext}' không được hỗ trợ.")
+        clean_sha = StorageService.validate_sha256_hex(sha256)
+
+        expected_object_path = StorageService.build_object_path(workspace_id, clean_sha, ext)
+        expected_uri = StorageService.build_supabase_uri(get_supabase_bucket(), expected_object_path)
+
+        if provided_uri is not None and str(provided_uri).strip() != expected_uri:
+            return jsonify({
+                "success": False,
+                "data": None,
+                "error": {"code": "INVALID_STORAGE_URI", "message": "storage_uri không khớp với tài nguyên của workspace hiện tại."},
+                "request_id": _req_id(),
+            }), 400
+
+        try:
+            file_bytes = StorageService.download_object(expected_uri, max_bytes=MAX_FILE_SIZE_BYTES)
+        except FileNotFoundError:
+            return jsonify({
+                "success": False,
+                "data": None,
+                "error": {"code": "OBJECT_NOT_FOUND", "message": "Không tìm thấy tệp đã tải lên trên Supabase Storage."},
+                "request_id": _req_id(),
+            }), 404
+
+        actual_sha = StorageService.compute_sha256(file_bytes)
+        if actual_sha != clean_sha:
+            if DocumentService.count_references_to_path(workspace_id, expected_uri) == 0:
+                StorageService.delete_object(expected_uri)
+            return jsonify({
+                "success": False,
+                "data": None,
+                "error": {"code": "HASH_MISMATCH", "message": "Mã băm SHA-256 của tệp thực tế không khớp với yêu cầu."},
+                "request_id": _req_id(),
+            }), 400
+
+        try:
+            StorageService.validate_file(clean_filename, file_bytes)
+        except StorageError as se:
+            if DocumentService.count_references_to_path(workspace_id, expected_uri) == 0:
+                StorageService.delete_object(expected_uri)
+            return jsonify({
+                "success": False,
+                "data": None,
+                "error": {"code": "UPLOAD_FAILED", "message": str(se)},
+                "request_id": _req_id(),
+            }), 400
+
+        hint_doc_type = "invoice_image"
+        if category_hint in DocumentService.CATEGORY_TYPE_MAP:
+            hint_doc_type = DocumentService.CATEGORY_TYPE_MAP[category_hint][0]
+
+        doc_row, is_dup = DocumentService.register_preuploaded_document(
+            workspace_id=workspace_id,
+            filename=clean_filename,
+            storage_uri=expected_uri,
+            sha256=clean_sha,
+            file_size=len(file_bytes),
+            ext=ext,
+            folder_id=folder_id,
+            doc_type=hint_doc_type,
+        )
+
+        if auto_extract:
+            doc_row["job_id"] = PersistentJobQueue().submit_job(workspace_id, doc_row["id"])
+        else:
+            doc_row["job_id"] = None
+        doc_row["is_duplicate"] = is_dup
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "uploaded_count": 1,
+                "document": doc_row,
+                "documents": [doc_row],
+                "is_duplicate": is_dup,
+            },
+            "error": None,
+        }), 201
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": str(pe)}, "request_id": _req_id()}), 401
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": _req_id()}), 403
+    except (StorageError, DocumentError) as err:
+        return jsonify({"success": False, "data": None, "error": {"code": "UPLOAD_FAILED", "message": str(err)}, "request_id": _req_id()}), 400
+    except Exception:
+        req_id = _req_id()
+        current_app.logger.exception("Failed to complete direct upload (request_id=%s)", req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể xác thực tệp đã tải lên."}, "request_id": req_id}), 500
+
 @documents_bp.route("/api/v1/workspaces/<workspace_id>/documents/<document_id>/preview", methods=["GET"])
 @documents_bp.route("/api/v1/workspaces/<workspace_id>/documents/<document_id>/file", methods=["GET"])
 def get_document_file(workspace_id, document_id):
@@ -190,6 +418,111 @@ def get_document_file(workspace_id, document_id):
                 "error": {"code": "INVALID_FILE_PATH", "message": "Đường dẫn tệp không hợp lệ."},
                 "request_id": _req_id(),
             }), 400
+
+        if StorageService.is_remote_uri(rel_file_path):
+            try:
+                _, obj_path = StorageService.parse_supabase_uri(rel_file_path)
+            except StorageError as se:
+                return jsonify({
+                    "success": False,
+                    "data": None,
+                    "error": {"code": "INVALID_FILE_PATH", "message": str(se)},
+                    "request_id": _req_id(),
+                }), 400
+
+            if not obj_path.startswith(f"{workspace_id}/"):
+                return jsonify({
+                    "success": False,
+                    "data": None,
+                    "error": {"code": "FORBIDDEN", "message": "Tệp lưu trữ không thuộc workspace hiện tại."},
+                    "request_id": _req_id(),
+                }), 403
+
+            filename = doc.get("filename") or ""
+            ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+            mime_type = (doc.get("mime_type") or "").lower()
+            is_pdf = ext == "pdf" or "pdf" in mime_type
+            is_image = (
+                ext in ("png", "jpg", "jpeg", "bmp", "webp", "gif", "tiff", "tif")
+                or mime_type.startswith("image/")
+            )
+
+            if is_pdf and is_preview:
+                try:
+                    pdf_bytes = StorageService.download_object(rel_file_path, max_bytes=MAX_FILE_SIZE_BYTES)
+                except FileNotFoundError:
+                    return jsonify({
+                        "success": False,
+                        "data": None,
+                        "error": {"code": "FILE_NOT_FOUND", "message": "Tệp vật lý không tồn tại."},
+                        "request_id": _req_id(),
+                    }), 404
+                import fitz
+                pdf_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                try:
+                    total_pages = len(pdf_doc)
+                    if not (0 <= page_num < total_pages):
+                        return jsonify({
+                            "success": False,
+                            "data": None,
+                            "error": {
+                                "code": "PAGE_OUT_OF_RANGE",
+                                "message": f"Trang {page_num} vượt quá phạm vi tài liệu (tổng {total_pages} trang).",
+                            },
+                            "request_id": _req_id(),
+                        }), 404
+                    page = pdf_doc.load_page(page_num)
+                    pix = page.get_pixmap(dpi=150)
+                    img_bytes = pix.tobytes("png")
+                finally:
+                    pdf_doc.close()
+
+                resp = Response(img_bytes, mimetype="image/png")
+                resp.headers["X-Total-Pages"] = str(total_pages)
+                resp.headers["X-Current-Page"] = str(page_num + 1)
+                return resp
+
+            if is_image and is_preview and "page" in request.args:
+                if page_num != 0:
+                    return jsonify({
+                        "success": False,
+                        "data": None,
+                        "error": {"code": "PAGE_OUT_OF_RANGE", "message": "Ảnh chỉ có trang 0."},
+                        "request_id": _req_id(),
+                    }), 404
+                try:
+                    img_bytes = StorageService.download_object(rel_file_path, max_bytes=MAX_FILE_SIZE_BYTES)
+                except FileNotFoundError:
+                    return jsonify({
+                        "success": False,
+                        "data": None,
+                        "error": {"code": "FILE_NOT_FOUND", "message": "Tệp vật lý không tồn tại."},
+                        "request_id": _req_id(),
+                    }), 404
+                resolved_mime = mime_type if mime_type.startswith("image/") else StorageService.guess_mime_type(ext)
+                if len(img_bytes) > 4 * 1024 * 1024:
+                    from PIL import Image
+                    with Image.open(io.BytesIO(img_bytes)) as im:
+                        rgb_im = im.convert("RGB")
+                        rgb_im.thumbnail((2048, 2048))
+                        buf = io.BytesIO()
+                        rgb_im.save(buf, format="JPEG", quality=85)
+                        img_bytes = buf.getvalue()
+                        resolved_mime = "image/jpeg"
+                resp = Response(img_bytes, mimetype=resolved_mime)
+                resp.headers["X-Total-Pages"] = "1"
+                resp.headers["X-Current-Page"] = "1"
+                return resp
+
+            dl_name = None if is_preview else (filename or None)
+            signed_url = StorageService.create_signed_download_url(
+                rel_file_path,
+                expires_in=120,
+                download_filename=dl_name,
+            )
+            resp = redirect(signed_url, code=302)
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
 
         try:
             abs_path = StorageService.get_absolute_path(rel_file_path)

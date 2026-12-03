@@ -22,6 +22,7 @@ from src.database import get_db_cursor
 from src.services.audit_service import AuditService
 from src.services.csv_exporter import CSVExporter
 from src.services.misa_exporter import MISAExporter
+from src.services.storage import StorageError, StorageService
 from src.services.vat_report_exporter import VATReportExporter
 from src.services.workspace_service import WorkspaceError, WorkspaceService
 
@@ -231,15 +232,17 @@ class ExportService:
         else:
             raise ExportError(f"Loại xuất không hợp lệ: {batch_type}")
 
-        # 5. Lưu file vào đĩa
+        # 5. Lưu file vào kho lưu trữ (Supabase Storage hoặc đĩa cục bộ)
         timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         ws_slug = cls._get_workspace_slug(workspace_id)
         filename = f"{prefix}_{ws_slug}_{timestamp_str}.{ext}"
 
-        ws_export_dir = EXPORT_DIR / workspace_id
-        ws_export_dir.mkdir(parents=True, exist_ok=True)
-        file_path = ws_export_dir / filename
-        file_path.write_bytes(file_bytes)
+        stored_file_path = StorageService.save_export_file(
+            workspace_id,
+            filename,
+            file_bytes,
+            local_export_dir=EXPORT_DIR,
+        )
 
         file_size = len(file_bytes)
         file_hash = hashlib.sha256(file_bytes).hexdigest()
@@ -270,7 +273,7 @@ class ExportService:
                     filters_json, status, created_at, completed_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?)
             """, (
-                batch_id, workspace_id, user_id, batch_type, filename, str(file_path),
+                batch_id, workspace_id, user_id, batch_type, filename, stored_file_path,
                 file_size, file_hash, len(candidate_ids), json.dumps(candidate_ids),
                 json.dumps(filters or {}), now_dt, now_dt
             ))
@@ -378,6 +381,56 @@ class ExportService:
         filename = batch["filename"]
         mimetype = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if filename.endswith(".xlsx") else "text/csv"
         return path, filename, mimetype
+
+    @classmethod
+    def resolve_batch_download(
+        cls,
+        workspace_id: str,
+        batch_id: str,
+        expires_in: int = 120,
+    ) -> Dict[str, Any]:
+        """Resolve export batch target as either signed URL redirect (Supabase) or local file path."""
+        batch = cls.get_export_batch(workspace_id, batch_id)
+        if not batch:
+            raise ExportError("Không tìm thấy đợt xuất dữ liệu.", code="NOT_FOUND")
+
+        filename = batch["filename"]
+        mimetype = (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            if filename.endswith(".xlsx")
+            else "text/csv"
+        )
+        raw_path = str(batch.get("file_path") or "")
+
+        if StorageService.is_remote_uri(raw_path):
+            try:
+                _, obj_path = StorageService.parse_supabase_uri(raw_path)
+            except StorageError as se:
+                raise ExportError(str(se), code="FILE_NOT_FOUND") from se
+            if not obj_path.startswith(f"{workspace_id}/"):
+                raise ExportError("Tệp xuất khẩu không thuộc workspace hiện tại.", code="FORBIDDEN")
+            try:
+                signed_url = StorageService.create_signed_download_url(
+                    raw_path,
+                    expires_in=expires_in,
+                    download_filename=filename,
+                )
+            except StorageError as se:
+                raise ExportError(str(se), code="FILE_NOT_FOUND") from se
+            return {
+                "mode": "redirect",
+                "signed_url": signed_url,
+                "filename": filename,
+                "mimetype": mimetype,
+            }
+
+        path, filename, mimetype = cls.get_batch_file_path(workspace_id, batch_id)
+        return {
+            "mode": "local",
+            "path": path,
+            "filename": filename,
+            "mimetype": mimetype,
+        }
 
     @classmethod
     def _load_invoices_for_export(cls, workspace_id: str, document_ids: List[str]) -> List[Dict[str, Any]]:

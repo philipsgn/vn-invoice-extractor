@@ -117,11 +117,7 @@ class PipelineOrchestrator:
                 except Exception:
                     enable_cloud_ai = False
 
-        abs_file_path = StorageService.get_absolute_path(doc["file_path"])
-        if not abs_file_path.exists():
-            raise FileNotFoundError(f"Tệp không tồn tại trên ổ cứng: {doc['file_path']}")
-
-        file_bytes = abs_file_path.read_bytes()
+        file_bytes = StorageService.read_bytes(doc["file_path"])
         filename = doc["filename"]
 
         try:

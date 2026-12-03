@@ -138,8 +138,13 @@ gantt
   - [x] Port toàn bộ truy vấn đặc thù SQLite và kiểu dữ liệu Postgres trong `src/rules/rule_pack.py`, `src/verification/evidence_store.py` (`pg_tsvector`, `jsonb_array_elements`, `begin_write_lock`), `src/verification/workslop_service.py`, `src/reconcile/three_way_matcher.py`, `src/services/document_service.py`, `src/services/dashboard_service.py`, `src/rag/vector_store.py`, và chuẩn hóa `TIMESTAMPTZ` tại `src/services/auth_service.py` mà không làm thay đổi ngưỡng/chấm điểm Workslop Guard hay Rule Pack.
   - [x] Bổ sung bộ kiểm thử `tests/test_v3_postgres_compat.py` (9 unit/contract tests), tạo `deploy/V3_CLOUD_SPLIT_GUIDE.md`, nâng cấp `docs/workspace/DATA_MODEL.md` và đồng bộ toàn bộ tài liệu dự án.
 
-- [ ] **Prompt 18–20: VNExtract v3 Cloud Split Stages 2–4 (Kế hoạch — Chưa triển khai)**:
-  - [ ] **Stage 2**: Supabase Storage backend + Direct Signed Upload API (vượt giới hạn 4.5MB của Vercel, giữ fallback CAS cục bộ).
+- [x] **Prompt 18: VNExtract v3 Stage 2 — Supabase Storage Backend, Direct Signed Upload API & Frontend Integration (ADR-039, 2026-12-03)**:
+  - [x] Nâng cấp `src/services/storage.py` hỗ trợ song song `local CAS` (mặc định) và `Supabase Storage REST` nhẹ bằng stdlib `urllib.request` khi bật `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`, lưu URI `supabase://<bucket>/<workspace_id>/<sha256[:2]>/<sha256>.<ext>` (hoặc `<ws>/exports/<filename>`), chống tràn bộ nhớ khi đọc (`max_bytes`) và bỏ qua `mkdir` trên filesystem chỉ đọc.
+  - [x] Cập nhật `DocumentService`, `PipelineOrchestrator`, `WorkslopService`, `ExportService`, `blueprints/documents.py`, `blueprints/exports.py` với 3 endpoint Direct Signed Upload (`upload-config`, `upload-url` có `dedup_hit`, `upload-complete` kiểm tra SHA-256 + magic bytes/XXE/zip-bomb phía server và xóa rác an toàn), cùng `302` signed download (`Cache-Control: no-store`) cho `/file` & `/exports/*/download` và render trang PDF/ảnh `/preview?page=N`.
+  - [x] Tạo `inference/web_app/static/js/direct_upload.js` tính SHA-256 trên trình duyệt qua Web Crypto và nối vào `base.html`, `explorer.html`, `explorer.js` (tự động fallback multipart khi chạy local).
+  - [x] Bổ sung bộ kiểm thử offline `tests/test_v3_supabase_storage.py` (6 tests) và `tests/e2e_mvp2b/js_direct_upload.test.mjs` (4 tests); đóng dứt điểm điểm P2 câu chữ Stage 1 trên toàn bộ tài liệu.
+
+- [ ] **Prompt 19–20: VNExtract v3 Cloud Split Stages 3–4 (Đã lên kế hoạch — Chưa triển khai)**:
   - [ ] **Stage 3**: Tách Stateless HF ZeroGPU AI Worker + Async Job dispatch (`202`) & HMAC webhook callback.
   - [ ] **Stage 4**: Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`), tách cô lập helper cache SQLite phụ (`duplicate_detector.py`, `mst_lookup.py`), và Smoke/E2E checklist $0/tháng.
 
@@ -155,7 +160,7 @@ gantt
 | **Tài nguyên Bộ nhớ (Peak RAM)** | $\le 2048$ MB | **$253.9$ MB** (Load test) / **$21.4$ MB** (Idle) | ✅ Tiết kiệm RAM |
 | **Tỷ lệ Lỗi Hệ thống (500 Error)** | $0\%$ Unhandled | **$0\%$ (100% bắt qua error handler)** | ✅ Đạt chuẩn |
 | **Khả năng Phục hồi sau Sự cố** | Tự động khôi phục | **$100\%$ job processing $\rightarrow$ pending** | ✅ Đạt chuẩn |
-| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **229 pytest, 19 Node DOM E2E** (Python 3.10.11, 29 bảng Dual-Backend SQLite `0012` / Postgres `0001`) | ✅ Đạt chuẩn |
+| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **235 pytest, 23 Node JS tests** (19 DOM E2E + 4 Direct Upload, Python 3.10.11, 29 bảng Dual-Backend) | ✅ Đạt chuẩn |
 | **Khóa Xuất khẩu Zero-Trust** | $100\%$ draft blocked | **$100\%$ chặn xuất hóa đơn chưa duyệt** | ✅ Đạt chuẩn |
 
 ---
@@ -189,7 +194,7 @@ gantt
 - [x] **MVP 2B & Blind Held-Out v2.2 (`afb4830`, GO)** — Inspector chuyển tài liệu và hiển thị ô bảng nguồn theo snapshot. FactBench mini gồm 12 kịch bản / 39 claims (`Macro-F1 = 0.947531`, `Peak RSS = 179.91 MiB`). Tập mở rộng 120 kịch bản đạt `Macro-F1 = 1.000000` (BM25 full). Tập khóa **Blind Held-Out v2.2** (`0509291` / `afb4830`, 40 template độc lập) đạt `Precision = 1.000000` và `Localization = 1.000000`, `19/19` Node DOM và `214+` pytest.
 - [x] **MVP 3 (`c9f7f6a`, GO)** — 3-Way Match khóa số dư (`BEGIN IMMEDIATE`), nguồn và phiên bản; nối Rule Pack 2026 (`remaining_po_vnd` loại trừ `conflict`); `15/15` tests tại `tests/test_three_way_match.py`; migration `0012` giữ schema ở 29 bảng.
 - [x] **Release `v2.0.1` (`4480779`, ADR-038)** — Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034; các cổng phát hành dựa trên benchmark held-out, Docker/VPS persistent storage và QA sản phẩm.
-- [x] **VNExtract v3 Cloud Split — Stage 1 (`v3.0-dev`, ADR-039)** — Hoàn tất Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), port SQL di động và `tests/test_v3_postgres_compat.py` (**229 pytest + 19 Node DOM E2E** xanh); chờ Codex GO trước khi sang Stage 2.
-- [ ] **VNExtract v3 Cloud Split — Stages 2–4 (ADR-039)** — Stage 2 (Supabase Storage + Direct Signed Upload), Stage 3 (Stateless HF ZeroGPU AI Worker + HMAC callback), Stage 4 (Vercel Lightweight Flask Entrypoint & E2E $0/tháng).
+- [x] **VNExtract v3 Cloud Split — Stages 1–2 (`v3.0-dev`, ADR-039)** — Hoàn tất **Stage 1** (Dual-Backend DB Adapter `src/database.py`, schema 29 bảng PostgreSQL `migrations_pg/0001_v3_postgres_full.sql`, port SQL di động) và **Stage 2** (`StorageService` Supabase REST + Direct Signed Upload API + `ExportService` + `direct_upload.js`, **235 pytest + 23 Node JS tests** xanh); chờ Codex GO trước khi sang Stage 3.
+- [ ] **VNExtract v3 Cloud Split — Stages 3–4 (Đã lên kế hoạch, chưa triển khai, ADR-039)** — Stage 3 (Stateless HF ZeroGPU AI Worker + HMAC callback), Stage 4 (Vercel Lightweight Flask Entrypoint & E2E $0/tháng).
 
 [Lịch theo tuần, Sprint tăng tốc 7 ngày và các tiêu chí nghiệm thu](docs/workspace/MASTER_PLAN_2026_2027.md).

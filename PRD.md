@@ -1,8 +1,8 @@
 # Product Requirements Document (PRD) — VNExtract
 
-> **Phiên bản**: 2.2 (mốc ổn định `v2.0.1` · đang phát triển `v3.0-dev` Stage 1 Dual-Backend DB) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
-> **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3 tại `v2.0.1`; hoàn tất Stage 1 Dual-Backend DB theo ADR-039; Stages 2–4 đang triển khai). Pilot RQ3 nằm ngoài phạm vi release theo ADR-034.
-> **Kiến trúc**: Local-first mặc định (SQLite WAL + CAS, Opt-in Hybrid Global AI) & Dual-Backend DB Adapter (`DATABASE_URL` → Supabase PostgreSQL 29 bảng), Minimalist Full-Width Table + Slide-Over Preview (Warm Cream & Emerald Mint).
+> **Phiên bản**: 2.2 (mốc ổn định `v2.0.1` · `v3.0-dev` đã xong Stages 1–2) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
+> **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3 tại `v2.0.1`; hoàn tất **Stage 1 Dual-Backend DB** & **Stage 2 Supabase Storage / Direct Signed Upload** theo ADR-039; **Stages 3–4 đã lên kế hoạch, chưa triển khai**). Pilot RQ3 nằm ngoài phạm vi release theo ADR-034.
+> **Kiến trúc**: Local-first mặc định (SQLite WAL + local CAS, Opt-in Hybrid Global AI) & Dual-Backend (`DATABASE_URL` → Supabase PostgreSQL 29 bảng; `SUPABASE_URL` → Supabase Storage Direct Signed Upload), Minimalist Full-Width Table + Slide-Over Preview (Warm Cream & Emerald Mint).
 > **Mục tiêu**: Nền tảng trích xuất dữ liệu 7 nhóm tài liệu doanh nghiệp (Hóa đơn GTGT/Bán hàng/XML TT78, Hợp đồng/Báo giá, Báo cáo Tài chính B01/B02/B03-DN, Ủy nhiệm chi/Ngân hàng, Phiếu thu chi/Kho, Thuế TNCN/Lương, Tài liệu tri thức nội bộ), báo cáo Data Analyst bằng văn xuôi dễ hiểu và kiểm toán tuân thủ thuế Việt Nam.
 
 ---
@@ -49,9 +49,9 @@
 ### 4.2. Quản lý Tài liệu & Không gian làm việc (Workspaces & Explorer)
 - [x] **`FR-EXP-01`**: Trình duyệt tệp (File Explorer) dạng bảng Full-Width (`table-layout: fixed`, zero horizontal overflow) + Hover Actions + Slide-Over Preview Drawer, 4 thẻ KPI chỉ đếm số lượng chứng từ, và 7 nhóm Tag phân loại có màu riêng (hỗ trợ ghi đè Tag thủ công qua API).
 - [x] **`FR-EXP-02`**: Cây thư mục phân cấp hợp nhất mô hình Google Drive (`Tất cả tài liệu` + cây thư mục con trong cùng khối `Hồ sơ tài liệu`, bộ đếm đệ quy đồng bộ live, chống di chuyển vòng lặp, xóa mềm khôi phục được, không tạo sẵn thư mục mặc định trống gây nhầm lẫn với Tag).
-- [x] **`FR-EXP-03`**: Tải lên đa tệp kéo-thả (PDF scan, PDF digital, PNG, JPG, XML TT78, XLSX, XLS, CSV, DOCX) với chế độ mặc định tự động phân loại (`category_hint=auto`).
-- [x] **`FR-EXP-04`**: Chống trùng lặp tệp bằng mã hash SHA256 (tạo bản ghi tham chiếu khi tệp trùng trong cùng workspace).
-- [x] **`FR-EXP-05`**: Lưu trữ Content-Addressable Storage an toàn, chống tấn công Path Traversal.
+- [x] **`FR-EXP-03`**: Tải lên đa tệp kéo-thả (PDF scan, PDF digital, PNG, JPG, XML TT78, XLSX, XLS, CSV, DOCX) với chế độ mặc định tự động phân loại (`category_hint=auto`), hỗ trợ cả multipart cục bộ và Direct Signed Upload lên Supabase Storage (ADR-039 Stage 2).
+- [x] **`FR-EXP-04`**: Chống trùng lặp tệp bằng mã hash SHA256 (tạo bản ghi tham chiếu khi tệp trùng trong cùng workspace; hỗ trợ `dedup_hit` không upload lại).
+- [x] **`FR-EXP-05`**: Lưu trữ Dual-Backend Content-Addressable Storage (`local CAS` mặc định hoặc `supabase://` kèm kiểm tra SHA-256/magic bytes/XXE/zip-bomb phía server), chống Path Traversal.
 
 ### 4.3. Hàng đợi Xử lý & Pipeline Suy luận (Job Queue & Extraction)
 - [x] **`FR-JOB-01`**: Hàng đợi tác vụ bất đồng bộ trên bảng `jobs` (tương thích Dual-Backend SQLite WAL & PostgreSQL), hỗ trợ retry và tự phục hồi khi crash (`processing` $\rightarrow$ `pending`).
@@ -106,8 +106,8 @@
 3. ✅ **3-Way Match (MVP 3, ADR-032, GO `c9f7f6a`)** — Liên kết hóa đơn, hợp đồng/PO và chứng từ thanh toán; kiểm soát phân bổ `begin_write_lock` (`BEGIN IMMEDIATE` / `pg_advisory_xact_lock`) và audit trail trước khi kết luận.
 4. 🚧 **VNExtract v3 Cloud Split (`v3.0-dev`, $0/tháng, ADR-039)** — Chuyển dần năng lực vận hành sang kiến trúc tách lớp Vercel + Supabase + Stateless HF AI Worker mà vẫn giữ nguyên `v2.0.1` local-first:
    - ✅ **Stage 1**: Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), truy vấn SQL & FTS/GIN di động.
-   - ⏳ **Stage 2**: Supabase Storage backend + Direct Signed Upload API (vượt giới hạn 4.5MB của Vercel, giữ fallback CAS cục bộ).
-   - ⏳ **Stage 3**: Tách Stateless HF ZeroGPU AI Worker + Async `202` + HMAC webhook callback.
-   - ⏳ **Stage 4**: Vercel Lightweight Flask entrypoint (`api/index.py`, `vercel.json`) + Smoke/E2E checklist trên môi trường miễn phí.
+   - ✅ **Stage 2**: Supabase Storage backend (`src/services/storage.py` REST nhẹ) + Direct Signed Upload API (`upload-config`, `upload-url`, `upload-complete`), phục vụ `/file`, `/preview` & `ExportService` (vượt giới hạn 4.5MB của Vercel, giữ fallback CAS cục bộ) + frontend `direct_upload.js`.
+   - ⏳ **Stage 3 (đã lên kế hoạch, chưa triển khai)**: Tách Stateless HF ZeroGPU AI Worker + Async `202` + HMAC webhook callback.
+   - ⏳ **Stage 4 (đã lên kế hoạch, chưa triển khai)**: Vercel Lightweight Flask entrypoint (`api/index.py`, `vercel.json`) + Smoke/E2E checklist trên môi trường miễn phí.
 
 Tiêu chí nghiệm thu sản phẩm và trạng thái phát hành được theo dõi tại [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md) và [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](deploy/V3_CLOUD_SPLIT_GUIDE.md).

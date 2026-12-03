@@ -306,24 +306,47 @@ async function uploadFilesToActiveFolder(files) {
   if (fill) fill.style.width = '20%';
   if (text) text.textContent = 'Đang tải tệp vào kho lưu trữ SHA-256...';
 
-  const formData = new FormData();
-  for (let i = 0; i < files.length; i++) {
-    formData.append('files', files[i]);
-  }
-  if (ExplorerState.currentFolderId && !['all', 'gtgt', 'excel', 'review'].includes(ExplorerState.currentFolderId)) {
-    formData.append('folder_id', ExplorerState.currentFolderId);
-  }
+  const activeFolderId = (
+    ExplorerState.currentFolderId &&
+    !['all', 'gtgt', 'excel', 'review'].includes(ExplorerState.currentFolderId)
+  ) ? ExplorerState.currentFolderId : null;
 
   try {
-    const res = await fetch(`/api/v1/workspaces/${ExplorerState.currentWorkspaceId}/documents/upload`, {
-      method: 'POST',
-      body: formData
-    });
-    const json = await res.json();
+    let json;
+    if (window.VNExtractUpload && typeof window.VNExtractUpload.uploadFiles === 'function') {
+      json = await window.VNExtractUpload.uploadFiles({
+        workspaceId: ExplorerState.currentWorkspaceId,
+        files,
+        folderId: activeFolderId,
+        autoExtract: true,
+        onProgress: ({ stage, index, total }) => {
+          if (fill) {
+            const pct = Math.min(55, 15 + Math.round(((index + (stage === 'verifying' ? 0.8 : 0.4)) / Math.max(total, 1)) * 40));
+            fill.style.width = `${pct}%`;
+          }
+          if (text && stage === 'direct_put') {
+            text.textContent = `Đang tải thẳng tệp ${index + 1}/${total} lên kho lưu trữ...`;
+          }
+        },
+      });
+    } else {
+      const formData = new FormData();
+      for (let i = 0; i < files.length; i++) {
+        formData.append('files', files[i]);
+      }
+      if (activeFolderId) {
+        formData.append('folder_id', activeFolderId);
+      }
+      const res = await fetch(`/api/v1/workspaces/${ExplorerState.currentWorkspaceId}/documents/upload`, {
+        method: 'POST',
+        body: formData
+      });
+      json = await res.json();
+    }
 
-    if (json.success) {
+    if (json && json.success) {
       if (fill) fill.style.width = '60%';
-      if (text) text.textContent = 'Đã xếp hàng tác vụ suy luận bền vững trong SQLite...';
+      if (text) text.textContent = 'Đã xếp hàng tác vụ suy luận...';
 
       // Poll first job
       if (json.data.documents.length > 0 && json.data.documents[0].job_id) {
@@ -335,7 +358,7 @@ async function uploadFilesToActiveFolder(files) {
       await loadFolders();
       await loadDocuments(true);
     } else {
-      throw new Error(json.error ? json.error.message : "Tải lên thất bại.");
+      throw new Error(json && json.error ? json.error.message : "Tải lên thất bại.");
     }
   } catch (err) {
     if (overlay) overlay.style.display = 'none';

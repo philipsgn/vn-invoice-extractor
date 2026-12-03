@@ -1,7 +1,7 @@
 # Technical Architecture — VNExtract
 
-> **Trạng thái**: Đã triển khai và nghiệm thu mốc ổn định `v2.0.1` (`4480779`, ADR-038); đang mở rộng **`v3.0-dev` Cloud Split** theo ADR-039 (**Stage 1 Dual-Backend DB đã xong**, Stages 2–4 theo lộ trình).
-> **Kiến trúc lõi**: Local-first Modular Monolith (mặc định SQLite WAL + Local Filesystem) & Dual-Backend DB Adapter (`DATABASE_URL` → Supabase PostgreSQL).
+> **Trạng thái**: Đã triển khai và nghiệm thu mốc ổn định `v2.0.1` (`4480779`, ADR-038); đang mở rộng **`v3.0-dev` Cloud Split** theo ADR-039 (**đã xong Stage 1 Dual-Backend DB & Stage 2 Supabase Storage / Direct Signed Upload**; **Stages 3–4 đã lên kế hoạch, chưa triển khai**).
+> **Kiến trúc lõi**: Local-first Modular Monolith (mặc định SQLite WAL + Local CAS) & Dual-Backend (`DATABASE_URL` → Supabase PostgreSQL; `SUPABASE_URL` → Supabase Storage REST).
 > **Cấu hình máy đích cục bộ**: Intel Core i3 (2 Cores, 4 Threads), 8GB RAM (trống khả dụng ~1GB).
 
 ---
@@ -12,9 +12,10 @@
    - Vận hành khép kín trên máy tính trạm hoặc máy chủ nội bộ.
    - Không phụ thuộc Internet, không bắt buộc dịch vụ điện toán đám mây.
    - Các API Cloud/Gemini là Feature Flag thứ cấp, **mặc định TẮT**, chỉ kích hoạt khi có sự đồng ý tường minh của từng Workspace.
-2. **Lưu trữ Dual-Backend (SQLite WAL Mặc định + Supabase PostgreSQL Tùy chọn) & Local CAS**:
+2. **Lưu trữ Dual-Backend (SQLite WAL + Local CAS Mặc định | Supabase PostgreSQL + Storage Tùy chọn)**:
    - **Mặc định cục bộ**: Sử dụng SQLite ở chế độ Write-Ahead Logging (WAL) qua `migrations/0001–0012` và Content-Addressable Storage (`data/storage/<ws_id>/<sha256[:2]>/<sha256>.<ext>`).
    - **Chế độ Cloud PostgreSQL (Stage 1, ADR-039)**: Khi đặt biến `DATABASE_URL` (`postgres://` / `postgresql://`), `src/database.py` tự động chuyển kết nối sang PostgreSQL (`psycopg3` + `row_factory=dict_row`) dùng schema tương đương 29 bảng tại `migrations_pg/0001_v3_postgres_full.sql`, khóa ghi di động `begin_write_lock()`, và bỏ qua tạo thư mục `DB_DIR` cục bộ trên filesystem chỉ đọc.
+   - **Chế độ Cloud Storage (Stage 2, ADR-039)**: Khi đặt `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`, `StorageService` (`src/services/storage.py`) tự chuyển sang Supabase Storage REST (không dùng SDK nặng): trình duyệt tải trực tiếp qua `upload-url` + `PUT` signed URL + `upload-complete` (`direct_upload.js`), lưu URI `supabase://<bucket>/...` trong `documents.file_path` / `export_batches.file_path`, kiểm tra SHA-256/magic bytes/XXE/zip-bomb phía server và trả `302` signed download cho `/file` & `/exports/*/download` (`Cache-Control: no-store`).
    - **Không sử dụng** Redis, Celery hay Elasticsearch; vận hành nội bộ không bắt buộc Docker (`Dockerfile` và `docker-compose.prod.yml` phục vụ deploy VPS Linux `x86_64` bền vững theo ADR-038 hoặc Space Demo).
 3. **Quản lý tài nguyên phần cứng nghiêm ngặt**:
    - Khống chế CPU 2 luồng: `torch.set_num_threads(2)` và biến môi trường `OMP_NUM_THREADS=2`.
@@ -90,14 +91,13 @@ flowchart TB
     RAG_SVC --> DB
 ```
 
-### 2.1. Kiến trúc Dual-Backend DB (Stage 1 — Đã triển khai) & Đích đến v3 Cloud Split (Stage 2–4 — Lộ trình ADR-039)
+### 2.1. Kiến trúc Dual-Backend (Stages 1–2 — Đã triển khai) & Đích đến v3 Cloud Split (Stages 3–4 — Đã lên kế hoạch, chưa triển khai, ADR-039)
 
-- **Đã triển khai trên `main` (`v3.0-dev` Stage 1)**:
-  - `src/database.py` đóng vai trò lớp trừu tượng Dual-Backend (`SQLite WAL` ↔ `Supabase PostgreSQL` qua `DATABASE_URL`), cung cấp `_HybridRow(dict)`, trình dịch SQL an toàn quote/comment (`translate_sql_for_postgres`), khóa giao dịch di động (`begin_write_lock` → `BEGIN IMMEDIATE` / `pg_advisory_xact_lock(hashtext(?))`), và `table_exists()`.
-  - Toàn bộ truy vấn đặc thù SQLite trong `rule_pack.py`, `evidence_store.py` (`pg_tsvector` + `jsonb_array_elements`), `workslop_service.py`, `three_way_matcher.py`, `document_service.py`, `dashboard_service.py`, `vector_store.py`, và xử lý `TIMESTAMPTZ` trong `auth_service.py` đã hỗ trợ chạy song song hai backend mà không thay đổi logic/ngưỡng Rule Pack 2026 hay Workslop Guard.
-  - *Giới hạn hiện hành của Stage 1*: Hai helper cache phụ độc lập (`src/services/duplicate_detector.py`, `src/services/mst_lookup.py`) vẫn tự mở tệp SQLite cục bộ riêng, và lưu trữ tệp vật lý vẫn chạy local CAS — phạm vi này sẽ được tách cô lập ở các chặng Stage 2–4.
-- **Lộ trình Stage 2–4 chưa triển khai (`deploy/V3_CLOUD_SPLIT_GUIDE.md`)**:
-  - **Stage 2**: Supabase Storage backend + Direct Signed Upload API (vượt giới hạn 4.5MB của Vercel, vẫn giữ fallback local CAS).
+- **Đã triển khai trên `main` (`v3.0-dev` Stages 1–2)**:
+  - **Stage 1 (DB)**: `src/database.py` đóng vai trò lớp trừu tượng Dual-Backend (`SQLite WAL` ↔ `Supabase PostgreSQL` qua `DATABASE_URL`), cung cấp `_HybridRow(dict)`, trình dịch SQL an toàn quote/comment (`translate_sql_for_postgres`), khóa giao dịch di động (`begin_write_lock` → `BEGIN IMMEDIATE` / `pg_advisory_xact_lock(hashtext(?))`), và `table_exists()`. Toàn bộ truy vấn đặc thù SQLite trong `rule_pack.py`, `evidence_store.py` (`pg_tsvector` + `jsonb_array_elements`), `workslop_service.py`, `three_way_matcher.py`, `document_service.py`, `dashboard_service.py`, `vector_store.py`, và xử lý `TIMESTAMPTZ` trong `auth_service.py` đã hỗ trợ chạy song song hai backend mà không thay đổi logic/ngưỡng Rule Pack 2026 hay Workslop Guard.
+  - **Stage 2 (Storage)**: `src/services/storage.py` (REST nhẹ qua `urllib.request`), `document_service.py` (`register_preuploaded_document`, `find_existing_by_hash`, `count_references_to_path`), `export_service.py` (`save_export_file`, `resolve_batch_download`), `orchestrator.py` (`StorageService.read_bytes`), `workslop_service.py` (`compute_document_page_count` từ PDF bytes), `blueprints/documents.py` (`upload-config`, `upload-url`, `upload-complete`, `302` signed URL `/file` + render trang PDF/ảnh `/preview?page=N`), `blueprints/exports.py`, và frontend `static/js/direct_upload.js` (`explorer.html` / `explorer.js`).
+  - *Giới hạn hiện hành của Stages 1–2*: Hai helper cache phụ độc lập (`src/services/duplicate_detector.py`, `src/services/mst_lookup.py`) vẫn tự mở tệp SQLite cục bộ riêng, và pipeline OCR/LayoutLMv3 vẫn chạy trong cùng tiến trình Flask — phạm vi này thuộc Stages 3–4.
+- **Lộ trình Stages 3–4 đã lên kế hoạch, chưa triển khai (`deploy/V3_CLOUD_SPLIT_GUIDE.md`)**:
   - **Stage 3**: Stateless Hugging Face ZeroGPU AI Worker (OCR + LayoutLMv3 + E5) xử lý bất đồng bộ (`202 Accepted`) + HMAC webhook callback.
   - **Stage 4**: Vercel Lightweight Python Serverless entrypoint (`api/index.py`, `vercel.json`, requirements gọn nhẹ) + cô lập cache phụ & Smoke/E2E checklist $0/tháng.
 

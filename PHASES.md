@@ -110,8 +110,8 @@ graph TD
 4. ✅ **Release `v2.0.1` (`4480779`, ADR-038)** — Pilot RQ3 được loại khỏi phạm vi theo ADR-034; giữ các cổng benchmark held-out, Docker/VPS local block storage và QA sản phẩm.
 5. 🚧 **VNExtract v3 Cloud Split (`v3.0-dev`, ADR-039)** — Lộ trình triển khai $0/tháng trên `main`:
    - ✅ **Stage 1**: Hoàn thành Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), port toàn bộ truy vấn SQL & `test_v3_postgres_compat.py`.
-   - ⏳ **Stage 2**: Kế hoạch — Supabase Storage + Direct Signed Upload API (giữ fallback CAS local).
-   - ⏳ **Stage 3**: Kế hoạch — Stateless HF ZeroGPU AI Worker + Async `202` & HMAC callback.
-   - ⏳ **Stage 4**: Kế hoạch — Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`) & Smoke/E2E checklist.
+   - ✅ **Stage 2**: Hoàn thành Dual-Backend `StorageService` (Supabase Storage REST nhẹ + fallback local CAS), Direct Signed Upload API (`upload-config`, `upload-url`, `upload-complete`), phục vụ `/file`, `/preview` & `ExportService`, cùng frontend `direct_upload.js` + `test_v3_supabase_storage.py` & `js_direct_upload.test.mjs`.
+   - ⏳ **Stage 3**: Đã lên kế hoạch, chưa triển khai — Stateless HF ZeroGPU AI Worker + Async `202` & HMAC callback.
+   - ⏳ **Stage 4**: Đã lên kế hoạch, chưa triển khai — Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`) & Smoke/E2E checklist.
 
 Lịch theo tuần, lộ trình v3 và cổng nghiệm thu ở [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md) và [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](deploy/V3_CLOUD_SPLIT_GUIDE.md).

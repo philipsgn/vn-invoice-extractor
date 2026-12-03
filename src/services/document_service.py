@@ -58,6 +58,70 @@ class DocumentService:
             return doc_row, is_workspace_duplicate
 
     @staticmethod
+    def find_existing_by_hash(workspace_id: str, sha256: str) -> Optional[Dict[str, Any]]:
+        """Return active document matching SHA-256 hash inside workspace, if any."""
+        with get_db_cursor(commit=False) as cur:
+            cur.execute("""
+                SELECT id, filename, file_path, folder_id, status
+                FROM documents
+                WHERE workspace_id = ? AND file_hash = ? AND deleted_at IS NULL
+                LIMIT 1
+            """, (workspace_id, sha256))
+            row = cur.fetchone()
+            return dict(row) if row else None
+
+    @staticmethod
+    def count_references_to_path(workspace_id: str, file_path: str) -> int:
+        """Count non-deleted documents in workspace referencing a storage URI or path."""
+        with get_db_cursor(commit=False) as cur:
+            cur.execute("""
+                SELECT COUNT(*) AS cnt
+                FROM documents
+                WHERE workspace_id = ? AND file_path = ? AND deleted_at IS NULL
+            """, (workspace_id, file_path))
+            row = cur.fetchone()
+            return int(row["cnt"]) if row else 0
+
+    @classmethod
+    def register_preuploaded_document(
+        cls,
+        workspace_id: str,
+        filename: str,
+        storage_uri: str,
+        sha256: str,
+        file_size: int,
+        ext: str,
+        folder_id: Optional[str] = None,
+        doc_type: str = "invoice_image",
+    ) -> Tuple[Dict[str, Any], bool]:
+        """Register a document already verified in Supabase Storage into database."""
+        mime_type = StorageService.guess_mime_type(ext)
+        with get_db_cursor(commit=True) as cur:
+            cur.execute("""
+                SELECT id, filename, folder_id, status
+                FROM documents
+                WHERE workspace_id = ? AND file_hash = ? AND deleted_at IS NULL
+            """, (workspace_id, sha256))
+            existing = cur.fetchone()
+
+            is_workspace_duplicate = existing is not None
+            doc_id = f"doc_{uuid.uuid4().hex[:12]}"
+
+            cur.execute("""
+                INSERT INTO documents (
+                    id, workspace_id, folder_id, filename, file_path,
+                    file_size, mime_type, file_hash, doc_type, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploaded')
+            """, (
+                doc_id, workspace_id, folder_id, filename, storage_uri,
+                int(file_size), mime_type, sha256, doc_type,
+            ))
+
+            cur.execute("SELECT * FROM documents WHERE id = ?", (doc_id,))
+            doc_row = dict(cur.fetchone())
+            return doc_row, is_workspace_duplicate
+
+    @staticmethod
     def list_documents(
         workspace_id: str,
         folder_id: Optional[str] = None,
