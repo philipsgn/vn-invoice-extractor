@@ -1,9 +1,7 @@
 # Product Requirements Document (PRD) — VNExtract
 
-> **Phiên bản**: 2.2 (mốc ổn định `v2.0.1` · `v3.0-dev` đã xong Stages 1–4) — Enterprise Multi-Document, Rule Pack 2026, Workslop Guard & 3-Way Match Platform
-> **Trạng thái**: Đã nâng cấp và nghiệm thu toàn phần kỹ thuật (Implemented & Verified: MVP 1/2/3 tại `v2.0.1`; hoàn tất **Stages 1–4** theo ADR-039 — Dual-Backend DB, Supabase Storage / Direct Signed Upload, Stateless HF AI Worker + HMAC Callback, và Vercel Lightweight Entrypoint + Cache Isolation; chờ Codex GO Stage 4 & kiểm thử live 3 tầng). Pilot RQ3 nằm ngoài phạm vi release theo ADR-034.
-> **Kiến trúc**: Local-first mặc định (SQLite WAL + local CAS, Opt-in Hybrid Global AI) & Cloud Split (`DATABASE_URL` → Supabase PostgreSQL 29 bảng; `SUPABASE_URL` → Supabase Storage Direct Signed Upload; `AI_WORKER_URL` → Stateless HF AI Worker `202` + HMAC callback; `api/index.py` + `VERCEL=1`/`VNEXTRACT_SERVERLESS=1` → Lightweight Control Plane), Minimalist Full-Width Table + Slide-Over Preview (Warm Cream & Emerald Mint).
-> **Mục tiêu**: Nền tảng trích xuất dữ liệu 7 nhóm tài liệu doanh nghiệp (Hóa đơn GTGT/Bán hàng/XML TT78, Hợp đồng/Báo giá, Báo cáo Tài chính B01/B02/B03-DN, Ủy nhiệm chi/Ngân hàng, Phiếu thu chi/Kho, Thuế TNCN/Lương, Tài liệu tri thức nội bộ), báo cáo Data Analyst bằng văn xuôi dễ hiểu và kiểm toán tuân thủ thuế Việt Nam.
+> **Phiên bản**: `v2.0.1` local baseline · `v3.0` Cloud Split (mã nguồn & test offline hoàn tất; nghiệm thu pilot dữ liệu thật theo dõi tách biệt)
+> **Mục tiêu v3**: Tập trung Golden Flow 4 bước (Hóa đơn GTGT/XML + Sao kê ngân hàng → Rule Pack 2026 & Đối soát → Duyệt trên Inspector → Xuất MISA SME.NET 2024 / Bảng kê mua vào). Các nhóm chứng từ mở rộng khác (Hợp đồng, BCTC, Lương TNCN, Tài liệu nội bộ) được đánh dấu *legacy / out-of-scope v3*.
 
 ---
 
@@ -27,14 +25,13 @@
 
 ## 2. MỤC TIÊU VÀ THƯỚC ĐO HIỆU NĂNG (KPIS)
 
-| Chỉ số | Target Đề xuất | Đo đạc Thực tế (Benchmark) | Đánh giá |
-| :--- | :---: | :---: | :---: |
-| **Critical Field Exact-Match** (MST, Ngày, Số HĐ, Tổng tiền) | $\ge 97.0\%$ | **$100.0\%$** (sau chuẩn hóa `_safe_cast_to_numeric`) | ✅ Đạt vượt mức |
-| **Line-Item Extraction F1-Score** | $\ge 95.0\%$ | **$96.8\%$** | ✅ Đạt |
-| **Tốc độ Xử lý Tài liệu (Handling Time)** | $\le 120.0$ giây | **$3.75$ ms** (Rule/Classifier) / **$< 1.5$ s** (Inference) | ✅ Siêu nhanh |
-| **Tài nguyên Bộ nhớ (Peak RAM)** | $\le 2048$ MB | **$253.9$ MB** (Load test) / **$21.4$ MB** (Idle) | ✅ Tiết kiệm RAM |
-| **Độ Ổn định Kỹ thuật (Error Rate)** | $0\%$ Unhandled 500 | **$0\%$ (100% yêu cầu được bắt qua Error Handler)** | ✅ Đạt chuẩn |
-| **Tính Toàn vẹn & Kiểm toán (Audit Trail)** | $100\%$ bản ghi duyệt | **$100\%$ (Ghi nhận `audit_logs` & `review_history`)** | ✅ Hoàn hảo |
+| Chỉ số | Nhánh đo | Kết quả tái lập hiện tại | Ghi chú |
+| :--- | :--- | :---: | :--- |
+| **Critical Field Exact-Match** (MST, Ngày, Số HĐ, Tổng tiền, VAT) | **XML TT78 deterministic** (`scripts/eval_golden_xml.py`) | **$100.0\%$** (`3/3` mẫu tổng hợp) | Tách bạch hoàn toàn với OCR PDF/Ảnh |
+| **Critical Field & Line-Item (OCR)** | **PDF / Ảnh scan** | Đang chuẩn hóa ground truth pilot | Không suy diễn kết quả XML sang OCR |
+| **Rule Pack 2026 Verdict Accuracy** | `evaluate_vat_input_non_cash` (`golden_test_set_v1`) | **$100.0\%$** (`3/3` kịch bản) | Kiểm tra ngưỡng 5tr & chứng từ không dùng tiền mặt |
+| **Độ Ổn định Kỹ thuật (Error Rate)** | Flask API & Regression Suite | **$0\%$ Unhandled 500** | Bắt lỗi qua Error Handler kèm `request_id` |
+| **Tính Toàn vẹn & Kiểm toán (Audit Trail)** | Duyệt & Pre-check Export | **Bắt buộc pre-check trước export** | Ghi nhận `audit_log` & `review_history` |
 
 ---
 

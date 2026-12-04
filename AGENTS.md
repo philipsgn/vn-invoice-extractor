@@ -1,6 +1,6 @@
 # AGENTS.md — VNExtract Agent Guidelines & Context Lock
 
-> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` release baseline · `v3.0` Cloud Split live trên Vercel + Supabase + HF AI Worker) — Nền tảng trích xuất hóa đơn đầu vào (XML TT78 / PDF / Ảnh), đối soát sao kê ngân hàng, kiểm tra Rule Pack 2026 và xuất MISA SME.NET 2024 cho kế toán SME & dịch vụ kế toán (phạm vi thu gọn tập trung, RBAC UI 4 vai trò: `admin`, `chief`, `accountant`, `viewer`; bộ test mẫu tại `data/samples/golden_test_set/`).
+> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` local baseline · `v3.0` Cloud Split trên Vercel + Supabase + HF AI Worker: mã nguồn & kiểm thử offline/mock hoàn tất, nghiệm thu pilot dữ liệu kế toán thật theo dõi tách biệt) — Nền tảng trích xuất hóa đơn đầu vào (XML TT78 / PDF / Ảnh), đối soát sao kê ngân hàng, kiểm tra Rule Pack 2026 và xuất MISA SME.NET 2024 cho kế toán SME & dịch vụ kế toán (Golden Flow 4 bước, RBAC UI 4 vai trò: `admin`, `chief`, `accountant`, `viewer`; bộ test tái lập tại `data/samples/golden_test_set/`). Các nhóm tài liệu mở rộng khác là *legacy / ngoài phạm vi v3*.
 
 ---
 

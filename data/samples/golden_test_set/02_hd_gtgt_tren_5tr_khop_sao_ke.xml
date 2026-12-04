@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <PBan>2.0.1</PBan>
+      <THDon>HÓA ĐƠN GIÁ TRỊ GIA TĂNG</THDon>
+      <KHMSHDon>1</KHMSHDon>
+      <KHHDon>C26TBB</KHHDon>
+      <SHDon>0000102</SHDon>
+      <NLap>2026-11-12</NLap>
+      <DVTTe>VND</DVTTe>
+      <TGia>1</TGia>
+      <HTTToan>CK</HTTToan>
+      <MCQTCap>M1-26-00102</MCQTCap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>CÔNG TY CỔ PHẦN HẠ TẦNG ĐÁM MÂY VIỆT NAM</Ten>
+        <MST>0313456789</MST>
+        <DChi>Tầng 8, Tòa nhà E.Town, Quận Tân Bình, TP. Hồ Chí Minh</DChi>
+        <STKNHang>19034567890011</STKNHang>
+        <TNHang>Techcombank - CN TP.HCM</TNHang>
+      </NBan>
+      <NMua>
+        <Ten>CÔNG TY TNHH GIẢI PHÁP CÔNG NGHỆ MINH ANH</Ten>
+        <MST>0318889991</MST>
+        <DChi>48 Điện Biên Phủ, Quận Bình Thạnh, TP. Hồ Chí Minh</DChi>
+      </NMua>
+      <DSHHDVu>
+        <HHDVu>
+          <STT>1</STT>
+          <THHDVu>Dịch vụ thuê máy chủ Cloud Server Enterprise (Tháng 11/2026)</THHDVu>
+          <DVTinh>Gói</DVTinh>
+          <SLuong>1</SLuong>
+          <DGia>10000000</DGia>
+          <ThTien>10000000</ThTien>
+          <TSuat>10</TSuat>
+          <TThue>1000000</TThue>
+        </HHDVu>
+      </DSHHDVu>
+      <TToan>
+        <TgTCThue>10000000</TgTCThue>
+        <TgTThue>1000000</TgTThue>
+        <TgTTTBSo>11000000</TgTTTBSo>
+        <TTBChu>Mười một triệu đồng chẵn.</TTBChu>
+      </TToan>
+    </NDHDon>
+  </DLHDon>
+</HDon>

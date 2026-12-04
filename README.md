@@ -1,7 +1,18 @@
 # VNExtract
 
-> Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam (**mốc ổn định `v2.0.1` · `v3.0-dev` đã xong Stages 1–4**). Ứng dụng local-first hỗ trợ trích xuất bảy nhóm tài liệu, đã hoàn thiện ba trụ cột: **Regulation-Aware Rule Pack 2026** (MVP 1, ADR-030), **SP27AI28 Workslop Guard** (MVP 2A/2B, **GO** Blind Held-Out v2.2 tại `afb4830`, ADR-031), và **Đối soát Ba Bên — 3-Way Match** (MVP 3, **GO** tại `c9f7f6a`, ADR-032). Pilot RQ3 đã được loại khỏi phạm vi release theo ADR-034. Xem [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md).
-> *Thiết kế tối ưu cho môi trường nội bộ doanh nghiệp (Intel Core i3, 2 Cores/4 Threads, RAM khả dụng <1GB): chạy mặc định với **SQLite WAL** trên máy trạm / VPS Linux `x86_64` (`docker-compose.prod.yml` & `deploy/VPS_DEPLOY_GUIDE.md`, ADR-038), hỗ trợ Demo stateless trên Hugging Face Gradio + ZeroGPU (`deploy/HF_DEPLOY_GUIDE.md`), và đã hoàn tất mã nguồn + kiểm thử offline cho cả **Stages 1–4** (**Dual-Backend DB Adapter**, **Supabase Storage & Direct Signed Upload**, **Stateless HF AI Worker + Async `202` HMAC Callback**, **Vercel Lightweight Serverless Entrypoint + Cache Isolation**, ADR-039) cho kiến trúc **v3 Cloud Split `$0/tháng`** (`deploy/V3_CLOUD_SPLIT_GUIDE.md` kèm checklist nghiệm thu live 3 tầng).*
+> **Phạm vi v3.0 Tập trung (Golden Flow 4 bước)**: Nền tảng trích xuất hóa đơn đầu vào (XML TT78 / PDF / Ảnh), kiểm tra quy tắc thuế theo mốc hiệu lực (**Rule Pack 2026**), đối soát sao kê ngân hàng, kế toán duyệt trên Inspector có tọa độ bằng chứng và xuất **MISA SME.NET 2024** / **Bảng kê mua vào nội bộ**. Các nhóm tài liệu mở rộng khác trong lịch sử v2 (hợp đồng, lương TNCN, BCTC, tài liệu nội bộ) được đánh dấu *legacy / ngoài cam kết v3*.
+> *Trạng thái triển khai: Mã nguồn & kiểm thử offline/mock hoàn tất (`v2.0.1` local-first SQLite WAL + **v3 Cloud Split** trên Vercel + Supabase PostgreSQL/Storage + Stateless HF AI Worker); nghiệm thu pilot dữ liệu kế toán doanh nghiệp thật được theo dõi tách biệt.*
+
+---
+
+## Kiểm chứng Tái lập (Reproducible Eval) & Demo 3 phút
+
+- **Bộ mẫu Golden Test Set** ([`data/samples/golden_test_set/`](data/samples/golden_test_set/README.md)): 3 hóa đơn XML TT78 tổng hợp (`<5tr`, `>5tr CK khớp sao kê`, `>5tr TM kích hoạt cảnh báo Rule Pack 2026`) + 1 sao kê CSV mẫu.
+- Chạy đánh giá tái lập nhánh **XML TT78 deterministic + Rule Pack 2026** bằng 1 lệnh:
+  ```bash
+  python scripts/eval_golden_xml.py
+  ```
+  *(Xuất báo cáo JSON đo exact-match từng trường `invoice_number`, `seller_mst`, `invoice_date`, `total_amount`, `vat_amount`, độ chính xác `rule_verdict` và độ trễ `p50`/`p95` tách bạch khỏi nhánh PDF/Ảnh OCR.)*
 
 ---
 

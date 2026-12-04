@@ -2,7 +2,7 @@
 
 Tài liệu này xác định các cột mốc chiến lược, danh mục công việc đã nghiệm thu, kết quả đo lường KPI thực tế và các phase hành động tiếp theo.
 
-> **Cập nhật v3.0 Focused Scope (2026-12-04)**: Hạ tầng Cloud Split (Vercel + Supabase PostgreSQL/Storage + HF AI Worker + Google OAuth + RBAC 4 vai trò) đã live trên `origin/main`. Phạm vi sản phẩm thu gọn tập trung 100% vào **Golden Flow Hóa đơn GTGT/XML + Sao kê ngân hàng → Đối soát & Rule Pack 2026 → Xuất MISA/Thuế** cho kế toán SME. Bộ dữ liệu kiểm thử mẫu sẵn dùng nằm tại `data/samples/golden_test_set/`.
+> **Trạng thái 1 nguồn duy nhất (v3.0 Focused Scope)**: Mã nguồn & kiểm thử offline/mock hoàn tất cho cả local-first (`v2.0.1`) và Cloud Split (Vercel + Supabase PostgreSQL/Storage + HF AI Worker + Google OAuth + RBAC UI 4 vai trò); nghiệm thu pilot dữ liệu kế toán doanh nghiệp thật được theo dõi tách biệt. Phạm vi v3 tập trung 100% vào **Golden Flow 4 bước** (*Hóa đơn GTGT/XML + Sao kê ngân hàng → Rule Pack 2026 & Đối soát → Duyệt trên Inspector → Xuất MISA/Thuế*); các nhóm tài liệu mở rộng khác là *legacy / out-of-scope v3*. Bộ test tái lập tại [`data/samples/golden_test_set/`](data/samples/golden_test_set/README.md) (`python scripts/eval_golden_xml.py`).
 
 ---
 

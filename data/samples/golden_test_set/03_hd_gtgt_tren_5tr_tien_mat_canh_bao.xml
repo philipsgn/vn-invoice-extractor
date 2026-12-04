@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <PBan>2.0.1</PBan>
+      <THDon>HÓA ĐƠN GIÁ TRỊ GIA TĂNG</THDon>
+      <KHMSHDon>1</KHMSHDon>
+      <KHHDon>C26TCC</KHHDon>
+      <SHDon>0000103</SHDon>
+      <NLap>2026-11-15</NLap>
+      <DVTTe>VND</DVTTe>
+      <TGia>1</TGia>
+      <HTTToan>TM</HTTToan>
+      <MCQTCap>M1-26-00103</MCQTCap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>CÔNG TY TNHH THIẾT BỊ NỘI THẤT HOÀNG GIA</Ten>
+        <MST>0314567890</MST>
+        <DChi>210 Cộng Hòa, Quận Tân Bình, TP. Hồ Chí Minh</DChi>
+      </NBan>
+      <NMua>
+        <Ten>CÔNG TY TNHH GIẢI PHÁP CÔNG NGHỆ MINH ANH</Ten>
+        <MST>0318889991</MST>
+        <DChi>48 Điện Biên Phủ, Quận Bình Thạnh, TP. Hồ Chí Minh</DChi>
+      </NMua>
+      <DSHHDVu>
+        <HHDVu>
+          <STT>1</STT>
+          <THHDVu>Bàn làm việc gỗ công nghiệp &amp; ghế công thái học</THHDVu>
+          <DVTinh>Bộ</DVTinh>
+          <SLuong>2</SLuong>
+          <DGia>4000000</DGia>
+          <ThTien>8000000</ThTien>
+          <TSuat>10</TSuat>
+          <TThue>800000</TThue>
+        </HHDVu>
+      </DSHHDVu>
+      <TToan>
+        <TgTCThue>8000000</TgTCThue>
+        <TgTThue>800000</TgTThue>
+        <TgTTTBSo>8800000</TgTTTBSo>
+        <TTBChu>Tám triệu tám trăm nghìn đồng chẵn.</TTBChu>
+      </TToan>
+    </NDHDon>
+  </DLHDon>
+</HDon>

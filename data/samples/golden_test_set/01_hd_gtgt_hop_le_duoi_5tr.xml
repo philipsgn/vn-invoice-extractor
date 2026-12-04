@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <PBan>2.0.1</PBan>
+      <THDon>HÓA ĐƠN GIÁ TRỊ GIA TĂNG</THDon>
+      <KHMSHDon>1</KHMSHDon>
+      <KHHDon>C26TAA</KHHDon>
+      <SHDon>0000101</SHDon>
+      <NLap>2026-11-10</NLap>
+      <DVTTe>VND</DVTTe>
+      <TGia>1</TGia>
+      <HTTToan>TM/CK</HTTToan>
+      <MCQTCap>M1-26-00101</MCQTCap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>CÔNG TY TNHH VĂN PHÒNG PHẨM SÀI GÒN XANH</Ten>
+        <MST>0312345678</MST>
+        <DChi>125 Nguyễn Thị Minh Khai, Quận 1, TP. Hồ Chí Minh</DChi>
+        <SDThoai>02838221100</SDThoai>
+      </NBan>
+      <NMua>
+        <Ten>CÔNG TY TNHH GIẢI PHÁP CÔNG NGHỆ MINH ANH</Ten>
+        <MST>0318889991</MST>
+        <DChi>48 Điện Biên Phủ, Quận Bình Thạnh, TP. Hồ Chí Minh</DChi>
+      </NMua>
+      <DSHHDVu>
+        <HHDVu>
+          <STT>1</STT>
+          <THHDVu>Giấy in Double A A4 80gsm (thùng 5 ream)</THHDVu>
+          <DVTinh>Thùng</DVTinh>
+          <SLuong>5</SLuong>
+          <DGia>400000</DGia>
+          <ThTien>2000000</ThTien>
+          <TSuat>10</TSuat>
+          <TThue>200000</TThue>
+        </HHDVu>
+        <HHDVu>
+          <STT>2</STT>
+          <THHDVu>Mực in HP LaserJet chính hãng</THHDVu>
+          <DVTinh>Hộp</DVTinh>
+          <SLuong>1</SLuong>
+          <DGia>1000000</DGia>
+          <ThTien>1000000</ThTien>
+          <TSuat>10</TSuat>
+          <TThue>100000</TThue>
+        </HHDVu>
+      </DSHHDVu>
+      <TToan>
+        <TgTCThue>3000000</TgTCThue>
+        <TgTThue>300000</TgTThue>
+        <TgTTTBSo>3300000</TgTTTBSo>
+        <TTBChu>Ba triệu ba trăm nghìn đồng chẵn.</TTBChu>
+      </TToan>
+    </NDHDon>
+  </DLHDon>
+</HDon>

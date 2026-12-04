@@ -1,7 +1,7 @@
 # docs/INDEX.md — Mục Lục Tài Liệu Chuẩn & Thứ Tự Đọc Bắt Buộc
 
-> **Dự án**: VNExtract (Nền tảng Trích xuất & Kiểm toán Tài liệu Doanh nghiệp — mốc phát hành ổn định `v2.0.1` · `v3.0-dev` đã xong Stages 1–4) · **Cập nhật ngày**: 2026-12-03
-> **Trạng thái**: Đã hoàn thiện Rule Pack 2026, SP27AI28 Workslop Guard, Blind Held-Out v2.2 và 3-Way Match; hoàn tất trọn bộ **v3 Cloud Split Stages 1–4** (**Dual-Backend DB**, **Supabase Storage / Direct Signed Upload**, **Stateless HF AI Worker + HMAC Callback**, **Vercel Lightweight Entrypoint + Cache Isolation**), đạt `243 pytest + 23 Node JS tests` (ADR-039, chờ Codex **`GO`** Stage 4 & kiểm thử live 3 tầng theo checklist). Pilot RQ3 đã được loại khỏi phạm vi theo ADR-034. Space Demo Gradio/ZeroGPU: [VNExtract](https://phatphan2005-vnextract.hf.space/).
+> **Dự án**: VNExtract (Nền tảng Hóa đơn đầu vào & Đối soát Sao kê cho Kế toán SME — `v2.0.1` local baseline · `v3.0` Cloud Split tập trung Golden Flow 4 bước) · **Cập nhật ngày**: 2026-12-04
+> **Trạng thái**: Mã nguồn & kiểm thử offline/mock hoàn tất cho Rule Pack 2026, Workslop Guard, 3-Way Match và Cloud Split (Vercel + Supabase PostgreSQL/Storage + HF AI Worker); nghiệm thu pilot dữ liệu kế toán doanh nghiệp thật được theo dõi tách biệt. Bộ eval tái lập XML TT78: `python scripts/eval_golden_xml.py`. Các nhóm chứng từ mở rộng khác của v2 là *legacy / ngoài phạm vi v3*.
 
 ---
 

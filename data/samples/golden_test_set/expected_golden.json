@@ -1,0 +1,42 @@
+{
+  "dataset": "golden_test_set_v1",
+  "branch": "xml_tt78_deterministic",
+  "samples": [
+    {
+      "file": "01_hd_gtgt_hop_le_duoi_5tr.xml",
+      "has_valid_non_cash_proof": false,
+      "expected_fields": {
+        "invoice_number": "0000101",
+        "seller_mst": "0312345678",
+        "invoice_date": "2026-11-10",
+        "total_amount": 3300000.0,
+        "vat_amount": 300000.0
+      },
+      "expected_vat_non_cash_status": "PASS"
+    },
+    {
+      "file": "02_hd_gtgt_tren_5tr_khop_sao_ke.xml",
+      "has_valid_non_cash_proof": true,
+      "expected_fields": {
+        "invoice_number": "0000102",
+        "seller_mst": "0313456789",
+        "invoice_date": "2026-11-12",
+        "total_amount": 11000000.0,
+        "vat_amount": 1000000.0
+      },
+      "expected_vat_non_cash_status": "PASS"
+    },
+    {
+      "file": "03_hd_gtgt_tren_5tr_tien_mat_canh_bao.xml",
+      "has_valid_non_cash_proof": false,
+      "expected_fields": {
+        "invoice_number": "0000103",
+        "seller_mst": "0314567890",
+        "invoice_date": "2026-11-15",
+        "total_amount": 8800000.0,
+        "vat_amount": 800000.0
+      },
+      "expected_vat_non_cash_status": "WARNING"
+    }
+  ]
+}

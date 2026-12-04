@@ -24,6 +24,9 @@ kaggle_output/
 !/data/benchmarks/workplace_factbench_vn_mini/
 !/data/benchmarks/workplace_factbench_vn/
 !/data/benchmarks/workplace_factbench_vn_heldout/
+!/data/samples/
+/data/samples/*
+!/data/samples/golden_test_set/
 extracted_json/
 
 # Synthetic / scratch / duplicate backup folders
