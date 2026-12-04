@@ -7,19 +7,19 @@
 :root {
   --header-height: 54px;
 
-  /* Warm Cream & Soft Ivory Surfaces */
-  --bg-canvas: #FAF8F5;
+  /* Clean Workplace Neutral Surfaces */
+  --bg-canvas: #F8F8F7;
   --bg-surface: #FFFFFF;
   --bg-primary: #FFFFFF;
-  --bg-secondary: #F4F1EA;
-  --bg-tertiary: #EFECE4;
-  --bg-subtle: #F4F1EA;
-  --bg-hover: #ECE8DF;
+  --bg-secondary: #F3F3F1;
+  --bg-tertiary: #EAEAE7;
+  --bg-subtle: #F3F3F1;
+  --bg-hover: #EAEAE7;
 
-  /* Warm Subtle Borders */
-  --border-color: #E7E3DA;
-  --border-subtle: #EFECE4;
-  --border-strong: #D5CFC2;
+  /* Crisp Hairline Borders */
+  --border-color: #E7E5E4;
+  --border-subtle: #EDEDEB;
+  --border-strong: #D6D3D1;
 
   /* Warm Charcoal Typography */
   --text-primary: #1C1917;
@@ -47,7 +47,7 @@
   --radius-xl: 18px;
   --radius-pill: 9999px;
 
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+  --font-sans: "Be Vietnam Pro", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", monospace;
 
   --shadow-sm: 0 1px 3px rgba(28, 25, 23, 0.04);
@@ -1180,26 +1180,56 @@ tr.table-row-hover:focus-within .row-hover-extra {
 }
 
 
-/* ══ EDITORIAL SWISS-MINIMALIST + MICRO-3D TOKENS ══ */
+/* ══ CLEAN WORKPLACE (HUDDLY / CLAUDE) + MICRO-3D TOKENS ══ */
 :root {
-  --font-editorial: 'Instrument Serif', Georgia, serif;
+  --font-editorial: 'Be Vietnam Pro', 'Inter', system-ui, sans-serif;
+}
+
+body, h1, h2, h3, .editorial-title {
+  font-family: 'Be Vietnam Pro', 'Inter', system-ui, sans-serif;
 }
 
 .editorial-title-wrap {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .editorial-title {
   font-family: var(--font-editorial);
-  font-size: 2.05rem;
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
   color: var(--text-primary);
   margin: 0;
+}
+
+.btn-workplace-dark {
+  background: #111827;
+  color: #ffffff;
+  border: 1px solid #111827;
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+.btn-workplace-dark:hover {
+  background: #1f2937;
+  border-color: #1f2937;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .btn-workplace-dark {
+  background: #f9fafb;
+  color: #111827;
+  border-color: #f9fafb;
+}
+
+[data-theme="dark"] .btn-workplace-dark:hover {
+  background: #e5e7eb;
+  border-color: #e5e7eb;
+  color: #111827;
 }
 
 .editorial-seal {
