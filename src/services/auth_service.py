@@ -352,10 +352,11 @@ class AuthService:
                     settings_json,
                     invite_code,
                 ))
+                mem_id = f"mem_{uuid.uuid4().hex[:12]}"
                 cur.execute("""
-                    INSERT INTO workspace_members (workspace_id, user_id, role)
-                    VALUES (?, ?, ?)
-                """, (ws_id, user_id, "admin"))
+                    INSERT INTO memberships (id, workspace_id, user_id, role)
+                    VALUES (?, ?, ?, ?)
+                """, (mem_id, ws_id, user_id, "admin"))
 
                 user_dict = {
                     "id": user_id,
