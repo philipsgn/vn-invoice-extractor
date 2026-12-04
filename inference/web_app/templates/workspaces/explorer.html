@@ -22,7 +22,6 @@
       <h1 class="editorial-title" style="font-size:1.5rem;" id="explorer-view-title">
         {% if workspace and workspace.account_mode == 'personal' %}Chứng từ &amp; Kế toán Cá nhân{% else %}Chứng từ &amp; Kế toán Doanh nghiệp{% endif %}
       </h1>
-      <span class="editorial-seal">{% if workspace and workspace.account_mode == 'personal' %}PERSONAL{% else %}BUSINESS{% endif %}</span>
       <span id="root-docs-pill" style="display:none; font-size:0.72rem; font-weight:600; color:var(--text-secondary); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:999px; padding:3px 10px;"></span>
     </div>
     <input type="file" id="file-input-multi" multiple accept=".pdf,.png,.jpg,.jpeg,.xml,.docx,.xlsx,.xls,.csv" style="display:none;" onchange="handleFileSelect(event)" />
