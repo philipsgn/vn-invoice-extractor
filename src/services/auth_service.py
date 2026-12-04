@@ -8,6 +8,7 @@ Features:
 - Enterprise onboarding via Workspace Invite Codes
 - Multi-tenant Role-Based Access Control (RBAC) member management
 """
+import json
 import re
 import uuid
 import secrets
