@@ -20,7 +20,7 @@
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:12px;">
     <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
       <h1 style="font-size:1.35rem; font-weight:700; margin:0; color:var(--text-primary); letter-spacing:-0.02em;" id="explorer-view-title">
-        Chứng từ &amp; Kế toán Doanh nghiệp
+        {% if workspace and workspace.account_mode == 'personal' %}Chứng từ &amp; Kế toán Cá nhân{% else %}Chứng từ &amp; Kế toán Doanh nghiệp{% endif %}
       </h1>
       <span id="root-docs-pill" style="display:none; font-size:0.72rem; font-weight:600; color:var(--text-secondary); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:999px; padding:3px 10px;"></span>
     </div>

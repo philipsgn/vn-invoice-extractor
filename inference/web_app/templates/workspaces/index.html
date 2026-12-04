@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Danh sách Doanh nghiệp · VNExtract{% endblock %}
+{% block title %}Không gian làm việc · VNExtract{% endblock %}
 
 {% block breadcrumb_extra %}
 <span class="breadcrumb-sep">/</span>
@@ -14,10 +14,10 @@
   <div class="page-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:28px; flex-wrap:wrap; gap:14px;">
     <div>
       <h1 style="font-size:1.45rem; font-weight:700; margin:0 0 6px 0; color:var(--text-primary); letter-spacing:-0.02em;">
-        Không gian Làm việc Doanh nghiệp
+        Không gian Làm việc
       </h1>
       <p style="font-size:0.86rem; color:var(--text-secondary); margin:0;">
-        Quản lý độc lập hồ sơ hóa đơn, chứng từ kế toán và kỳ quyết toán thuế theo từng đơn vị.
+        Quản lý độc lập hồ sơ hóa đơn, chứng từ kế toán và kỳ quyết toán thuế theo từng đơn vị hoặc cá nhân.
       </p>
     </div>
     <div>
@@ -26,7 +26,7 @@
           <line x1="12" y1="5" x2="12" y2="19"></line>
           <line x1="5" y1="12" x2="19" y2="12"></line>
         </svg>
-        <span>Tạo Doanh nghiệp Mới</span>
+        <span>Tạo không gian mới</span>
       </button>
     </div>
   </div>
@@ -74,12 +74,19 @@
               <h3 style="font-size:1rem; font-weight:700; margin:0 0 2px 0; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                 <a href="/workspaces/{{ ws.id }}/explorer" style="color:inherit; text-decoration:none;">{{ ws.name }}</a>
               </h3>
-              <span style="font-size:0.75rem; color:var(--text-muted);">Hồ sơ kế toán doanh nghiệp</span>
+              <span style="font-size:0.75rem; color:var(--text-muted);">
+                {% if ws.account_mode == 'personal' %}Không gian cá nhân{% else %}Hồ sơ kế toán doanh nghiệp{% endif %}
+              </span>
             </div>
           </div>
-          <span class="badge badge-mint" style="text-transform:capitalize;">
-            {% if ws.role == 'admin' %}Quản trị viên{% elif ws.role == 'chief' %}Kế toán trưởng{% elif ws.role == 'auditor' %}Kiểm toán{% else %}Kế toán{% endif %}
-          </span>
+          <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+            <span class="badge" style="background:var(--bg-canvas); color:var(--text-secondary); border:1px solid var(--border-subtle);">
+              {% if ws.account_mode == 'personal' %}Personal{% else %}Business{% endif %}
+            </span>
+            <span class="badge badge-mint">
+              {% if ws.role == 'admin' or ws.role == 'director' %}Quản trị viên{% elif ws.role == 'chief' or ws.role == 'auditor' %}Kế toán trưởng{% elif ws.role == 'accountant' %}Kế toán viên{% else %}Người xem{% endif %}
+            </span>
+          </div>
         </div>
 
         <p style="font-size:0.82rem; color:var(--text-secondary); margin:0 0 18px 0; min-height:38px; line-height:1.45;">
@@ -121,9 +128,29 @@
     <form id="create-workspace-form" onsubmit="submitCreateWorkspace(event)">
       <div style="margin-bottom:14px;">
         <label style="display:block; font-size:0.78rem; font-weight:600; color:var(--text-secondary); margin-bottom:6px;">
+          Loại không gian
+        </label>
+        <select id="ws-account-mode" class="form-control" style="width:100%; height:36px;">
+          <option value="business" selected>Business (Doanh nghiệp / Đội ngũ nhiều vai trò)</option>
+          <option value="personal">Personal (Cá nhân / Hộ kinh doanh)</option>
+        </select>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <label style="display:block; font-size:0.78rem; font-weight:600; color:var(--text-secondary); margin-bottom:6px;">
           Tên Doanh nghiệp / Kỳ kế toán <span style="color:var(--color-danger);">*</span>
         </label>
         <input type="text" id="ws-name" required placeholder="Ví dụ: Công ty TNHH Giải Pháp AI Việt Nam" class="form-control" style="width:100%; height:36px;" />
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <label style="display:block; font-size:0.78rem; font-weight:600; color:var(--text-secondary); margin-bottom:6px;">
+          Loại không gian
+        </label>
+        <select id="ws-account-mode" class="form-control" style="width:100%; height:36px;">
+          <option value="business" selected>Business (Doanh nghiệp / Đội ngũ nhiều vai trò)</option>
+          <option value="personal">Personal (Cá nhân / Hộ kinh doanh)</option>
+        </select>
       </div>
 
       <div style="margin-bottom:14px;">
@@ -169,6 +196,7 @@ function closeCreateWorkspaceModal() {
 async function submitCreateWorkspace(e) {
   e.preventDefault();
   const name = document.getElementById('ws-name').value.trim();
+  const accountMode = document.getElementById('ws-account-mode')?.value || 'business';
   const taxId = document.getElementById('ws-tax-id').value.trim();
   const desc = document.getElementById('ws-desc').value.trim();
   const btn = document.getElementById('btn-submit-ws');
@@ -184,6 +212,7 @@ async function submitCreateWorkspace(e) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: name,
+        account_mode: accountMode,
         tax_id: taxId,
         description: desc
       })

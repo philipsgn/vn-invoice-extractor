@@ -13,8 +13,8 @@ workspaces_bp = Blueprint("workspaces_bp", __name__)
 ROLE_LABELS = {
     "admin": "Quản trị viên",
     "chief": "Kế toán trưởng",
-    "director": "Giám đốc",
-    "auditor": "Kiểm toán viên",
+    "director": "Quản trị viên",
+    "auditor": "Kế toán trưởng",
     "accountant": "Kế toán viên",
     "viewer": "Người xem",
 }
@@ -59,10 +59,11 @@ def create_workspace():
     data = request.get_json() or {}
     name = data.get("name", "").strip()
     description = data.get("description", "").strip()
+    account_mode = data.get("account_mode", "business")
     if not name:
-        return jsonify({"success": False, "data": None, "error": {"code": "INVALID_NAME", "message": "Tên doanh nghiệp không được để trống."}}), 400
+        return jsonify({"success": False, "data": None, "error": {"code": "INVALID_NAME", "message": "Tên không gian làm việc không được để trống."}}), 400
     try:
-        ws = WorkspaceService.create_workspace(name, user_id, description)
+        ws = WorkspaceService.create_workspace(name, user_id, description, account_mode=account_mode)
         return jsonify({"success": True, "data": ws, "error": None}), 201
     except Exception as e:
         return jsonify({"success": False, "data": None, "error": {"code": "CREATE_FAILED", "message": str(e)}}), 500

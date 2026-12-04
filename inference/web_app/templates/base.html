@@ -41,12 +41,12 @@
 
       <!-- Smart Breadcrumb & Quick Workspace Switcher -->
       <nav class="breadcrumb-bar">
-        <a href="/workspaces" class="breadcrumb-link">Doanh nghiệp</a>
+        <a href="/workspaces" class="breadcrumb-link">{% if workspace and workspace.account_mode == 'personal' %}Cá nhân{% else %}Doanh nghiệp{% endif %}</a>
         {% if workspace %}
         <span class="breadcrumb-sep">/</span>
         {% if workspaces and workspaces|length > 0 %}
         <div style="position:relative; display:inline-flex; align-items:center;">
-          <select class="ws-switcher-select" onchange="switchWorkspaceRoute(this.value)" title="Chuyển nhanh Doanh nghiệp">
+          <select class="ws-switcher-select" onchange="switchWorkspaceRoute(this.value)" title="Chuyển nhanh Không gian làm việc">
             {% for w in workspaces %}
             <option value="{{ w.id }}" {% if w.id == workspace.id %}selected{% endif %}>{{ w.name }}</option>
             {% endfor %}
@@ -226,7 +226,7 @@
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
-        <h3 style="font-size:1rem; font-weight:700; margin:0; color:var(--text-primary);">Cài đặt &amp; Quản trị Doanh nghiệp</h3>
+        <h3 style="font-size:1rem; font-weight:700; margin:0; color:var(--text-primary);">Cài đặt &amp; Quản trị Không gian</h3>
       </div>
       <button class="btn btn-sm" onclick="closeSettingsModal()" style="padding:0 8px;">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
@@ -272,8 +272,11 @@
 
         <!-- CHANGE PASSWORD SECTION -->
         <div style="border-top:1px solid var(--border-subtle); padding-top:14px;">
-          <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:10px; letter-spacing:0.4px;">
+          <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:4px; letter-spacing:0.4px;">
             Đổi mật khẩu bảo mật
+          </div>
+          <div style="font-size:0.73rem; color:var(--text-muted); margin-bottom:10px;">
+            Nếu bạn đăng nhập bằng Google, bạn có thể tiếp tục dùng Google Sign-In mà không cần đổi mật khẩu.
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
             <div>
@@ -628,11 +631,10 @@
             </td>
             <td style="padding:8px 10px;">
               <select class="form-control" style="font-size:0.74rem; padding:2px 6px; height:28px;" onchange="changeMemberRole('${m.id}', this.value)">
-                <option value="admin" ${m.role === 'admin' ? 'selected' : ''}>Quản trị viên</option>
-                <option value="chief" ${m.role === 'chief' ? 'selected' : ''}>Kế toán trưởng</option>
-                <option value="auditor" ${m.role === 'auditor' ? 'selected' : ''}>Kiểm toán viên</option>
+                <option value="admin" ${(m.role === 'admin' || m.role === 'director') ? 'selected' : ''}>Quản trị viên</option>
+                <option value="chief" ${(m.role === 'chief' || m.role === 'auditor') ? 'selected' : ''}>Kế toán trưởng</option>
                 <option value="accountant" ${m.role === 'accountant' ? 'selected' : ''}>Kế toán viên</option>
-                <option value="viewer" ${m.role === 'viewer' ? 'selected' : ''}>Chỉ xem</option>
+                <option value="viewer" ${m.role === 'viewer' ? 'selected' : ''}>Người xem</option>
               </select>
             </td>
             <td style="padding:8px 10px; text-align:right;">
