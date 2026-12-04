@@ -1178,3 +1178,231 @@ tr.table-row-hover:focus-within .row-hover-extra {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* ══ EDITORIAL SWISS-MINIMALIST + MICRO-3D TOKENS ══ */
+:root {
+  --font-editorial: 'Instrument Serif', Georgia, serif;
+}
+
+.editorial-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.editorial-title {
+  font-family: var(--font-editorial);
+  font-size: 2.05rem;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.editorial-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary-color);
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--primary-color) 28%, transparent);
+  border-radius: 999px;
+}
+
+.editorial-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  border: none;
+  margin: 16px 0;
+}
+
+/* Architectural Ledger List (replaces heavy floating cards) */
+.ledger-list {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ledger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background-color 0.16s ease, padding-left 0.16s ease;
+}
+
+.ledger-row:hover {
+  background-color: color-mix(in srgb, var(--primary-color) 3.5%, transparent);
+  padding-left: 16px;
+}
+
+.ledger-row-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ledger-icon-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--primary-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ledger-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+/* Inline Metric Bar (replaces 4 floating KPI cards in Explorer) */
+.inline-metric-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 12px;
+  background: transparent;
+}
+
+.inline-metric-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.inline-metric-item:last-child {
+  border-right: none;
+}
+
+.inline-metric-label {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.inline-metric-val {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.inline-metric-val.is-success { color: var(--primary-color); }
+.inline-metric-val.is-warn { color: #d97706; }
+.inline-metric-val.is-danger { color: var(--danger-color); }
+
+/* Filter Tabs (Underline Minimalist) */
+.minimal-tabs {
+  display: inline-flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 14px;
+}
+
+.minimal-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 7px 2px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.minimal-tab:hover {
+  color: var(--text-primary);
+}
+
+.minimal-tab.active {
+  color: var(--text-primary);
+  font-weight: 600;
+  border-bottom-color: var(--primary-color);
+}
+
+/* Micro-3D Perspective & Physical Press */
+[data-micro-3d] {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease;
+  will-change: transform;
+}
+
+[data-micro-3d]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    220px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.22),
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+[data-micro-3d]:hover::after {
+  opacity: 1;
+}
+
+.btn-3d-press {
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.15s ease;
+}
+
+.btn-3d-press:active {
+  transform: translateY(1px) scale(0.985) !important;
+}
+
+@media (max-width: 768px) {
+  .inline-metric-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .inline-metric-item:nth-child(2) {
+    border-right: none;
+  }
+  .inline-metric-item:nth-child(1),
+  .inline-metric-item:nth-child(2) {
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .ledger-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ledger-row-meta {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-micro-3d],
+  .btn-3d-press,
+  .ledger-row {
+    transition: none !important;
+    transform: none !important;
+  }
+}

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}VNExtract · Nền tảng Dữ liệu &amp; Kế toán Doanh nghiệp{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/css/design_system.css" />
   {% block extra_css %}{% endblock %}
 </head>
@@ -25,16 +25,15 @@
       </button>
       {% endif %}
 
-      <a href="/workspaces" class="app-logo">
-        <span style="width:26px; height:26px; border-radius:7px; background:var(--primary-subtle); color:var(--primary-color); display:inline-flex; align-items:center; justify-content:center;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
+      <a href="/workspaces" class="app-logo" data-micro-3d data-micro-3d-tilt="4">
+        <span style="width:26px; height:26px; border-radius:7px; border:1px solid color-mix(in srgb, var(--primary-color) 30%, transparent); background:var(--primary-subtle); color:var(--primary-color); display:inline-flex; align-items:center; justify-content:center;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 4h10l4 4v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"></path>
+            <path d="M15 4v4h4"></path>
+            <path d="M8 13l2.5 2.5L16 10"></path>
           </svg>
         </span>
-        <span>VNExtract</span>
+        <span style="letter-spacing:-0.02em;">VNExtract</span>
       </a>
 
       <div class="header-separator"></div>
@@ -812,6 +811,7 @@
 </script>
 
 <script src="/static/js/direct_upload.js"></script>
+<script src="/static/js/micro_3d.js"></script>
 {% block extra_js %}{% endblock %}
 
 </body>
