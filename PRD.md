@@ -7,6 +7,18 @@
 
 ---
 
+## 0. PHẠM VI THU HẸP TẬP TRUNG (v3.0 FOCUSED SCOPE — 2026-12-04)
+
+- **Khách hàng mục tiêu (ICP)**: Kế toán nội bộ SME & Công ty Dịch vụ Kế toán (Thương mại, Bán lẻ, F&B, Dịch vụ) tại Việt Nam.
+- **Golden Flow 4 bước (giảm tải thủ công tối đa)**:
+  1. **Nạp hàng loạt**: Hóa đơn đầu vào (XML TT78 / PDF / Ảnh) + Sao kê ngân hàng (CSV/Excel).
+  2. **AI bóc tách + Rule Pack 2026**: Tự động trích xuất dữ liệu, kiểm tra toán học, MST, trùng số và quy tắc thanh toán không dùng tiền mặt (ngưỡng 5 triệu từ 01/07/2025 / 20 triệu lịch sử).
+  3. **Đối soát & Duyệt nhanh**: Khớp Hóa đơn ↔ Sao kê ngân hàng, kế toán chỉ soát lại các hóa đơn có cảnh báo Vàng/Đỏ trên Split-View Inspector.
+  4. **Xuất khẩu 1 chạm**: Xuất **MISA SME.NET 2024** (13 cột) hoặc **Bảng kê hóa đơn mua vào**.
+- **Thu gọn giao diện**: Thanh Sidebar mặc định chỉ hiển thị 3 loại chứng từ cốt lõi (`Hóa đơn GTGT & XML`, `Ngân hàng & UNC`, `Bảng kê Excel`); các nhóm phụ (Hợp đồng, Lương TNCN, BCTC, Tài liệu nội bộ) vẫn giữ nguyên API/Backend để mở rộng khi cần.
+
+---
+
 ## 1. TẦM NHÌN SẢN PHẨM
 
 **VNExtract** là Nền tảng trích xuất dữ liệu và kiểm chứng bằng chứng cho tài liệu doanh nghiệp Việt Nam vận hành cục bộ ưu tiên bảo mật (Local-first), giúp doanh nghiệp thu nhận mọi tài liệu kế toán hằng ngày (Hóa đơn PDF/PNG/JPG/XML, Hợp đồng, Báo giá, Ủy nhiệm chi, Sao kê ngân hàng, Phiếu thu/chi/nhập-xuất kho, Chứng từ thuế/lương), bóc tách dữ liệu có tọa độ kiểm chứng trực quan `[0..1000]`, xuất ra **báo cáo nhận định Data Analyst bằng ngôn ngữ tự nhiên dễ hiểu** và xuất khẩu chuẩn **MISA SME.NET 2024** / **bảng kê mua vào nội bộ** (tên đầu ra mục tiêu theo ADR-030). Khi cần thiết cho tài liệu phi cấu trúc phức tạp, quản trị viên có thể chủ động bật công tắc tăng cường **Hybrid AI Global** theo từng Workspace.
