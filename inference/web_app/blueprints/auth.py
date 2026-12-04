@@ -159,7 +159,8 @@ def google_callback():
             ip_address=request.remote_addr or "",
             user_agent=request.headers.get("User-Agent", ""),
         )
-    except Exception:
+    except Exception as exc:
+        current_app.logger.exception("Google OAuth callback failed: %s", exc)
         return redirect("/login?error=google_auth_failed")
 
     next_url = parsed_state.get("next", "/workspaces")
