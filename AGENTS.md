@@ -1,6 +1,6 @@
 # AGENTS.md — VNExtract Agent Guidelines & Context Lock
 
-> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` local baseline · `v3.0` Cloud Split trên Vercel + Supabase + HF AI Worker: mã nguồn & kiểm thử offline/mock hoàn tất, nghiệm thu pilot dữ liệu kế toán thật theo dõi tách biệt) — Nền tảng trích xuất hóa đơn đầu vào (XML TT78 / PDF / Ảnh), đối soát sao kê ngân hàng, kiểm tra Rule Pack 2026 và xuất MISA SME.NET 2024 cho kế toán SME & dịch vụ kế toán (Golden Flow 4 bước, RBAC UI 4 vai trò: `admin`, `chief`, `accountant`, `viewer`; bộ test tái lập tại `data/samples/golden_test_set/`). Các nhóm tài liệu mở rộng khác là *legacy / ngoài phạm vi v3*.
+> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` local baseline · `v3.0` Cloud Split: `implemented` & `offline/mock verified` trên Vercel + Supabase + HF AI Worker; `deployed` lên môi trường cloud; `live accepted` đang theo dõi tách biệt) — Nền tảng hỗ trợ kế toán SME & dịch vụ kế toán (Golden Flow: Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → trích xuất → Rule Pack 2026 → kế toán rà soát/duyệt → đối soát → xuất MISA SME.NET 2024 / bảng kê mua vào; bộ mẫu tổng hợp tại `data/samples/golden_test_set/`). Các nhóm tài liệu mở rộng khác là *legacy / ngoài phạm vi MVP v3*.
 
 ---
 
@@ -105,18 +105,23 @@
 
 ---
 
-## 6. MA TRẬN PHÂN QUYỀN RBAC (ROLE-BASED ACCESS CONTROL)
+## 6. MA TRẬN PHÂN QUYỀN RBAC (KHỚP THỰC TẾ BACKEND & UI)
 
-| Quyền hạn | `director` | `admin` | `chief` | `auditor` | `accountant` | `viewer` |
+- **UI dropdown hiện hành (4 lựa chọn)**: `admin`, `chief`, `accountant`, `viewer` (khi gặp bản ghi cũ, UI hiển thị label rút gọn).
+- **`AuthService` chấp nhận gán (5 vai trò)**: `admin`, `chief`, `auditor`, `accountant`, `viewer` (`update_member_role` cho phép `admin` & `chief` thao tác).
+- **Schema DB & `WorkspaceService.role_ranks` (6 cấp)**: `viewer` (1) < `accountant` (2) < `auditor` (3) < `chief` (4) = `director` (4) < `admin` (5).
+
+| Quyền hạn | `director` (DB/Rank) | `admin` | `chief` | `auditor` | `accountant` | `viewer` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Xem Dashboard tổng quan | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Tạo / Quản lý Workspace & Member | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Quản lý Member & Phân quyền (`AuthService`) | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Tạo / Quản lý Workspace | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Upload tài liệu / Quản lý Folder | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Chỉnh sửa dữ liệu trích xuất | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Phê duyệt / Từ chối (Approve / Reject) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Phê duyệt / Từ chối (`ReviewService`) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Chạy Đối soát (Reconciliation) | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Xuất dữ liệu (MISA, VAT, CSV) | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Hỏi đáp RAG Copilot | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Xuất dữ liệu (`ExportService`: min `chief`) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Hỏi đáp RAG Copilot *(workflow mở rộng)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Xem tài liệu (Read-only) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ---

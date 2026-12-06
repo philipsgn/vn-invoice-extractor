@@ -1,6 +1,7 @@
 # Technical Architecture — VNExtract
 
-> **Trạng thái**: Đã triển khai và nghiệm thu mốc ổn định `v2.0.1` (`4480779`, ADR-038); hoàn tất mã nguồn & kiểm thử offline **`v3.0-dev` Cloud Split Stages 1–4** theo ADR-039 (**Dual-Backend DB**, **Supabase Storage / Direct Signed Upload**, **Stateless HF AI Worker + HMAC Callback**, và **Vercel Lightweight Serverless Entrypoint + Cache Isolation**; chờ Codex GO Stage 4 & kiểm thử live 3 tầng).
+> **Trạng thái**: `v2.0.1` local baseline (`4480779`, ADR-038) · `v3.0` Cloud Split Stages 1–4 theo ADR-039 (`implemented` & `offline/mock verified`; `deployed` lên Vercel + Supabase + HF Worker; `live accepted` đang theo dõi tách biệt).
+> **Phạm vi kiến trúc v3**: Trọng tâm là **Golden Flow kế toán SME** (Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → Rule Pack 2026 → rà soát/duyệt → đối soát → xuất MISA SME.NET 2024 / bảng kê mua vào); 7 nhóm chứng từ v2, Workslop Guard, 3-Way Match PO và RAG là *capability lịch sử / workflow mở rộng ngoài MVP*.
 > **Kiến trúc lõi**: Local-first Modular Monolith (mặc định SQLite WAL + Local CAS) & Cloud Split (`DATABASE_URL` → Supabase PostgreSQL; `SUPABASE_URL` → Supabase Storage REST; `AI_WORKER_URL` → Stateless HF AI Worker `202` + HMAC callback; `api/index.py` / `VNEXTRACT_SERVERLESS=1` → Lightweight Control Plane).
 > **Cấu hình máy đích cục bộ**: Intel Core i3 (2 Cores, 4 Threads), 8GB RAM (trống khả dụng ~1GB).
 

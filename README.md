@@ -1,18 +1,32 @@
 # VNExtract
 
-> **Phạm vi v3.0 Tập trung (Golden Flow 4 bước)**: Nền tảng trích xuất hóa đơn đầu vào (XML TT78 / PDF / Ảnh), kiểm tra quy tắc thuế theo mốc hiệu lực (**Rule Pack 2026**), đối soát sao kê ngân hàng, kế toán duyệt trên Inspector có tọa độ bằng chứng và xuất **MISA SME.NET 2024** / **Bảng kê mua vào nội bộ**. Các nhóm tài liệu mở rộng khác trong lịch sử v2 (hợp đồng, lương TNCN, BCTC, tài liệu nội bộ) được đánh dấu *legacy / ngoài cam kết v3*.
-> *Trạng thái triển khai: Mã nguồn & kiểm thử offline/mock hoàn tất (`v2.0.1` local-first SQLite WAL + **v3 Cloud Split** trên Vercel + Supabase PostgreSQL/Storage + Stateless HF AI Worker); nghiệm thu pilot dữ liệu kế toán doanh nghiệp thật được theo dõi tách biệt.*
+> **Định vị sản phẩm**: Nền tảng hỗ trợ kế toán SME và công ty dịch vụ kế toán xử lý hóa đơn đầu vào, kiểm tra nghiệp vụ (**Rule Pack 2026**), đối soát sao kê ngân hàng và xuất dữ liệu **MISA SME.NET 2024** / **Bảng kê mua vào nội bộ**. Các nhóm chứng từ mở rộng khác trong lịch sử v2 (Hợp đồng, BCTC, Lương TNCN, Tài liệu nội bộ) được đánh dấu *legacy / ngoài phạm vi MVP*.
+> **Trạng thái hệ thống**: `v2.0.1` local baseline · `v3.0` Cloud Split (`implemented` & `offline/mock verified`; `deployed` lên Vercel + Supabase + HF AI Worker; **`live accepted` đang theo dõi tách biệt**).
 
 ---
 
-## Kiểm chứng Tái lập (Reproducible Eval) & Demo 3 phút
+## 1. Golden Flow & Demo 3 phút (Dữ liệu Tổng hợp)
 
-- **Bộ mẫu Golden Test Set** ([`data/samples/golden_test_set/`](data/samples/golden_test_set/README.md)): 3 hóa đơn XML TT78 tổng hợp (`<5tr`, `>5tr CK khớp sao kê`, `>5tr TM kích hoạt cảnh báo Rule Pack 2026`) + 1 sao kê CSV mẫu.
-- Chạy đánh giá tái lập nhánh **XML TT78 deterministic + Rule Pack 2026** bằng 1 lệnh:
-  ```bash
-  python scripts/eval_golden_xml.py
-  ```
-  *(Xuất báo cáo JSON đo exact-match từng trường `invoice_number`, `seller_mst`, `invoice_date`, `total_amount`, `vat_amount`, độ chính xác `rule_verdict` và độ trễ `p50`/`p95` tách bạch khỏi nhánh PDF/Ảnh OCR.)*
+**Luồng chuẩn**: `Hóa đơn GTGT (XML TT78 / PDF / ảnh) + Sao kê ngân hàng` → `Trích xuất & dẫn chứng` → `Rule Pack 2026` → `Kế toán rà soát/duyệt` → `Đối soát` → `Xuất MISA SME.NET 2024 / Bảng kê mua vào`.
+
+1. **Bộ mẫu Golden Test Set** ([`data/samples/golden_test_set/`](data/samples/golden_test_set/README.md)): 3 hóa đơn XML TT78 tổng hợp (`<5tr`, `>5tr CK khớp sao kê`, `>5tr TM kích hoạt cảnh báo Rule Pack 2026`) + 1 sao kê CSV mẫu. *(Lưu ý: toàn bộ là dữ liệu tổng hợp không chứa thông tin khách hàng thật; ảnh chụp giao diện từng bước sẽ được bổ sung sau khi chạy nghiệm thu live với đúng bộ mẫu này.)*
+2. **Kiểm tra tái lập nhánh XML TT78 + Rule Pack Fixture**:
+   ```bash
+   python scripts/eval_golden_xml.py
+   ```
+   *(Đo riêng parser XML TT78 + Rule Pack 2026 trên 6 trường: `invoice_number`, `seller_mst`, `invoice_date`, `total_amount_before_tax`, `vat_amount`, `total_amount` cùng latency `n=3` smoke-test — **không** thay thế eval OCR PDF/ảnh hay đối soát E2E.)*
+
+## 2. Trạng thái Kiến trúc Cloud Split & Giới hạn Hiện tại
+
+| Tầng | Nền tảng | Trạng thái | Ghi chú |
+| :--- | :--- | :---: | :--- |
+| **Control Plane & Web UI** | Vercel Serverless (`api/index.py`, Google OAuth, RBAC) | `implemented`, `offline/mock verified`, `deployed` | `live accepted` chờ checklist vận hành |
+| **Database Bền vững** | Supabase PostgreSQL (29 bảng) / Local SQLite WAL | `implemented`, `offline/mock verified`, `deployed` | Cô lập dữ liệu bắt buộc theo `workspace_id` |
+| **File Storage** | Supabase Storage REST (Direct Signed Upload) / Local CAS | `implemented`, `offline/mock verified`, `deployed` | Kiểm tra SHA-256 & magic bytes |
+| **Stateless AI Worker** | Hugging Face Space (`deploy/hf_space_app.py`) | `implemented`, `offline/mock verified`, `deployed` | Bản HF Space hiện là stateless demo tách biệt |
+
+> [!IMPORTANT]
+> **Giới hạn & Trách nhiệm Nghiệp vụ**: AI và Rule Pack 2026 chỉ hỗ trợ trích xuất và đưa cảnh báo có căn cứ; hệ thống **không** tự quyết định nghĩa vụ thuế và **không** tự duyệt chứng từ. Kế toán chịu trách nhiệm kiểm tra và duyệt trước khi xuất (`ExportService` yêu cầu tối thiểu quyền `chief`). Sao lưu/khôi phục SQLite cục bộ chạy qua `python scripts/backup.py`. Các số đo hiệu năng/F1 cũ trong `PLAN.md` là kết quả thử nghiệm cục bộ lịch sử `v2.0.1`.
 
 ---
 

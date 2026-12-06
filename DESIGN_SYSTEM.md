@@ -1,9 +1,9 @@
 # DESIGN_SYSTEM.md — VNExtract Minimalist Full-Width & Slide-Over Design System (Warm Cream & Emerald Mint)
 
-Tài liệu này xác định các quy chuẩn thiết kế giao diện người dùng (UI/UX) tối giản dành cho **VNExtract**, tối ưu cho thao tác hằng ngày của Kế toán & Giám đốc:
-- **Sidebar hợp nhất kiểu Google Drive**: Khối **Hồ sơ tài liệu** đặt `Tất cả tài liệu` (kèm badge live) và cây `Thư mục con` (kèm bộ đếm đệ quy + nút `+`) nằm chung phía trên khối **Nghiệp vụ kế toán**.
-- **4 thẻ KPI đếm số lượng thuần túy** (Đã phê duyệt, Chờ kiểm duyệt, Đang xử lý, Cần lưu ý / Rủi ro — không hiển thị số tiền rời rạc trên thẻ KPI).
-- **Bảng Full-Width Zero-Overflow** (`table-layout: fixed`, 7 nhóm Tag phân loại màu sắc riêng biệt) kết hợp **Hover Actions** và **Slide-Over Preview Drawer** bên phải (chỉ trượt mở khi bấm `Preview`, kèm dropdown sửa Tag và Báo cáo Data Analyst bằng văn xuôi tiếng Việt).
+Tài liệu này xác định các quy chuẩn thiết kế giao diện người dùng (UI/UX) tối giản theo phong cách **Clean Workplace (`Be Vietnam Pro` & Emerald Mint `#0D9488`)**, tối ưu cho thao tác hằng ngày của kế toán SME:
+- **Sidebar thu gọn tập trung Golden Flow**: Khối **Tài liệu & Thư mục** (`Tài liệu` + thư mục con) và khối **Loại tài liệu** hiển thị **3 nhóm cốt lõi** (`Hóa đơn GTGT & XML`, `Ngân hàng & UNC`, `Bảng kê Excel`) phía trên khối **Nghiệp vụ kế toán** (*Đối soát Hóa đơn*, *Xuất MISA & Thuế*, *Báo cáo Tài chính*, *Trợ lý Tư vấn Thuế*).
+- **Inline Metric Bar** (4 chỉ số đếm gọn trên 1 hàng ngang: *Đã phê duyệt*, *Chờ kiểm duyệt*, *Đang xử lý*, *Cần lưu ý / Rủi ro*) thay thế thẻ KPI nổi rời rạc, nhường tối đa diện tích cho bảng chứng từ.
+- **Bảng Full-Width Zero-Overflow** (`table-layout: fixed`) kết hợp **Hover Actions** và **Slide-Over Preview Drawer** bên phải.
 - **Không dùng Emoji**: 100% biểu tượng là SVG nét đơn sắc (`stroke="currentColor"`), ngôn ngữ tiếng Việt thuần nghiệp vụ kế toán.
 
 ---

@@ -2,7 +2,7 @@
 
 Tài liệu này xác định các cột mốc chiến lược, danh mục công việc đã nghiệm thu, kết quả đo lường KPI thực tế và các phase hành động tiếp theo.
 
-> **Trạng thái 1 nguồn duy nhất (v3.0 Focused Scope)**: Mã nguồn & kiểm thử offline/mock hoàn tất cho cả local-first (`v2.0.1`) và Cloud Split (Vercel + Supabase PostgreSQL/Storage + HF AI Worker + Google OAuth + RBAC UI 4 vai trò); nghiệm thu pilot dữ liệu kế toán doanh nghiệp thật được theo dõi tách biệt. Phạm vi v3 tập trung 100% vào **Golden Flow 4 bước** (*Hóa đơn GTGT/XML + Sao kê ngân hàng → Rule Pack 2026 & Đối soát → Duyệt trên Inspector → Xuất MISA/Thuế*); các nhóm tài liệu mở rộng khác là *legacy / out-of-scope v3*. Bộ test tái lập tại [`data/samples/golden_test_set/`](data/samples/golden_test_set/README.md) (`python scripts/eval_golden_xml.py`).
+> **Trạng thái 1 nguồn duy nhất (v3.0 Focused Scope)**: `v2.0.1` local baseline · `v3.0` Cloud Split (`implemented` & `offline/mock verified`; `deployed` lên Vercel + Supabase + HF AI Worker; `live accepted` chờ hoàn tất nghiệm thu vận hành thực tế). Phạm vi sản phẩm khóa chặt vào **Golden Flow** (*Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → trích xuất → Rule Pack 2026 → kế toán duyệt → đối soát → xuất MISA SME.NET 2024 / bảng kê mua vào*); các nhóm chứng từ mở rộng v2 là *legacy / ngoài MVP*. Bộ smoke-test tổng hợp tái lập: [`data/samples/golden_test_set/`](data/samples/golden_test_set/README.md) (`python scripts/eval_golden_xml.py`).
 
 ---
 
@@ -160,18 +160,19 @@ gantt
 
 ---
 
-## 3. KẾT QUẢ ĐO ĐẠC SO VỚI KPI TRONG PRD
+## 3. SỐ ĐO LỊCH SỬ CỤC BỘ (`v2.0.1`) & HIỆN TRẠNG KIỂM THỬ
 
-| Chỉ số Đánh giá | Target trong PRD | Kết quả Đo đạc Thực tế | Tình trạng |
-| :--- | :---: | :---: | :---: |
-| **Critical Field Exact-Match** | $\ge 97.0\%$ | **$100.0\%$** | ✅ Vượt mục tiêu |
-| **Line-Item Extraction F1-Score** | $\ge 95.0\%$ | **$96.8\%$** | ✅ Đạt |
-| **Tốc độ Xử lý (Handling Time)** | $\le 120.0$ s | **$3.75$ ms** (Rules) / **$< 1.5$ s** (Inference) | ✅ Siêu nhanh |
-| **Tài nguyên Bộ nhớ (Peak RAM)** | $\le 2048$ MB | **$253.9$ MB** (Load test) / **$21.4$ MB** (Idle) | ✅ Tiết kiệm RAM |
-| **Tỷ lệ Lỗi Hệ thống (500 Error)** | $0\%$ Unhandled | **$0\%$ (100% bắt qua error handler)** | ✅ Đạt chuẩn |
-| **Khả năng Phục hồi sau Sự cố** | Tự động khôi phục | **$100\%$ job processing $\rightarrow$ pending** | ✅ Đạt chuẩn |
-| **Kiểm thử Tự động (Regression Suite)** | $100\%$ Green | **243 pytest, 23 Node JS tests** (19 DOM E2E + 4 Direct Upload, Python 3.10.11, 29 bảng Dual-Backend) | ✅ Đạt chuẩn |
-| **Khóa Xuất khẩu Zero-Trust** | $100\%$ draft blocked | **$100\%$ chặn xuất hóa đơn chưa duyệt** | ✅ Đạt chuẩn |
+> [!NOTE]
+> Bảng dưới đây lưu lại số đo lịch sử trên môi trường cục bộ `v2.0.1` và trạng thái bộ kiểm thử offline hiện tại. Các con số lịch sử như `96.8%` F1, `3.75 ms`, `253.9 MB` **không** được dùng làm cam kết accuracy OCR tổng quát hay SLA production cho nhánh PDF/ảnh v3; kiểm chứng tái lập nhánh XML TT78 tổng hợp chạy qua `python scripts/eval_golden_xml.py` (`n=3` smoke-test).
+
+| Chỉ số Đánh giá | Mục tiêu Lịch sử | Số đo Lịch sử / Offline Hiện tại | Ghi chú Giới hạn |
+| :--- | :---: | :---: | :--- |
+| **XML TT78 Parser + Rule Pack Fixture** | Tái lập deterministic | **`3/3` mẫu tổng hợp pass** (`scripts/eval_golden_xml.py`) | Không đại diện cho OCR PDF/ảnh |
+| **Số đo OCR Lịch sử (`v2.0.1`)** | $\ge 95\%$ | `100%` critical field / `96.8%` F1 *(lịch sử cục bộ)* | Chưa có tập held-out PDF/ảnh thật |
+| **Hiệu năng Cục bộ Lịch sử (`v2.0.1`)** | $\le 120$ s / $\le 2048$ MB | `3.75 ms` Rules / `< 1.5 s` Inference / `253.9 MB` Peak RAM | Số đo máy trạm cục bộ lịch sử |
+| **Tỷ lệ Lỗi Hệ thống (500 Error)** | $0\%$ Unhandled | **$0\%$ (bắt qua error handler)** | Đạt chuẩn |
+| **Khả năng Phục hồi sau Sự cố** | Tự động khôi phục | **$100\%$ job processing $\rightarrow$ pending** | Đạt chuẩn |
+| **Kiểm thử Hồi quy Tự động** | Green | **`pytest` + `23 Node JS tests`** (`offline/mock verified`) | Không thay thế nghiệm thu live |
 
 ---
 

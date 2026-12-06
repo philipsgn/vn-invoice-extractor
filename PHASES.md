@@ -1,6 +1,8 @@
 # PHASES.md — Lộ trình Kỹ thuật 8 Giai đoạn Sản xuất & Trạng thái Thực tế
 
-Tài liệu này định nghĩa cấu trúc 8 Phase của quy trình kỹ thuật từ tiếp nhận tệp hóa đơn đến trích xuất, kiểm toán, đối soát, xuất khẩu và hiển thị giao diện theo chuẩn Apple Bento macOS.
+> **Phạm vi v3 MVP**: Trọng tâm là **Golden Flow** (*Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → Rule Pack 2026 → rà soát/duyệt → đối soát → xuất MISA/bảng kê*, thuộc Phase 1–7). Phase 8 (RAG Copilot) và các nhóm chứng từ ngoài hóa đơn/sao kê được giữ như *capability mở rộng / legacy ngoài MVP*.
+
+Tài liệu này định nghĩa cấu trúc 8 Phase của quy trình kỹ thuật từ tiếp nhận tệp hóa đơn đến trích xuất, kiểm toán, đối soát, xuất khẩu và hiển thị giao diện.
 
 ---
 

@@ -1,40 +1,49 @@
 {
   "dataset": "golden_test_set_v1",
-  "branch": "xml_tt78_deterministic",
+  "version": "1.0",
+  "source": "synthetic_tt78_golden",
+  "scope": "xml_tt78_parser_and_rule_pack_fixture_proof_only",
+  "description": "Kiem tra parser XML TT78 + Rule Pack 2026 voi fixture proof; KHONG phai E2E doi soat ngan hang. Latency n=3 chi la smoke-test, khong phai SLA.",
   "samples": [
     {
       "file": "01_hd_gtgt_hop_le_duoi_5tr.xml",
+      "sha256": "9366e31cd8f4f109aefce5ceb43fab4d685a9170711bb2f198f42d07a1abeeb9",
       "has_valid_non_cash_proof": false,
       "expected_fields": {
         "invoice_number": "0000101",
         "seller_mst": "0312345678",
         "invoice_date": "2026-11-10",
-        "total_amount": 3300000.0,
-        "vat_amount": 300000.0
+        "total_amount_before_tax": 3000000.0,
+        "vat_amount": 300000.0,
+        "total_amount": 3300000.0
       },
       "expected_vat_non_cash_status": "PASS"
     },
     {
       "file": "02_hd_gtgt_tren_5tr_khop_sao_ke.xml",
+      "sha256": "a9f657cb6d95323b063126312f565afac76a00fbef2ae439fed78eaefabd8453",
       "has_valid_non_cash_proof": true,
       "expected_fields": {
         "invoice_number": "0000102",
         "seller_mst": "0313456789",
         "invoice_date": "2026-11-12",
-        "total_amount": 11000000.0,
-        "vat_amount": 1000000.0
+        "total_amount_before_tax": 10000000.0,
+        "vat_amount": 1000000.0,
+        "total_amount": 11000000.0
       },
       "expected_vat_non_cash_status": "PASS"
     },
     {
       "file": "03_hd_gtgt_tren_5tr_tien_mat_canh_bao.xml",
+      "sha256": "6899077f1772529b66f587dc9b4ce7ff47b5f3786af6f7ad0c2afe709fbd5d22",
       "has_valid_non_cash_proof": false,
       "expected_fields": {
         "invoice_number": "0000103",
         "seller_mst": "0314567890",
         "invoice_date": "2026-11-15",
-        "total_amount": 8800000.0,
-        "vat_amount": 800000.0
+        "total_amount_before_tax": 8000000.0,
+        "vat_amount": 800000.0,
+        "total_amount": 8800000.0
       },
       "expected_vat_non_cash_status": "WARNING"
     }

@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-Reproducible Evaluation CLI for VNExtract XML TT78 Deterministic Branch & Rule Pack 2026.
+Reproducible Evaluation CLI for VNExtract XML TT78 Deterministic Parser & Rule Pack 2026 (Fixture Proof Only).
 
 Usage:
     python scripts/eval_golden_xml.py
 """
 
+import hashlib
 import json
 import sys
 import time
@@ -21,7 +22,14 @@ from src.services.hddt_xml_parser import HDDTXMLParser
 
 GOLDEN_DIR = PROJECT_ROOT / "data" / "samples" / "golden_test_set"
 MANIFEST_PATH = GOLDEN_DIR / "expected_golden.json"
-TRACKED_FIELDS = ("invoice_number", "seller_mst", "invoice_date", "total_amount", "vat_amount")
+TRACKED_FIELDS = (
+    "invoice_number",
+    "seller_mst",
+    "invoice_date",
+    "total_amount_before_tax",
+    "vat_amount",
+    "total_amount",
+)
 
 
 def _percentile(values: List[float], pct: float) -> float:
@@ -39,11 +47,18 @@ def run_eval(manifest_path: Path = MANIFEST_PATH) -> Dict[str, Any]:
 
     field_hits = {f: 0 for f in TRACKED_FIELDS}
     rule_hits = 0
+    sha_hits = 0
     latencies_ms: List[float] = []
     details: List[Dict[str, Any]] = []
 
     for item in samples:
         xml_path = manifest_path.parent / item["file"]
+        actual_sha256 = hashlib.sha256(xml_path.read_bytes()).hexdigest()
+        expected_sha256 = item.get("sha256")
+        sha_ok = (expected_sha256 is None) or (actual_sha256 == expected_sha256)
+        if sha_ok:
+            sha_hits += 1
+
         t0 = time.perf_counter()
         inv = parser.parse_file(str(xml_path))
         rule_res = evaluate_vat_input_non_cash(
@@ -76,6 +91,7 @@ def run_eval(manifest_path: Path = MANIFEST_PATH) -> Dict[str, Any]:
 
         details.append({
             "file": item["file"],
+            "sha256_matched": sha_ok,
             "latency_ms": elapsed_ms,
             "mismatches": mismatches,
             "rule_status": actual_rule,
@@ -90,11 +106,16 @@ def run_eval(manifest_path: Path = MANIFEST_PATH) -> Dict[str, Any]:
         round(sum(field_hits.values()) / (n * len(TRACKED_FIELDS)), 4) if n else 0.0
     )
     rule_acc = round(rule_hits / n, 4) if n else 0.0
+    sha_acc = round(sha_hits / n, 4) if n else 0.0
 
     return {
         "dataset": data.get("dataset"),
-        "branch": data.get("branch"),
+        "version": data.get("version"),
+        "source": data.get("source"),
+        "scope": "xml_tt78_parser_and_rule_pack_fixture_proof_only",
+        "latency_note": "n=3 smoke-test only, not SLA",
         "sample_count": n,
+        "sha256_integrity_rate": sha_acc,
         "field_exact_match": field_exact_match,
         "overall_field_exact_match": overall_field_acc,
         "rule_verdict_accuracy": rule_acc,
@@ -103,7 +124,7 @@ def run_eval(manifest_path: Path = MANIFEST_PATH) -> Dict[str, Any]:
             "p95": _percentile(latencies_ms, 95),
         },
         "details": details,
-        "all_passed": overall_field_acc == 1.0 and rule_acc == 1.0 and n > 0,
+        "all_passed": sha_acc == 1.0 and overall_field_acc == 1.0 and rule_acc == 1.0 and n > 0,
     }
 
 

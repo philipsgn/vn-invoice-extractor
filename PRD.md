@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — VNExtract
 
-> **Phiên bản**: `v2.0.1` local baseline · `v3.0` Cloud Split (mã nguồn & test offline hoàn tất; nghiệm thu pilot dữ liệu thật theo dõi tách biệt)
-> **Mục tiêu v3**: Tập trung Golden Flow 4 bước (Hóa đơn GTGT/XML + Sao kê ngân hàng → Rule Pack 2026 & Đối soát → Duyệt trên Inspector → Xuất MISA SME.NET 2024 / Bảng kê mua vào). Các nhóm chứng từ mở rộng khác (Hợp đồng, BCTC, Lương TNCN, Tài liệu nội bộ) được đánh dấu *legacy / out-of-scope v3*.
+> **Phiên bản & Trạng thái**: `v2.0.1` local baseline · `v3.0` Cloud Split (`implemented` & `offline/mock verified`; `deployed` lên môi trường cloud; `live accepted` đang theo dõi tách biệt).
+> **Định vị v3**: Nền tảng hỗ trợ kế toán SME & công ty dịch vụ kế toán (Golden Flow: Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → trích xuất → Rule Pack 2026 → kế toán rà soát/duyệt → đối soát → xuất MISA SME.NET 2024 / bảng kê mua vào). Các nhóm chứng từ mở rộng khác (Hợp đồng, BCTC, Lương TNCN, Tài liệu nội bộ) là *legacy / ngoài phạm vi MVP*.
 
 ---
 
@@ -97,7 +97,7 @@
 - [x] **`FR-RAG-02`**: Chunker ngữ cảnh: cắt đoạn theo cấu trúc hóa đơn (Header, Line items, Footer) kèm metadata phân cấp.
 - [x] **`FR-RAG-03`**: Mô hình nhúng đa ngôn ngữ nhẹ chạy trên CPU (`multilingual-e5-small`) lưu trữ trong Vector Store SQLite.
 - [x] **`FR-RAG-04`**: Kiến trúc RAG 2 đường (Dual-path Router):
-  - Tuyến số liệu: Tự động chuyển thành SQL Analytics Tool truy vấn DB thật, cam kết 100% không ảo giác số tiền.
+  - Tuyến số liệu: Tự động chuyển thành SQL Analytics Tool truy vấn DB theo `workspace_id`, tránh suy diễn số tự do ngoài kết quả truy vấn (*workflow mở rộng ngoài Golden Flow*).
   - Tuyến quy chế: Tìm kiếm vector ngữ nghĩa kết hợp mô hình ngôn ngữ CPU phục vụ trích dẫn chính sách thuế.
 - [x] **`FR-RAG-05`**: Giao diện Drawer Chat tương tác mượt mà trong màn hình Inspector, hỗ trợ trích dẫn bấm nhảy tới vị trí tài liệu.
 
@@ -112,11 +112,11 @@
 
 1. ✅ **Regulation-Aware Rule Pack 2026 (MVP 1, ADR-030)** — Cùng một kết quả có căn cứ cho Inspector, đối soát, RAG và xuất bảng kê nội bộ.
 2. ✅ **SP27AI28 Workslop Guard (MVP 2A/2B, ADR-031, GO `afb4830`)** — Tách claim trong báo cáo/báo giá, kiểm chứng số và ô bảng bằng tài liệu tham chiếu, hiển thị verdict và vị trí bằng chứng trên Inspector.
-3. ✅ **3-Way Match (MVP 3, ADR-032, GO `c9f7f6a`)** — Liên kết hóa đơn, hợp đồng/PO và chứng từ thanh toán; kiểm soát phân bổ `begin_write_lock` (`BEGIN IMMEDIATE` / `pg_advisory_xact_lock`) và audit trail trước khi kết luận.
-4. 🚧 **VNExtract v3 Cloud Split (`v3.0-dev`, $0/tháng, ADR-039)** — Chuyển dần năng lực vận hành sang kiến trúc tách lớp Vercel + Supabase + Stateless HF AI Worker mà vẫn giữ nguyên `v2.0.1` local-first:
+3. ✅ **3-Way Match (`implemented` & `offline/mock verified`, ADR-032, `c9f7f6a`)** — *Workflow kế toán liên quan khi có PO/hợp đồng (không thay thế Golden Flow hóa đơn–ngân hàng)*. Liên kết hóa đơn, hợp đồng/PO và chứng từ thanh toán; kiểm soát phân bổ `begin_write_lock` và audit trail.
+4. ✅ **VNExtract v3 Cloud Split (`implemented` & `offline/mock verified`, ADR-039)** — Giữ nguyên `v2.0.1` local-first, bổ sung kiến trúc tách lớp Vercel + Supabase + Stateless HF AI Worker (`Stage 1–4` hoàn tất mã nguồn & kiểm thử offline; `deployed` lên cloud; `live accepted` theo dõi tách biệt theo [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](deploy/V3_CLOUD_SPLIT_GUIDE.md)).
    - ✅ **Stage 1**: Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), truy vấn SQL & FTS/GIN di động.
-   - ✅ **Stage 2**: Supabase Storage backend (`src/services/storage.py` REST nhẹ) + Direct Signed Upload API (`upload-config`, `upload-url`, `upload-complete`), phục vụ `/file`, `/preview` & `ExportService` (vượt giới hạn 4.5MB của Vercel, giữ fallback CAS cục bộ) + frontend `direct_upload.js`.
-   - ✅ **Stage 3**: Stateless Zero-DB HF AI Worker (`src/jobs/remote_worker.py`, `deploy/hf_space_app.py` `/api/v1/worker/extract` trả `202`, `PersistentJobQueue` dispatch + callback `/api/v1/jobs/<id>/callback` ký HMAC-SHA256 chống replay `±300s`).
-   - ✅ **Stage 4**: Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`, `.vercelignore`, `requirements-vercel.txt`), cô lập 2 cache SQLite phụ (`duplicate_detector.py`, `mst_lookup.py` → `/tmp` + in-memory fallback), guard `inference/__init__.py` + `app.py` (`LOCAL_AI_AVAILABLE`, `503 LOCAL_AI_UNAVAILABLE`), pure-Python RAG fallback, cloud-aware `healthcheck.py`, và Checklist Smoke/E2E 3 tầng trên môi trường miễn phí (chờ Codex **`GO`** & kiểm thử live).
+   - ✅ **Stage 2**: Supabase Storage backend (`src/services/storage.py` REST nhẹ) + Direct Signed Upload API (`upload-config`, `upload-url`, `upload-complete`), phục vụ `/file`, `/preview` & `ExportService` + frontend `direct_upload.js`.
+   - ✅ **Stage 3**: Stateless Zero-DB HF AI Worker (`src/jobs/remote_worker.py`, `deploy/hf_space_app.py` `/api/v1/worker/extract` trả `202`, callback `/api/v1/jobs/<id>/callback` ký HMAC-SHA256 chống replay `±300s`).
+   - ✅ **Stage 4**: Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`, `.vercelignore`, `requirements.txt` nhẹ / `requirements-local.txt` cục bộ), cô lập 2 cache SQLite phụ → `/tmp` + in-memory fallback, guard `LOCAL_AI_AVAILABLE`, pure-Python RAG fallback, cloud-aware `healthcheck.py`, và Checklist Smoke/E2E 3 tầng (`live accepted` theo dõi tách biệt).
 
 Tiêu chí nghiệm thu sản phẩm và trạng thái phát hành được theo dõi tại [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md) và [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](deploy/V3_CLOUD_SPLIT_GUIDE.md).

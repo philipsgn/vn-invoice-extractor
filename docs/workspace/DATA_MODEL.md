@@ -1,6 +1,6 @@
 # DATA_MODEL.md — Thiết Kế Cơ Sở Dữ Liệu Dual-Backend (29 Bảng SQLite WAL & PostgreSQL/Supabase)
 
-Tài liệu này mô tả mô hình dữ liệu chuẩn **29 bảng** của **VNExtract** (`v2.0.1` release baseline + `v3.0-dev` Stage 1 Dual-Backend DB, ADR-039), vận hành song song trên **SQLite (WAL Mode)** (`migrations/0001`–`0012`) và **Supabase PostgreSQL** (`migrations_pg/0001_v3_postgres_full.sql`).
+Tài liệu này mô tả mô hình dữ liệu chuẩn **29 bảng** của **VNExtract** (`v2.0.1` local baseline + `v3.0` Stage 1 Dual-Backend DB theo ADR-039: `implemented` & `offline/mock verified`), vận hành song song trên **SQLite (WAL Mode)** (`migrations/0001`–`0012`) và **Supabase PostgreSQL** (`migrations_pg/0001_v3_postgres_full.sql`).
 
 ---
 

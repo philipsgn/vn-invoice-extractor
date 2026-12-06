@@ -1,6 +1,6 @@
 # Hướng dẫn Lộ trình VNExtract v3 Cloud Split ($0/tháng — ADR-039)
 
-> **Trạng thái trên nhánh `main` (`v3.0-dev`)**: Đã hoàn tất **Stages 1–4** — Dual-Backend DB (**Stage 1**), Supabase Storage REST & Direct Signed Upload (**Stage 2**), Stateless HF ZeroGPU AI Worker (**Stage 3**, Codex **`GO`** tại `41ca410`), và Vercel Lightweight Serverless Entrypoint + Auxiliary Cache Isolation (**Stage 4**, chờ Codex **`GO`** & nghiệm thu live 3 tầng bên dưới). Mốc phát hành ổn định Local-First SQLite WAL / VPS Linux vẫn là **`v2.0.1` (`4480779`)**.
+> **Trạng thái trên nhánh `main` (`v3.0` Cloud Split)**: `implemented` & `offline/mock verified` cho cả **Stages 1–4** — Dual-Backend DB (**Stage 1**), Supabase Storage REST & Direct Signed Upload (**Stage 2**), Stateless HF ZeroGPU AI Worker (**Stage 3**), và Vercel Lightweight Serverless Entrypoint + Auxiliary Cache Isolation (**Stage 4**, `deployed` lên cloud; **`live accepted` chờ hoàn tất checklist nghiệm thu Mục 3–4 bên dưới**). HF ZeroGPU Space là bản stateless demo tách biệt, không đồng nhất với `live accepted` của Cloud Split. Mốc phát hành ổn định Local-First SQLite WAL / VPS Linux vẫn là **`v2.0.1` (`4480779`)**.
 
 > [!IMPORTANT]
 > **Ranh giới kiểm chứng**: Toàn bộ Stages 1–4 đã đạt **243 pytest + 23 Node JS tests** bằng kiểm thử offline/mock trên `%TEMP%` DB (không chạm `data/app.db` thật và chưa gọi Supabase/HF/Vercel live từ CI). Người vận hành dùng Mục 3 và Mục 4 dưới đây để kiểm chứng triển khai live 3 tầng miễn phí.
