@@ -85,6 +85,13 @@ class LocalCPUEmbedder:
         gc.collect()
         logger.info("[Embedder] Unloaded embedder model to conserve CPU memory.")
 
+    def recommended_min_similarity(self, mode: str = "content") -> float:
+        """Calibrates cosine similarity cutoff for E5 (high baseline cone) vs Native Dense Projector."""
+        self.load()
+        if self._hf_model is not None:
+            return 0.78 if mode == "legal" else 0.80
+        return 0.15 if mode == "legal" else 0.20
+
     def embed_texts(self, texts: List[str]) -> np.ndarray:
         """
         Nhúng danh sách văn bản thành ma trận NumPy float32 (N, 384) đã chuẩn hóa L2.

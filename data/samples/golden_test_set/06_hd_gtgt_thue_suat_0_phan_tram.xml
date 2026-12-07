@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <PBan>2.0.1</PBan>
+      <THDon>HÓA ĐƠN GIÁ TRỊ GIA TĂNG</THDon>
+      <KHMSHDon>1</KHMSHDon>
+      <KHHDon>C26TXX</KHHDon>
+      <SHDon>0000106</SHDon>
+      <NLap>2026-11-20</NLap>
+      <DVTTe>VND</DVTTe>
+      <TGia>1</TGia>
+      <HTTToan>CK</HTTToan>
+      <MCQTCap>M1-26-00106</MCQTCap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>CÔNG TY CỔ PHẦN LOGISTICS CẢNG SÀI GÒN</Ten>
+        <MST>0316789012</MST>
+        <DChi>03 Nguyễn Tất Thành, Quận 4, TP. Hồ Chí Minh</DChi>
+      </NBan>
+      <NMua>
+        <Ten>CÔNG TY TNHH GIẢI PHÁP CÔNG NGHỆ MINH ANH</Ten>
+        <MST>0318889991</MST>
+        <DChi>48 Điện Biên Phủ, Quận Bình Thạnh, TP. Hồ Chí Minh</DChi>
+      </NMua>
+      <DSHHDVu>
+        <HHDVu>
+          <STT>1</STT>
+          <THHDVu>Dịch vụ vận tải quốc tế xuất khẩu (Thuế suất 0%)</THHDVu>
+          <DVTinh>Lô</DVTinh>
+          <SLuong>1</SLuong>
+          <DGia>20000000</DGia>
+          <ThTien>20000000</ThTien>
+          <TSuat>0</TSuat>
+          <TThue>0</TThue>
+        </HHDVu>
+      </DSHHDVu>
+      <TToan>
+        <TgTCThue>20000000</TgTCThue>
+        <TgTThue>0</TgTThue>
+        <TgTTTBSo>20000000</TgTTTBSo>
+        <TTBChu>Hai mươi triệu đồng chẵn.</TTBChu>
+      </TToan>
+    </NDHDon>
+  </DLHDon>
+</HDon>

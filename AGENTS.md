@@ -1,6 +1,6 @@
 # AGENTS.md — VNExtract Agent Guidelines & Context Lock
 
-> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` local baseline · `v3.0` Cloud Split: `implemented` & `offline/mock verified` trên Vercel + Supabase + HF AI Worker; `deployed` lên môi trường cloud; `live accepted` đang theo dõi tách biệt) — Nền tảng hỗ trợ kế toán SME & dịch vụ kế toán (Golden Flow: Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → trích xuất → Rule Pack 2026 → kế toán rà soát/duyệt → đối soát → xuất MISA SME.NET 2024 / bảng kê mua vào; bộ mẫu tổng hợp tại `data/samples/golden_test_set/`). Các nhóm tài liệu mở rộng khác là *legacy / ngoài phạm vi MVP v3*.
+> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` local baseline · `v3.0` Cloud Split: `implemented` & `offline/mock verified` trên Vercel + Supabase + HF AI Worker; `deployed` lên môi trường cloud; `live accepted` đang theo dõi tách biệt) — Nền tảng hỗ trợ **công ty dịch vụ kế toán** quản lý đa SME (và kế toán nội bộ SME) xoay quanh Golden Flow: Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → trích xuất → Rule Pack 2026 → kế toán rà soát/duyệt → đối soát → xuất MISA SME.NET 2024 / bảng kê mua vào; bộ kiểm thử tổng hợp `n=10` tại `data/samples/golden_test_set/` (`scripts/eval_golden_xml.py`, `scripts/eval_golden_e2e.py`). Lộ trình mở rộng P0–P2.3 (`implemented` & `offline/mock verified` theo **ADR-040**) xem tại `docs/workspace/MASTER_PLAN_2026_2027.md#8`; các nhóm tài liệu mở rộng khác là *legacy / ngoài phạm vi MVP v3*.
 
 ---
 
@@ -10,11 +10,11 @@
    - `docs/INDEX.md` (Mục lục tài liệu và thứ tự đọc chuẩn)
    - `AGENTS.md` (Tài liệu này — Hướng dẫn và cam kết kiến trúc)
    - `PRD.md` (Product Requirements Document — Yêu cầu nghiệp vụ & Functional Requirements)
-   - `TECH_ARCHITECTURE.md` (Technical Architecture — Kiến trúc kỹ thuật, 29 bảng Dual-Backend SQLite `0012` + PostgreSQL `migrations_pg/0001`, State Machine)
+   - `TECH_ARCHITECTURE.md` (Technical Architecture — Kiến trúc kỹ thuật, 37 bảng Dual-Backend SQLite `0001–0015` + PostgreSQL `migrations_pg/0001–0004`, State Machine)
    - `PHASES.md` (Lộ trình Kỹ thuật & Nghiệm thu từng Phase + v3 Cloud Split)
    - `PLAN.md` (Kế hoạch Triển khai Master với Checkbox & Metrics)
    - `DESIGN_SYSTEM.md` (Hệ thống Thiết kế Apple macOS Bento Glass)
-   - `docs/workspace/MASTER_PLAN_2026_2027.md`, `docs/workspace/DATA_MODEL.md`, và `docs/workspace/DECISIONS.md` (ADR-001–ADR-039; MVP 1 Rule Pack theo ADR-030; SP27AI28 theo ADR-031; MVP 3 3-Way Match theo ADR-032; v3 Cloud Split theo ADR-039).
+   - `docs/workspace/MASTER_PLAN_2026_2027.md`, `docs/workspace/DATA_MODEL.md`, và `docs/workspace/DECISIONS.md` (ADR-001–ADR-040; MVP 1 Rule Pack theo ADR-030; SP27AI28 theo ADR-031; MVP 3 3-Way Match theo ADR-032; v3 Cloud Split theo ADR-039; Roadmap P0–P2.3 theo ADR-040).
    - *Ghi chú*: Bản gốc cũ trước ngày 2026-11-20 được lưu trữ tại `docs/archive/2026-11-20/` (bao gồm cả `docs/implementation_plan.md` làm backlog tham khảo).
 
 2. **Quy tắc Bất biến về Tài liệu**:
@@ -137,13 +137,16 @@ Mỗi khi nhận một nhiệm vụ mới, AI Agent bắt buộc phải thực h
 3. **Thực thi**:
    - Chỉ chỉnh sửa đúng các file trong phạm vi nhiệm vụ, áp dụng nguyên tắc Zero Trust Data và Tenant Isolation.
 4. **Kiểm tra tính toàn vẹn (Integrity Check)**:
-   - Chạy lệnh kiểm tra bắt buộc:
+   - Chạy lệnh kiểm tra bắt buộc (Python 3.10, giới hạn 2 luồng CPU):
      ```bash
      python -c "import sys; sys.path.extend(['inference/web_app', '.']); import app; print('App integrity verified!')"
-     pytest tests/ -v
+     python scripts/eval_golden_xml.py
+     python scripts/eval_golden_e2e.py
+     python scripts/eval_ocr_synthetic_holdout.py
+     python -m pytest tests/ --ignore=tests/test_all_in_one_sliding_window.py -q
      node --test tests/e2e_mvp2b/js_e2e_nav.test.mjs tests/e2e_mvp2b/js_direct_upload.test.mjs
      git diff --check
      ```
-   - Đảm bảo app import thành công, 100% test cases (`pytest` + Node DOM E2E) xanh và không có lỗi whitespace.
+   - Đảm bảo app import thành công, `eval_golden_xml.py` (`n=10`), `eval_golden_e2e.py` (`4/4`) & `eval_ocr_synthetic_holdout.py` (`n=30`) trả `all_passed: true`, 275 pytest offline (hoặc 272 passed + 3 deselect khi loại test đọc metadata `data/app.db`; ngoại trừ `test_all_in_one_sliding_window.py` vốn skip trên CI khi thiếu `models/` và fail trung thực nếu checkpoint cục bộ untracked chứa `NaN`) + 23 Node DOM E2E xanh, và không có lỗi whitespace.
 5. **Báo cáo nghiệm thu**:
    - Báo cáo rõ ràng: Danh sách file đã đổi, Các quyết định kỹ thuật đã đưa ra, Rủi ro tiềm ẩn (nếu có), và Hướng dẫn kiểm thử cụ thể cho người dùng.

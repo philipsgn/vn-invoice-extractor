@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <PBan>2.0.1</PBan>
+      <THDon>HÓA ĐƠN GIÁ TRỊ GIA TĂNG</THDon>
+      <KHMSHDon>1</KHMSHDon>
+      <KHHDon>C26TTC</KHHDon>
+      <SHDon>0000109</SHDon>
+      <NLap>2026-07-10</NLap>
+      <DVTTe>VND</DVTTe>
+      <TGia>1</TGia>
+      <HTTToan>CK</HTTToan>
+      <MCQTCap>M1-26-00109</MCQTCap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>CÔNG TY CỔ PHẦN THIẾT BỊ MẠNG HÀ NỘI</Ten>
+        <MST>0104567890</MST>
+        <DChi>15 Duy Tân, Quận Cầu Giấy, TP. Hà Nội</DChi>
+        <STKNHang>112233445566</STKNHang>
+        <TNHang>BIDV - CN Cầu Giấy</TNHang>
+      </NBan>
+      <NMua>
+        <Ten>CÔNG TY TNHH GIẢI PHÁP CÔNG NGHỆ MINH ANH</Ten>
+        <MST>0318889991</MST>
+        <DChi>48 Điện Biên Phủ, Quận Bình Thạnh, TP. Hồ Chí Minh</DChi>
+      </NMua>
+      <DSHHDVu>
+        <HHDVu>
+          <STT>1</STT>
+          <THHDVu>Thiết bị định tuyến doanh nghiệp (Trả chậm NĐ 144/2026)</THHDVu>
+          <DVTinh>Bộ</DVTinh>
+          <SLuong>1</SLuong>
+          <DGia>12000000</DGia>
+          <ThTien>12000000</ThTien>
+          <TSuat>10</TSuat>
+          <TThue>1200000</TThue>
+        </HHDVu>
+      </DSHHDVu>
+      <TToan>
+        <TgTCThue>12000000</TgTCThue>
+        <TgTThue>1200000</TgTThue>
+        <TgTTTBSo>13200000</TgTTTBSo>
+        <TTBChu>Mười ba triệu hai trăm nghìn đồng chẵn.</TTBChu>
+      </TToan>
+    </NDHDon>
+  </DLHDon>
+</HDon>

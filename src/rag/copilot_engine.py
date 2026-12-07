@@ -25,11 +25,23 @@ from src.database import get_db_cursor
 from src.rag.analytics_tools import AnalyticsTools
 from src.rag.router import IntentRouter
 from src.rag.vector_store import LocalInvoiceVectorStore
+from src.utils.telemetry import redact_payload, redact_sensitive_text
 
 logger = logging.getLogger("invoice_api.copilot_engine")
 
 # Giới hạn 1 truy vấn LLM đồng thời để bảo vệ CPU i3 & RAM
 _LLM_SEMAPHORE = threading.Semaphore(1)
+
+
+def _sanitize_citation(citation: Any) -> Any:
+    # Source metadata can appear in any citation field, including page/field.
+    return redact_payload(citation)
+
+
+def _sanitize_rag_output(answer_text: str, citations: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, Any]]]:
+    safe_answer = redact_sensitive_text(answer_text or "")
+    safe_citations = [_sanitize_citation(c) for c in (citations or [])]
+    return safe_answer, safe_citations
 
 
 class CopilotEngine:
@@ -41,6 +53,16 @@ class CopilotEngine:
         self.gguf_path = gguf_model_path or "models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
         self._llm = None
         self._llm_tried = False
+
+    @staticmethod
+    def _build_llm_context(hits: List[Dict[str, Any]]) -> str:
+        """Formats and redacts chunk titles/contents before building an LLM prompt."""
+        parts = []
+        for h in hits:
+            safe_title = redact_sensitive_text(str(h.get("title") or ""))
+            safe_content = redact_sensitive_text(str(h.get("content") or ""))
+            parts.append(f"[{safe_title}]: {safe_content}")
+        return "\n\n".join(parts)
 
     def _get_llm(self):
         """Khởi tạo llama-cpp-python nếu có sẵn tệp GGUF."""
@@ -85,7 +107,31 @@ class CopilotEngine:
         params = routed.get("params", {})
 
         answer_text = ""
-        citations = []
+        citations: List[Dict[str, Any]] = []
+
+        if scope_type == "document" and scope_id:
+            with get_db_cursor(commit=False) as cur:
+                cur.execute(
+                    "SELECT 1 FROM documents WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL",
+                    (workspace_id, scope_id),
+                )
+                if cur.fetchone() is None:
+                    answer_text = "Không tìm thấy chứng từ trong workspace hoặc chứng từ đã bị xóa."
+                    if session_id:
+                        cls = self.__class__
+                        cls.add_message(session_id, "user", user_prompt)
+                        cls.add_message(session_id, "assistant", answer_text, intent=primary_intent, citations=[])
+                    return {
+                        "answer": answer_text,
+                        "citations": [],
+                        "citation_count": 0,
+                        "abstained": True,
+                        "abstain_reason": "DOCUMENT_NOT_FOUND_IN_WORKSPACE",
+                        "evidence_verified": False,
+                        "intent": primary_intent,
+                        "sub_type": sub_type,
+                        "session_id": session_id,
+                    }
 
         # ── NHÁNH 1: SỐ LIỆU TÀI CHÍNH / TỔNG HỢP SQL ──
         if primary_intent == "ANALYTICS_SQL":
@@ -116,6 +162,9 @@ class CopilotEngine:
                 res = AnalyticsTools.get_unmatched_invoices(workspace_id)
                 answer_text = res["narrative"]
                 citations = res["citations"]
+            for cit in citations:
+                if isinstance(cit, dict):
+                    cit.setdefault("workspace_id", workspace_id)
 
         # ── NHÁNH 2: TRA CỨU PHÁP LUẬT THUẾ (LEGAL KB) ──
         elif primary_intent == "LEGAL_COMPLIANCE":
@@ -128,24 +177,29 @@ class CopilotEngine:
                 query=user_prompt,
                 top_k=3,
                 chunk_type="legal_clause",
-                min_similarity=0.15,
             )
             if legal_hits:
                 sections = []
                 for h in legal_hits:
                     meta = h["metadata"]
+                    safe_title = redact_sensitive_text(str(h.get("title") or ""))
+                    safe_content = redact_sensitive_text(str(h.get("content") or ""))
+                    safe_law_code = redact_sensitive_text(str(meta.get("law_code", "Luật thuế")))
                     window = ""
                     if meta.get("effective_from"):
                         window = f"\nPhạm vi: từ {meta['effective_from']}"
                         if meta.get("effective_to"):
                             window += f" đến trước {meta['effective_to']}"
-                    sections.append(f"### {h['title']}{window}\n{h['content']}")
+                    sections.append(f"### {safe_title}{window}\n{safe_content}")
                     citations.append({
+                        "workspace_id": h.get("workspace_id") or workspace_id,
                         "document_id": h["document_id"],
-                        "invoice_number": h["metadata"].get("law_code", "Luật thuế"),
+                        "invoice_number": safe_law_code,
                         "page": 1,
-                        "field": h["metadata"].get("field_ref", ""),
-                        "label": f"Pháp điển: {h['title']}"
+                        "field": meta.get("field_ref", ""),
+                        "label": f"Pháp điển: {safe_title}",
+                        "excerpt": redact_sensitive_text((h.get("content") or "")[:240]),
+                        "similarity": h.get("score"),
                     })
                 answer_text = (
                     "Các điều khoản tham chiếu theo thời kỳ:\n\n"
@@ -162,7 +216,7 @@ class CopilotEngine:
                 query=user_prompt,
                 top_k=4,
                 document_id=scope_id if scope_type == "document" else None,
-                min_similarity=0.20,
+                exclude_chunk_types=["legal_clause"],
             )
 
             if not hits:
@@ -171,36 +225,50 @@ class CopilotEngine:
                 llm = self._get_llm()
                 if llm is not None and _LLM_SEMAPHORE.acquire(blocking=False):
                     try:
-                        # Ghép context và gọi Qwen 2.5
-                        context_passages = "\n\n".join([f"[{h['title']}]: {h['content']}" for h in hits])
+                        # Ghép context đã redact và gọi Qwen 2.5
+                        context_passages = self._build_llm_context(hits)
                         prompt_system = "Bạn là trợ lý kế toán chuyên nghiệp. Chỉ trả lời dựa trên ngữ cảnh được cung cấp. Nếu không có thông tin, hãy trả lời 'không tìm thấy trong kho'."
                         prompt_full = f"<|im_start|>system\n{prompt_system}<|im_end|>\n<|im_start|>user\nNgữ cảnh:\n{context_passages}\n\nCâu hỏi: {user_prompt}<|im_end|>\n<|im_start|>assistant\n"
                         resp = llm(prompt_full, max_tokens=512, stop=["<|im_end|>"], temperature=0.2)
-                        answer_text = resp["choices"][0]["text"].strip()
+                        answer_text = redact_sensitive_text(resp["choices"][0]["text"].strip())
                     finally:
                         _LLM_SEMAPHORE.release()
                 else:
                     # Fallback Template Mode
                     formatted_hits = []
                     for h in hits:
-                        inv_no = h["metadata"].get("invoice_number", "Chứng từ")
+                        safe_inv_no = redact_sensitive_text(str(h["metadata"].get("invoice_number", "Chứng từ")))
+                        safe_title = redact_sensitive_text(str(h.get("title") or ""))
                         page = h["metadata"].get("page", 1)
-                        formatted_hits.append(f"- **[p.{page} · Hóa đơn #{inv_no}] {h['title']}**:\n  {h['content']}")
+                        safe_content = redact_sensitive_text(h.get("content") or "")
+                        formatted_hits.append(f"- **[p.{page} · Hóa đơn #{safe_inv_no}] {safe_title}**:\n  {safe_content}")
                     answer_text = (
                         f"Dựa trên các tài liệu tìm thấy trong kho:\n\n"
                         + "\n\n".join(formatted_hits)
                     )
 
                 for h in hits:
-                    inv_no = h["metadata"].get("invoice_number", "HĐ")
+                    safe_inv_no = redact_sensitive_text(str(h["metadata"].get("invoice_number", "HĐ")))
                     page = h["metadata"].get("page", 1)
                     citations.append({
+                        "workspace_id": h.get("workspace_id") or workspace_id,
                         "document_id": h["document_id"],
-                        "invoice_number": inv_no,
+                        "invoice_number": safe_inv_no,
                         "page": page,
                         "field": h["metadata"].get("field_ref", ""),
-                        "label": f"p.{page} · Hóa đơn #{inv_no}"
+                        "label": f"p.{page} · Hóa đơn #{safe_inv_no}",
+                        "excerpt": redact_sensitive_text((h.get("content") or "")[:240]),
+                        "similarity": h.get("score"),
                     })
+
+        abstained = False
+        abstain_reason: Optional[str] = None
+        if primary_intent in ("CONTENT_VECTOR", "LEGAL_COMPLIANCE") and not citations:
+            abstained = True
+            abstain_reason = "INSUFFICIENT_SOURCE_EVIDENCE"
+        evidence_verified = not abstained
+
+        answer_text, citations = _sanitize_rag_output(answer_text, citations)
 
         # Lưu tin nhắn vào lịch sử nếu có session_id
         if session_id:
@@ -211,6 +279,10 @@ class CopilotEngine:
         return {
             "answer": answer_text,
             "citations": citations,
+            "citation_count": len(citations),
+            "abstained": abstained,
+            "abstain_reason": abstain_reason,
+            "evidence_verified": evidence_verified,
             "intent": primary_intent,
             "sub_type": sub_type,
             "session_id": session_id,
@@ -253,6 +325,10 @@ class CopilotEngine:
             "token": "",
             "done": True,
             "citations": citations,
+            "citation_count": result.get("citation_count", len(citations)),
+            "abstained": result.get("abstained", False),
+            "abstain_reason": result.get("abstain_reason"),
+            "evidence_verified": result.get("evidence_verified", True),
             "intent": intent,
             "full_text": full_text
         }, ensure_ascii=False)

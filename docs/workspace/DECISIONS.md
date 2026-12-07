@@ -632,3 +632,31 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
 - **Hệ quả**:
   - Chế độ local SQLite WAL + local CAS và Docker VPS (`v2.0.1`) tiếp tục hoạt động nguyên vẹn 100% khi không đặt `DATABASE_URL` / `SUPABASE_URL` / `AI_WORKER_URL` / `VERCEL`.
   - Toàn bộ kiến trúc tách lớp 3 tầng ($0/tháng) đã hoàn tất về mặt mã nguồn & kiểm thử mock/offline trên nhánh `main` (v2.0.1 giữ nguyên tại tag `4480779`), sẵn sàng để người dùng cấu hình và nghiệm thu trực tiếp trên Vercel + Supabase + HF Space ZeroGPU theo `deploy/V3_CLOUD_SPLIT_GUIDE.md`.
+
+---
+
+## ADR-040: Lộ trình Kế toán Dịch vụ Đa Workspace 2027 (P0 → P2.3 — Offline/Mock Verified)
+
+- **Bối cảnh**:
+  - Sau khi hoàn tất `v2.0.1` và `v3.0-dev` Cloud Split (ADR-039), dự án định vị sản phẩm mục tiêu là nền tảng hỗ trợ **công ty dịch vụ kế toán** quản lý đa SME xoay quanh Golden Flow và triển khai lần lượt **P0**, **P1**, **P2.1**, và **P2.2 + P2.3** trên một lõi dữ liệu thống nhất (`workspace_id` isolation, server-side RBAC, `audit_log`, Rule Pack 2026).
+- **Quyết định & Thành phần đã triển khai**:
+  1. **P0 — Độ tin cậy Golden Flow, Evidence Contract & Synthetic Digital-PDF Smoke Test**:
+     - `src/verification/fact_contract.py`: Hợp đồng bằng chứng `FactEvidenceContract` chuẩn hóa nguồn trích xuất cho `is_cash_deposit_excluded`, `is_deferred_payment`, `payment_due_date`; thiếu hoặc mơ hồ tự động trả `NEEDS_REVIEW` (`MISSING_PROVENANCE`, `MISSING_OR_AMBIGUOUS_DUE_DATE`).
+     - `scripts/eval_ocr_synthetic_holdout.py` (`scope="synthetic_digital_pdf_refinement_smoke_test"`, `n=30` PDF tổng hợp qua 3 bố cục, `overall_field_exact_match=0.9667`, `false_green_rate=0.0`, `ece=0.0642`) và cổng bắt buộc: cần $\ge 30$ chứng từ PDF/ảnh thật đã khử định danh trước khi công bố chất lượng OCR thực tế.
+     - Golden Test Set `n=10` (`data/samples/golden_test_set/` với `.gitattributes` `eol=lf`), `scripts/eval_golden_xml.py`, `scripts/eval_golden_e2e.py` (4/4 checks), và workflow `.github/workflows/ci.yml` (`tests/test_all_in_one_sliding_window.py` skip trên CI khi thiếu checkpoint `models/` và fail trung thực nếu checkpoint cục bộ chứa `NaN`).
+  2. **P1 — Bank Statement Parser, Duplicate Payment Detector & Workspace CoA Suggester (Codex `GO`, offline/mock)**:
+     - `src/reconcile/bank_matcher.py`: nhận diện template VCB/TCB/BIDV/MB + generic, lưu `counterpart_account` & `source_row`, nối `FactEvidenceContract` và kiểm tra nộp tiền mặt vào TK bên bán (`EXCLUDED_CASH_DEPOSIT`).
+     - `src/reconcile/duplicates.py`: `check_duplicate_payments` phát hiện trùng tham chiếu + số tiền (`FAIL` — chặn xuất `PRECHECK_FAILED` tại `ExportService`) và nghi trùng trong $\pm 3$ ngày (`WARNING`), nối trực tiếp vào `reconcile_invoice` & bảng `validations`.
+     - Dual-Migration `migrations/0013_workspace_coa_and_suggestions.sql` & `migrations_pg/0002_workspace_coa_and_suggestions.sql` (`workspace_accounts`, `vendor_account_rules`, `accounting_suggestions`); `src/accounting/coa_suggester.py` (`ABSTAIN` khi thiếu dữ liệu) & `FeedbackAggregator` (xác thực quyền `chief+` trong DB phía server, ghi `COA_RULE_APPROVED` vào `audit_log`); API `GET /accounting-suggestion` (`viewer+`) & `POST /accounting-rules/approve` (`chief+`).
+  3. **P2.1 — Period-Close Copilot, Approved Monthly Spending & Telemetry Redaction (Codex `GO`, offline/mock)**:
+     - Dual-Migration `migrations/0014_period_close.sql` & `migrations_pg/0003_period_close.sql` (`accounting_periods`, `period_close_snapshots`, `period_close_items`).
+     - `src/services/period_close_service.py` & `blueprints/period_close.py`: dựng checklist ngay bên trong transaction `begin_write_lock` (chống TOCTOU), fail-closed `RULE_PACK_ERROR`, lọc biên thời gian `[start_ts, end_ts)` tương thích PostgreSQL `TIMESTAMPTZ`, snapshot bất biến có idempotency key (trả `current_period_status` trung thực sau `reopen_period`), `chief+` close/reopen kèm `audit_log`.
+     - `DashboardService.get_approved_monthly_spending_breakdown` (chỉ tính chứng từ `approved`/`exported`) và `src/utils/telemetry.py` (che MST, STK, email, Bearer token và secret cả ở dạng số, inline lẫn chuỗi JSON).
+  4. **P2.2 + P2.3 — Expense Policy Checker, Purchase Quote Comparison & RAG Search Hardening (Codex `GO`, offline/mock)**:
+     - Dual-Migration `migrations/0015_expense_policy_and_quotes.sql` & `migrations_pg/0004_expense_policy_and_quotes.sql` (`workspace_expense_policies`, `purchase_quotes`), nâng tổng số bảng Dual-Backend lên **37 bảng** (36 bảng nghiệp vụ + `schema_migrations`).
+     - `src/services/expense_policy_service.py` & `blueprints/expense_policy.py`: kiểm soát chi phí nội bộ theo `workspace_id` (`policy_layer="internal_expense_policy"`, `statutory_override_allowed=False` — tuyệt đối không ghi đè Rule Pack 2026), giới hạn miền số học `MAX_SAFE_VND = 2**53 - 1` chặn `OverflowError`, RBAC `chief+` & `audit_log`.
+     - `src/reconcile/quote_comparator.py` & `blueprints/reconcile.py`: so sánh báo giá RFQ trong `workspace_id`, chặn cross-tenant `404` trên `source_document_id`/`invoice_document_id`, cảnh báo `QUOTE_PRICE_VARIANCE`, `ABSTAIN_NO_QUOTES`, kiểm tra tràn tích `quantity * unit_price_vnd` và tolerance.
+     - `blueprints/rag.py`, `src/rag/vector_store.py`, `src/rag/embedder.py`, `src/rag/copilot_engine.py`: bỏ fallback `usr_admin_default` (bắt buộc `401`), lọc soft-deleted documents trong SQL, hiệu chuẩn ngưỡng `recommended_min_similarity()` (E5 `0.80`/`0.78` vs Native Dense Projector `0.20`/`0.15`), xác minh `scope_type="document"`, và redaction đệ quy toàn bộ `answer`, `title`, metadata LLM context và mọi trường string trong `citations` (cả `/copilot/query` và SSE `/rag/chat`).
+- **Hệ quả & Giới hạn Nghiệm thu**:
+  - Toàn bộ P0–P2.3 đạt `implemented` & `offline/mock verified` trên SQLite cô lập (`data/app.db` không bị sửa trong kiểm thử; `272 passed, 3 deselected` pytest đọc metadata DB thật hoặc `275 passed` toàn bộ offline trừ sliding-window checkpoint untracked, `23` Node DOM E2E, `eval_golden_xml.py` `n=10`, `eval_golden_e2e.py` `4/4`, `eval_ocr_synthetic_holdout.py` `n=30` đều `all_passed: true`).
+  - Các cổng **chưa** xác minh ở thời điểm chốt P2.3: chạy thực tế trên PostgreSQL/Supabase live, chạy `.github/workflows/ci.yml` trên GitHub Ubuntu runner sau push, đánh giá OCR trên $\ge 30$ chứng từ thật đã khử định danh, và nghiệm thu `live accepted`.

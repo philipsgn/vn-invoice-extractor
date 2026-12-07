@@ -1,0 +1,57 @@
+name: VNExtract CI Quality Gate
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      NUMEXPR_NUM_THREADS: "2"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: "pip"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-vercel.txt pytest numpy
+
+      - name: Verify Flask app integrity
+        run: |
+          python -c "import sys; sys.path.extend(['inference/web_app', '.']); import app; print('App integrity verified!')"
+
+      - name: Run Golden XML deterministic evaluator (n=10)
+        run: python scripts/eval_golden_xml.py
+
+      - name: Run Golden E2E flow evaluator (isolated SQLite)
+        run: python scripts/eval_golden_e2e.py
+
+      - name: Run Synthetic PDF OCR Holdout Evaluator (n=30)
+        run: python scripts/eval_ocr_synthetic_holdout.py
+
+      - name: Run full pytest regression suite
+        run: python -m pytest tests/ -q
+
+      - name: Run Node.js DOM & Direct Upload E2E tests
+        run: node --test tests/e2e_mvp2b/js_e2e_nav.test.mjs tests/e2e_mvp2b/js_direct_upload.test.mjs
+
+      - name: Check whitespace & clean working tree
+        run: git diff --check

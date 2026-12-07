@@ -7,7 +7,7 @@
 
 ## 0. PHẠM VI THU HẸP TẬP TRUNG (v3.0 FOCUSED SCOPE — 2026-12-04)
 
-- **Khách hàng mục tiêu (ICP)**: Kế toán nội bộ SME & Công ty Dịch vụ Kế toán (Thương mại, Bán lẻ, F&B, Dịch vụ) tại Việt Nam.
+- **Khách hàng mục tiêu đầu tiên (Primary ICP)**: **Công ty Dịch vụ Kế toán** quản lý đồng thời nhiều doanh nghiệp SME (`multi-workspace`, đa nhà cung cấp, chốt sổ định kỳ và xuất MISA hàng loạt); kế toán nội bộ SME là nhóm mở rộng cùng kiến trúc.
 - **Golden Flow 4 bước (giảm tải thủ công tối đa)**:
   1. **Nạp hàng loạt**: Hóa đơn đầu vào (XML TT78 / PDF / Ảnh) + Sao kê ngân hàng (CSV/Excel).
   2. **AI bóc tách + Rule Pack 2026**: Tự động trích xuất dữ liệu, kiểm tra toán học, MST, trùng số và quy tắc thanh toán không dùng tiền mặt (ngưỡng 5 triệu từ 01/07/2025 / 20 triệu lịch sử).
@@ -27,9 +27,10 @@
 
 | Chỉ số | Nhánh đo | Kết quả tái lập hiện tại | Ghi chú |
 | :--- | :--- | :---: | :--- |
-| **Critical Field Exact-Match** (MST, Ngày, Số HĐ, Tổng tiền, VAT) | **XML TT78 deterministic** (`scripts/eval_golden_xml.py`) | **$100.0\%$** (`3/3` mẫu tổng hợp) | Tách bạch hoàn toàn với OCR PDF/Ảnh |
-| **Critical Field & Line-Item (OCR)** | **PDF / Ảnh scan** | Đang chuẩn hóa ground truth pilot | Không suy diễn kết quả XML sang OCR |
-| **Rule Pack 2026 Verdict Accuracy** | `evaluate_vat_input_non_cash` (`golden_test_set_v1`) | **$100.0\%$** (`3/3` kịch bản) | Kiểm tra ngưỡng 5tr & chứng từ không dùng tiền mặt |
+| **Critical Field Exact-Match** (MST, Ngày, Số HĐ, Tổng tiền, VAT) | **XML TT78 deterministic** (`scripts/eval_golden_xml.py`) | **$100.0\%$** (`10/10` mẫu tổng hợp `golden_test_set_v2`, SHA-256 LF `1.0`) | Tách bạch hoàn toàn với OCR PDF/Ảnh |
+| **Critical Field & Line-Item (OCR)** | **PDF / Ảnh scan** | `planned` (P0 synthetic holdout + cổng $\ge 30$ chứng từ thật) | Không suy diễn kết quả XML sang OCR |
+| **Rule Pack 2026 Verdict Accuracy** | `evaluate_vat_input_non_cash` & `evaluate_vat_treatment` (`golden_test_set_v2`) | **$100.0\%$** (`10/10` kịch bản: `<20tr`, `<5tr`, `KCT`/`0%`, thiếu ngày, cash deposit, NĐ 144) | Cờ payment/trả chậm hiện gán từ manifest; tự trích xuất ở P0/P1 |
+| **Golden Flow E2E (SQLite cô lập)** | `scripts/eval_golden_e2e.py` | **4/4 check PASS** (cộng dồn 6.6M, `PRECHECK_FAILED`, `REVIEW_APPROVE`, MISA 13 cột) | Seed từ XML đã parse; chưa gồm upload/OCR/UI |
 | **Độ Ổn định Kỹ thuật (Error Rate)** | Flask API & Regression Suite | **$0\%$ Unhandled 500** | Bắt lỗi qua Error Handler kèm `request_id` |
 | **Tính Toàn vẹn & Kiểm toán (Audit Trail)** | Duyệt & Pre-check Export | **Bắt buộc pre-check trước export** | Ghi nhận `audit_log` & `review_history` |
 
@@ -117,6 +118,11 @@
    - ✅ **Stage 1**: Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), truy vấn SQL & FTS/GIN di động.
    - ✅ **Stage 2**: Supabase Storage backend (`src/services/storage.py` REST nhẹ) + Direct Signed Upload API (`upload-config`, `upload-url`, `upload-complete`), phục vụ `/file`, `/preview` & `ExportService` + frontend `direct_upload.js`.
    - ✅ **Stage 3**: Stateless Zero-DB HF AI Worker (`src/jobs/remote_worker.py`, `deploy/hf_space_app.py` `/api/v1/worker/extract` trả `202`, callback `/api/v1/jobs/<id>/callback` ký HMAC-SHA256 chống replay `±300s`).
-   - ✅ **Stage 4**: Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`, `.vercelignore`, `requirements.txt` nhẹ / `requirements-local.txt` cục bộ), cô lập 2 cache SQLite phụ → `/tmp` + in-memory fallback, guard `LOCAL_AI_AVAILABLE`, pure-Python RAG fallback, cloud-aware `healthcheck.py`, và Checklist Smoke/E2E 3 tầng (`live accepted` theo dõi tách biệt).
+   - ✅ **Stage 4**: Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`, `.vercelignore`, `requirements-vercel.txt`), cô lập 2 cache SQLite phụ → `/tmp` + in-memory fallback, guard `LOCAL_AI_AVAILABLE`, pure-Python RAG fallback, cloud-aware `healthcheck.py`, và Checklist Smoke/E2E 3 tầng (`live accepted` theo dõi tách biệt).
+5. 📋 **Product & AI Engineering Roadmap 2027 (`planned`, xem [Master Plan mục 8](docs/workspace/MASTER_PLAN_2026_2027.md#8-product--ai-engineering-roadmap-2027-accounting-firm-multi-workspace--planned))**:
+   - **P0 (`6–8 PD`)**: Benchmark OCR PDF/ảnh **synthetic** (gắn nhãn `synthetic`) + cổng điều kiện $\ge 30$ chứng từ thật, `FactEvidenceContract` (abstain/`NEEDS_REVIEW` khi thiếu bằng chứng), sửa checkpoint `NaN` cục bộ & CI Ubuntu xanh.
+   - **P1 (`18–24 PD`)**: **Hardened Bank Statement Parser** (VCB/TCB/BIDV/MB + bằng chứng cash deposit), **Duplicate Payment Detector** trên sao kê/UNC, và **Workspace CoA/Categorisation Suggester** (thay default `642`/`331`/`112`, chỉ học từ `corrections` được `chief+` xác nhận).
+   - **P2 (`16–22 PD`)**: **Period-Close Checklist** (snapshot/RBAC/idempotency/rollback), **Monthly Spending Breakdown** (trên bản ghi đã duyệt), **Expense Policy Checker** (tách khỏi Rule Pack 2026), **Purchase Quote Comparison**, và nâng cấp **RAG Search** bắt buộc citation + quyền workspace.
+   - **Ngoài phạm vi 2027**: Cash Flow Forecasting Dashboard, Budget Variance Explainer (chờ $\ge 6$ tháng dữ liệu thật), DocVQA/VLM fine-tuning.
 
 Tiêu chí nghiệm thu sản phẩm và trạng thái phát hành được theo dõi tại [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md) và [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](deploy/V3_CLOUD_SPLIT_GUIDE.md).

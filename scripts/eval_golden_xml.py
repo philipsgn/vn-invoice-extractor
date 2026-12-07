@@ -11,13 +11,14 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
+from xml.etree import ElementTree as ET
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.rules.rule_pack import evaluate_vat_input_non_cash
+from src.rules.rule_pack import evaluate_vat_input_non_cash, evaluate_vat_treatment
 from src.services.hddt_xml_parser import HDDTXMLParser
 
 GOLDEN_DIR = PROJECT_ROOT / "data" / "samples" / "golden_test_set"
@@ -30,6 +31,18 @@ TRACKED_FIELDS = (
     "vat_amount",
     "total_amount",
 )
+
+
+def _extract_raw_tsuat(xml_bytes: bytes) -> Optional[str]:
+    try:
+        root = ET.fromstring(xml_bytes.decode("utf-8", errors="replace"))
+        for el in root.iter():
+            local = el.tag.split("}")[-1] if "}" in el.tag else el.tag
+            if local == "TSuat" and el.text and el.text.strip():
+                return el.text.strip()
+    except Exception:
+        return None
+    return None
 
 
 def _percentile(values: List[float], pct: float) -> float:
@@ -53,7 +66,8 @@ def run_eval(manifest_path: Path = MANIFEST_PATH) -> Dict[str, Any]:
 
     for item in samples:
         xml_path = manifest_path.parent / item["file"]
-        actual_sha256 = hashlib.sha256(xml_path.read_bytes()).hexdigest()
+        xml_bytes = xml_path.read_bytes().replace(b"\r\n", b"\n")
+        actual_sha256 = hashlib.sha256(xml_bytes).hexdigest()
         expected_sha256 = item.get("sha256")
         sha_ok = (expected_sha256 is None) or (actual_sha256 == expected_sha256)
         if sha_ok:
@@ -65,6 +79,19 @@ def run_eval(manifest_path: Path = MANIFEST_PATH) -> Dict[str, Any]:
             inv.total_amount,
             inv.invoice_date,
             has_valid_non_cash_proof=bool(item.get("has_valid_non_cash_proof", False)),
+            is_cash_deposit_excluded=bool(item.get("is_cash_deposit_excluded", False)),
+            is_deferred_payment=bool(item.get("is_deferred_payment", False)),
+            payment_due_date=item.get("payment_due_date"),
+            evaluation_date=item.get("evaluation_date"),
+        )
+        raw_tsuat = _extract_raw_tsuat(xml_bytes)
+        items_desc = " ".join(li.name for li in inv.line_items)
+        vat_treat_res = evaluate_vat_treatment(
+            inv.vat_amount,
+            raw_tsuat if raw_tsuat is not None else inv.vat_rate,
+            inv.seller_name or "",
+            items_desc,
+            inv.invoice_date,
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         latencies_ms.append(elapsed_ms)
@@ -85,7 +112,18 @@ def run_eval(manifest_path: Path = MANIFEST_PATH) -> Dict[str, Any]:
 
         actual_rule = rule_res.get("status")
         expected_rule = item.get("expected_vat_non_cash_status")
-        rule_ok = actual_rule == expected_rule
+        expected_trigger = item.get("expected_trigger")
+        expected_version = item.get("expected_rule_version")
+        expected_vat_treat = item.get("expected_vat_treatment")
+
+        status_ok = actual_rule == expected_rule
+        trigger_ok = (expected_trigger is None) or (rule_res.get("trigger") == expected_trigger)
+        version_ok = (expected_version is None) or (rule_res.get("version") == expected_version)
+        vat_treat_ok = (
+            (expected_vat_treat is None)
+            or (vat_treat_res.get("vat_treatment") == expected_vat_treat)
+        )
+        rule_ok = status_ok and trigger_ok and version_ok and vat_treat_ok
         if rule_ok:
             rule_hits += 1
 
@@ -95,6 +133,9 @@ def run_eval(manifest_path: Path = MANIFEST_PATH) -> Dict[str, Any]:
             "latency_ms": elapsed_ms,
             "mismatches": mismatches,
             "rule_status": actual_rule,
+            "rule_trigger": rule_res.get("trigger"),
+            "rule_version": rule_res.get("version"),
+            "vat_treatment": vat_treat_res.get("vat_treatment"),
             "rule_matched": rule_ok,
         })
 
@@ -113,7 +154,7 @@ def run_eval(manifest_path: Path = MANIFEST_PATH) -> Dict[str, Any]:
         "version": data.get("version"),
         "source": data.get("source"),
         "scope": "xml_tt78_parser_and_rule_pack_fixture_proof_only",
-        "latency_note": "n=3 smoke-test only, not SLA",
+        "latency_note": f"n={n} synthetic fixture smoke-test only, not SLA",
         "sample_count": n,
         "sha256_integrity_rate": sha_acc,
         "field_exact_match": field_exact_match,

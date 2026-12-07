@@ -1,4 +1,8 @@
 data/benchmarks/** text eol=lf
+data/samples/golden_test_set/** text eol=lf
+scripts/eval_golden_xml.py text eol=lf
+scripts/eval_golden_e2e.py text eol=lf
+scripts/eval_ocr_synthetic_holdout.py text eol=lf
 src/verification/** text eol=lf
 scripts/eval_workplace_factbench.py text eol=lf
 tests/test_sp27ai28_benchmark_suite.py text eol=lf

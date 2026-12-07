@@ -26,6 +26,10 @@ from src.rules.rule_pack import (
     parse_business_date,
     safe_vnd_decimal,
 )
+from src.verification.fact_contract import (
+    contracts_to_rule_pack_kwargs,
+    extract_payment_facts_from_evidence,
+)
 
 class BankMatcher:
     @classmethod
@@ -126,12 +130,32 @@ class BankMatcher:
         if dup_rule["status"] == "FAIL":
             reconcile_status = "duplicate_flagged"
 
-        # Strict non-cash evidence verification (separates link vs statutory compliance)
+        # Strict non-cash evidence verification via FactEvidenceContract (provenance-backed)
         is_matched_bank = reconcile_status in ("matched", "manual_matched") and matched_tx is not None
-        cash_deposit_excluded = is_cash_deposit_to_seller_account(
-            matched_tx.get("description", "") if matched_tx else "",
-            inv_dict.get("payment_method", ""),
+        if matched_tx is not None:
+            fact_source_id = str(matched_tx.get("document_id") or matched_tx.get("id") or document_id)
+            fact_locator: Dict[str, Any] = {
+                "bank_transaction_id": matched_tx.get("id"),
+                "excerpt": str(matched_tx.get("description") or "")[:120],
+            }
+            fact_text = str(matched_tx.get("description") or "")
+        else:
+            fact_source_id = str(document_id)
+            fact_locator = {
+                "paragraph_id": "payment_method",
+                "excerpt": str(inv_dict.get("payment_method") or ""),
+            }
+            fact_text = str(inv_dict.get("payment_method") or "")
+
+        payment_contracts = extract_payment_facts_from_evidence(
+            fact_text,
+            source_doc_id=fact_source_id,
+            locator=fact_locator,
+            payment_method=str(inv_dict.get("payment_method") or ""),
         )
+        contract_kwargs = contracts_to_rule_pack_kwargs(payment_contracts)
+        cash_deposit_excluded = contract_kwargs["is_cash_deposit_excluded"]
+
         tx_amt_dec = safe_vnd_decimal(matched_tx.get("amount")) if matched_tx else Decimal("0")
         amount_sufficient = bool(is_matched_bank and tx_amt_dec >= Decimal(total_vnd) - Decimal("1000"))
         proof_verified = is_matched_bank and amount_sufficient and (not cash_deposit_excluded)
@@ -141,20 +165,63 @@ class BankMatcher:
             document_id=document_id,
             has_valid_non_cash_proof=proof_verified,
             is_cash_deposit_excluded=cash_deposit_excluded,
+            is_deferred_payment=contract_kwargs["is_deferred_payment"],
+            payment_due_date=contract_kwargs["payment_due_date"],
             candidate_facts=inv_dict,
         )
         non_cash_verified = bool(rule_res.get("non_cash_verified"))
         is_tt219_cleared = int(non_cash_verified and not cash_deposit_excluded)
 
-        # Accounting Double-Entry Suggestion using Rule Pack thresholds
-        debit_acct = "642"
+        # ── LAYER 2B: DUPLICATE PAYMENT DETECTION ──
+        if matched_tx is not None:
+            dup_pay_rule = DuplicateDetector.check_duplicate_payments(
+                workspace_id,
+                bank_transaction_id=matched_tx.get("id"),
+                reference_no=str(matched_tx.get("reference_no") or ""),
+                amount=matched_tx.get("amount") or 0,
+                transaction_date=str(matched_tx.get("transaction_date") or ""),
+                counterpart_account=str(matched_tx.get("counterpart_account") or ""),
+                description=str(matched_tx.get("description") or ""),
+            )
+        else:
+            dup_pay_rule = {
+                "rule_id": "RULE_DUP_PAY_CLEAN",
+                "rule_name": "Kiem_Tra_Chi_Trung_Thanh_Toan",
+                "category": "Deterministic",
+                "status": "PASS",
+                "match_type": None,
+                "matched_transactions": [],
+                "message": "Chưa có giao dịch ngân hàng khớp để kiểm tra chi trùng.",
+                "details": {},
+            }
+
+        # ── P1.3: WORKSPACE COA SUGGESTION (persisted to accounting_suggestions) ──
+        with get_db_cursor(commit=False) as cur:
+            cur.execute(
+                "SELECT description FROM line_items WHERE extraction_id = ? ORDER BY line_no ASC",
+                (inv_dict.get("ext_id"),),
+            )
+            item_desc_text = " ".join(str(r["description"] or "") for r in cur.fetchall())
+
+        from src.accounting.coa_suggester import WorkspaceCoASuggester
+        coa_suggestion = WorkspaceCoASuggester.suggest_and_record(
+            workspace_id=workspace_id,
+            document_id=document_id,
+            extraction_id=inv_dict.get("ext_id"),
+            vendor_tax_id=str(inv_dict.get("vendor_tax_id") or ""),
+            item_description=item_desc_text or str(inv_dict.get("vendor_name") or ""),
+            payment_method=str(inv_dict.get("payment_method") or ""),
+        )
+
+        # Accounting Double-Entry Suggestion using Workspace CoA Suggester + Rule Pack
+        debit_acct = coa_suggestion.get("debit_account") or "642"
         threshold_val = rule_res.get("threshold_vnd")
         thresh_label = f"{threshold_val // 1_000_000} triệu" if threshold_val else "quy định"
         if proof_verified or rule_res.get("requires_non_cash"):
-            credit_acct = "112"
+            credit_acct = coa_suggestion.get("credit_account") or "112"
             acct_note = f"Chi phí QLDN thanh toán qua chuyển khoản ngân hàng ({rule_res.get('legal_basis', '')})."
         else:
-            credit_acct = "111"
+            credit_acct = coa_suggestion.get("credit_account") or "111"
             acct_note = f"Chi phí QLDN dưới ngưỡng {thresh_label} VNĐ thanh toán tiền mặt hợp lệ ({rule_res.get('version') or '2026'})."
 
         # Synchronize Layer 1 non-cash rule with bank verification & Rule Pack
@@ -199,7 +266,10 @@ class BankMatcher:
                 "note": acct_note
             },
             "layer1_rules": layer1_rules,
-            "duplicate_rule": dup_rule
+            "duplicate_rule": dup_rule,
+            "duplicate_payment_rule": dup_pay_rule,
+            "accounting_suggestion": coa_suggestion,
+            "payment_fact_contracts": {k: v.to_dict() for k, v in payment_contracts.items()},
         }
 
         if auto_commit:
@@ -522,7 +592,7 @@ class BankMatcher:
             ))
 
             # Replace reconciliation rules while preserving unrelated semantic findings.
-            all_rules = rec["layer1_rules"] + [rec["duplicate_rule"]]
+            all_rules = rec["layer1_rules"] + [rec["duplicate_rule"], rec["duplicate_payment_rule"]]
             for rule in all_rules:
                 cur.execute("DELETE FROM validations WHERE extraction_id = ? AND rule_id = ?",
                             (ext_id, rule["rule_id"]))
@@ -560,10 +630,11 @@ class BankMatcher:
             if not rows:
                 return []
             headers = reader.fieldnames or []
+            bank_template = BankMatcher.detect_vn_bank_template(headers)
             mapping = column_mapping or BankMatcher._detect_headers(headers)
 
-            for r in rows:
-                tx = BankMatcher._map_row(r, mapping)
+            for row_idx, r in enumerate(rows, start=2):
+                tx = BankMatcher._map_row(r, mapping, bank_template=bank_template, source_row=row_idx)
                 if tx and tx["amount"] > 0:
                     transactions.append(tx)
 
@@ -580,22 +651,37 @@ class BankMatcher:
             headers = []
             for idx, row in enumerate(rows[:10]):
                 str_cells = [str(c or "").lower() for c in row]
-                if any("ngày" in c or "date" in c for c in str_cells) and any("tiền" in c or "amount" in c or "nợ" in c for c in str_cells):
+                if any("ngày" in c or "date" in c for c in str_cells) and any("tiền" in c or "amount" in c or "nợ" in c or "debit" in c for c in str_cells):
                     header_idx = idx
                     headers = [str(c or "").strip() for c in row]
                     break
             if not headers:
                 headers = [str(c or "").strip() for c in rows[0]]
 
+            bank_template = BankMatcher.detect_vn_bank_template(headers)
             mapping = column_mapping or BankMatcher._detect_headers(headers)
 
-            for row in rows[header_idx + 1:]:
+            for row_idx, row in enumerate(rows[header_idx + 1:], start=header_idx + 2):
                 row_dict = {headers[i]: (row[i] if i < len(row) else None) for i in range(len(headers))}
-                tx = BankMatcher._map_row(row_dict, mapping)
+                tx = BankMatcher._map_row(row_dict, mapping, bank_template=bank_template, source_row=row_idx)
                 if tx and tx["amount"] > 0:
                     transactions.append(tx)
 
         return transactions
+
+    @staticmethod
+    def detect_vn_bank_template(headers: List[str]) -> str:
+        """Detects major Vietnamese bank statement templates (VCB, TCB, BIDV, MB)."""
+        norm = " | ".join(str(h or "").lower().strip() for h in headers)
+        if ("ngày gd" in norm or "so ct" in norm or "số ct" in norm) and "phát sinh nợ" in norm:
+            return "vcb"
+        if "transaction date" in norm and "debit" in norm and "reference" in norm:
+            return "tcb"
+        if ("ngày giao dịch" in norm or "số bút toán" in norm) and ("số tiền ghi nợ" in norm or "nội dung giao dịch" in norm):
+            return "bidv"
+        if ("ngày hiệu lực" in norm or "ghi nợ" in norm) and ("mã giao dịch" in norm or "nội dung" in norm):
+            return "mb"
+        return "generic"
 
     @staticmethod
     def _detect_headers(headers: List[str]) -> Dict[str, str]:
@@ -603,15 +689,17 @@ class BankMatcher:
         mapping = {}
         for h in headers:
             hl = h.lower().strip()
-            if not mapping.get("date_col") and any(k in hl for k in ["ngày", "date", "thời gian", "ngay_gd"]):
+            if not mapping.get("date_col") and any(k in hl for k in ["ngày gd", "ngày giao dịch", "ngày hiệu lực", "transaction date", "ngày", "date", "thời gian", "ngay_gd"]):
                 mapping["date_col"] = h
-            elif not mapping.get("amount_col") and any(k in hl for k in ["tiền ghi nợ", "số tiền", "ghi nợ", "amount", "phát sinh nợ", "debit"]):
+            elif not mapping.get("amount_col") and any(k in hl for k in ["số tiền ghi nợ", "phát sinh nợ", "ghi nợ", "tiền ghi nợ", "số tiền", "amount", "debit"]):
                 mapping["amount_col"] = h
-            elif not mapping.get("desc_col") and any(k in hl for k in ["nội dung", "diễn giải", "description", "chi tiết"]):
+            elif not mapping.get("desc_col") and any(k in hl for k in ["nội dung giao dịch", "nội dung", "diễn giải", "description", "chi tiết"]):
                 mapping["desc_col"] = h
-            elif not mapping.get("ref_col") and any(k in hl for k in ["mã giao dịch", "số bút toán", "mã gd", "ref", "ft"]):
+            elif not mapping.get("ref_col") and any(k in hl for k in ["số ct", "mã giao dịch", "số bút toán", "mã gd", "reference", "ref", "ft"]):
                 mapping["ref_col"] = h
-            elif not mapping.get("counterpart_col") and any(k in hl for k in ["đối tác", "đơn vị hưởng", "tài khoản đối ứng", "tên người nhận"]):
+            elif not mapping.get("cp_acct_col") and any(k in hl for k in ["tài khoản đối ứng", "stk đối ứng", "counterpart account", "tk đối ứng"]):
+                mapping["cp_acct_col"] = h
+            elif not mapping.get("counterpart_col") and any(k in hl for k in ["đối tác", "đơn vị hưởng", "tên người nhận", "counterpart"]):
                 mapping["counterpart_col"] = h
 
         # Fallback if amount_col still not found
@@ -625,19 +713,27 @@ class BankMatcher:
         return mapping
 
     @staticmethod
-    def _map_row(row_dict: Dict[str, Any], mapping: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    def _map_row(
+        row_dict: Dict[str, Any],
+        mapping: Dict[str, str],
+        *,
+        bank_template: str = "generic",
+        source_row: Optional[int] = None,
+    ) -> Optional[Dict[str, Any]]:
         """Maps row into standard transaction dict."""
         date_col = mapping.get("date_col")
         amount_col = mapping.get("amount_col")
         desc_col = mapping.get("desc_col")
         ref_col = mapping.get("ref_col")
         cp_col = mapping.get("counterpart_col")
+        cp_acct_col = mapping.get("cp_acct_col")
 
         raw_date = row_dict.get(date_col) if date_col else None
         raw_amount = row_dict.get(amount_col) if amount_col else None
         raw_desc = row_dict.get(desc_col) if desc_col else ""
         raw_ref = row_dict.get(ref_col) if ref_col else ""
         raw_cp = row_dict.get(cp_col) if cp_col else ""
+        raw_cp_acct = row_dict.get(cp_acct_col) if cp_acct_col else ""
 
         amount_dec = to_decimal_vnd(raw_amount)
         if amount_dec <= 0:
@@ -653,7 +749,9 @@ class BankMatcher:
             "description": str(raw_desc or "").strip(),
             "reference_no": str(raw_ref or "").strip(),
             "counterpart_name": str(raw_cp or "").strip(),
-            "counterpart_account": ""
+            "counterpart_account": str(raw_cp_acct or "").strip(),
+            "bank_template": bank_template,
+            "source_row": source_row,
         }
 
     @staticmethod

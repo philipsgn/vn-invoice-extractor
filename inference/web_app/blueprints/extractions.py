@@ -286,3 +286,47 @@ def review_document(workspace_id, document_id):
         return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}}), 403
     except Exception as e:
         return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": str(e)}}), 500
+
+
+@extractions_bp.route("/api/v1/workspaces/<workspace_id>/documents/<document_id>/accounting-suggestion", methods=["GET"])
+def get_accounting_suggestion(workspace_id, document_id):
+    """Returns latest persisted Workspace CoA suggestion (viewer+ within same workspace)."""
+    try:
+        user_id = _current_user_id()
+        WorkspaceService.enforce_access(workspace_id, user_id, "viewer")
+        from src.accounting.coa_suggester import WorkspaceCoASuggester
+        suggestion = WorkspaceCoASuggester.get_latest_suggestion(workspace_id, document_id)
+        return jsonify({
+            "success": True,
+            "data": {"suggestion": suggestion},
+            "error": None,
+            "request_id": _req_id(),
+        })
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": str(pe)}, "request_id": _req_id()}), 401
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": _req_id()}), 403
+
+
+@extractions_bp.route("/api/v1/workspaces/<workspace_id>/accounting-rules/approve", methods=["POST"])
+def approve_accounting_rule(workspace_id):
+    """Records a governed workspace CoA rule; authorization enforced server-side (`chief+`)."""
+    try:
+        user_id = _current_user_id()
+        data = request.get_json() or {}
+        from src.accounting.feedback_aggregator import FeedbackAggregator, FeedbackPermissionError
+        res = FeedbackAggregator.record_approved_correction(
+            workspace_id=workspace_id,
+            vendor_tax_id=str(data.get("vendor_tax_id") or ""),
+            item_keyword=str(data.get("item_keyword") or ""),
+            debit_account=str(data.get("debit_account") or ""),
+            credit_account=str(data.get("credit_account") or ""),
+            approver_id=user_id,
+        )
+        return jsonify({"success": True, "data": res, "error": None, "request_id": _req_id()})
+    except FeedbackPermissionError as fpe:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(fpe)}, "request_id": _req_id()}), 403
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": str(pe)}, "request_id": _req_id()}), 401
+    except ValueError as ve:
+        return jsonify({"success": False, "data": None, "error": {"code": "INVALID_PARAMS", "message": str(ve)}, "request_id": _req_id()}), 400

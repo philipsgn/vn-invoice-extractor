@@ -21,7 +21,7 @@ from src.services.review_service import ReviewService
 
 def test_golden_xml_eval_reproducible():
     report = run_eval()
-    assert report["sample_count"] == 3
+    assert report["sample_count"] == 10
     assert report["sha256_integrity_rate"] == 1.0
     assert len(report["field_exact_match"]) == 6
     assert report["overall_field_exact_match"] == 1.0

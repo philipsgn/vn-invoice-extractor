@@ -3691,6 +3691,8 @@ from inference.web_app.blueprints.rag import rag_bp
 from inference.web_app.blueprints.dashboard import dashboard_bp
 from inference.web_app.blueprints.auth import auth_bp
 from inference.web_app.blueprints.verification import verification_bp
+from inference.web_app.blueprints.period_close import period_close_bp
+from inference.web_app.blueprints.expense_policy import expense_policy_bp
 
 app.register_blueprint(workspaces_bp)
 app.register_blueprint(folders_bp)
@@ -3703,6 +3705,8 @@ app.register_blueprint(rag_bp)
 app.register_blueprint(dashboard_bp)
 app.register_blueprint(auth_bp)
 app.register_blueprint(verification_bp)
+app.register_blueprint(period_close_bp)
+app.register_blueprint(expense_policy_bp)
 
 # Initialize Database migrations on startup
 try:

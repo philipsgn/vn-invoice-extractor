@@ -23,8 +23,9 @@ class TestAllInOneSlidingWindowRuntime:
     @pytest.fixture(scope="class")
     def model_manager(self):
         mm = ModelManager.get()
-        assert mm.has_all_in_one_model(), "All-in-One model must be present in models/layoutlmv3_all_in_one/"
-        # Ensure model is loaded
+        if not mm.has_all_in_one_model():
+            pytest.skip("Local untracked LayoutLMv3 weights not present in models/layoutlmv3_all_in_one/")
+        # Ensure model is loaded (corrupt local checkpoints must fail honestly rather than skip)
         _ = mm.all_in_one_processor
         _ = mm.all_in_one_model
         return mm

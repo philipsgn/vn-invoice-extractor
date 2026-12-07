@@ -264,3 +264,76 @@ class DashboardService:
                     "pass_rate": pass_rate
                 }
             }
+
+    @staticmethod
+    def get_approved_monthly_spending_breakdown(
+        workspace_id: str,
+        period_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        P2.1: Computes Monthly Spending Breakdown strictly on `approved` / `exported`
+        documents within `workspace_id`, grouped by YYYY-MM month and debit account code.
+        Drafts (`needs_review`, `extracted`, `failed`, `rejected`) are strictly excluded.
+        """
+        where = [
+            "d.workspace_id = ?",
+            "d.deleted_at IS NULL",
+            "d.doc_type != 'bank_statement'",
+            "d.status IN ('approved', 'exported')",
+        ]
+        params: List[Any] = [workspace_id]
+        if period_key:
+            where.append("e.invoice_date LIKE ?")
+            params.append(f"{period_key}%")
+
+        where_sql = " AND ".join(where)
+        with get_db_cursor(commit=False) as cur:
+            cur.execute(
+                f"""
+                SELECT d.id as document_id, e.invoice_date, e.total_amount,
+                       COALESCE(
+                           (
+                               SELECT s.debit_account FROM accounting_suggestions s
+                               WHERE s.workspace_id = d.workspace_id AND s.document_id = d.id
+                                 AND s.debit_account IS NOT NULL
+                               ORDER BY s.created_at DESC, s.id DESC
+                               LIMIT 1
+                           ),
+                           r.accounting_debit,
+                           'UNCLASSIFIED'
+                       ) as account_code
+                FROM documents d
+                JOIN extractions e ON d.id = e.document_id AND e.is_current = 1
+                LEFT JOIN reconciliations r ON r.document_id = d.id AND r.workspace_id = d.workspace_id
+                WHERE {where_sql}
+                """,
+                tuple(params),
+            )
+            rows = [dict(r) for r in cur.fetchall()]
+
+        by_month: Dict[str, Dict[str, float]] = {}
+        total_approved_spend = 0.0
+        for row in rows:
+            raw_date = str(row.get("invoice_date") or "").strip()
+            month = raw_date[:7] if len(raw_date) >= 7 and raw_date[4] == "-" else "UNKNOWN"
+            acct = str(row.get("account_code") or "UNCLASSIFIED").strip() or "UNCLASSIFIED"
+            amt = _safe_float(row.get("total_amount"), 0.0)
+            total_approved_spend += amt
+            bucket = by_month.setdefault(month, {})
+            bucket[acct] = round(bucket.get(acct, 0.0) + amt, 0)
+
+        breakdown = [
+            {
+                "month": m,
+                "total_amount": round(sum(accts.values()), 0),
+                "by_account": dict(sorted(accts.items())),
+            }
+            for m, accts in sorted(by_month.items())
+        ]
+        return {
+            "workspace_id": workspace_id,
+            "period_key": period_key,
+            "approved_documents_count": len(rows),
+            "total_approved_spend": round(total_approved_spend, 0),
+            "breakdown": breakdown,
+        }

@@ -9,19 +9,20 @@
 
 **Luồng chuẩn**: `Hóa đơn GTGT (XML TT78 / PDF / ảnh) + Sao kê ngân hàng` → `Trích xuất & dẫn chứng` → `Rule Pack 2026` → `Kế toán rà soát/duyệt` → `Đối soát` → `Xuất MISA SME.NET 2024 / Bảng kê mua vào`.
 
-1. **Bộ mẫu Golden Test Set** ([`data/samples/golden_test_set/`](data/samples/golden_test_set/README.md)): 3 hóa đơn XML TT78 tổng hợp (`<5tr`, `>5tr CK khớp sao kê`, `>5tr TM kích hoạt cảnh báo Rule Pack 2026`) + 1 sao kê CSV mẫu. *(Lưu ý: toàn bộ là dữ liệu tổng hợp không chứa thông tin khách hàng thật; ảnh chụp giao diện từng bước sẽ được bổ sung sau khi chạy nghiệm thu live với đúng bộ mẫu này.)*
-2. **Kiểm tra tái lập nhánh XML TT78 + Rule Pack Fixture**:
+1. **Bộ mẫu Golden Test Set (`n=10`)** ([`data/samples/golden_test_set/`](data/samples/golden_test_set/README.md)): 10 hóa đơn XML TT78 tổng hợp (`<5tr`, `>5tr CK khớp sao kê`, `>5tr TM cảnh báo`, `<20tr trước 01/07/2025`, `KCT`, `0%`, thiếu `NLap` → `NEEDS_REVIEW`, nộp TM vào TK bên bán, trả chậm NĐ 144, cặp cộng dồn cùng ngày 6.6tr) + 1 sao kê CSV mẫu. *(Lưu ý: toàn bộ là dữ liệu tổng hợp không chứa thông tin khách hàng thật; ảnh chụp giao diện từng bước sẽ được bổ sung sau khi chạy nghiệm thu live với đúng bộ mẫu này.)*
+2. **Kiểm tra tái lập nhánh XML TT78 + Rule Pack Fixture (`n=10`) & Golden Flow E2E**:
    ```bash
    python scripts/eval_golden_xml.py
+   python scripts/eval_golden_e2e.py
    ```
-   *(Đo riêng parser XML TT78 + Rule Pack 2026 trên 6 trường: `invoice_number`, `seller_mst`, `invoice_date`, `total_amount_before_tax`, `vat_amount`, `total_amount` cùng latency `n=3` smoke-test — **không** thay thế eval OCR PDF/ảnh hay đối soát E2E.)*
+   *(Đo riêng parser XML TT78 + Rule Pack 2026 trên 6 trường và toàn vẹn SHA-256 LF cho 10 fixture, đồng thời kiểm tra luồng E2E trên SQLite cô lập gồm cộng dồn cùng ngày 6.6tr, hard-block `PRECHECK_FAILED`, duyệt `chief` ghi `audit_log` và xuất Excel MISA 13 cột — **không** thay thế eval OCR PDF/ảnh hay vận hành live. Mọi PR/push được kiểm tra tự động qua [`.github/workflows/ci.yml`](.github/workflows/ci.yml).)*
 
 ## 2. Trạng thái Kiến trúc Cloud Split & Giới hạn Hiện tại
 
 | Tầng | Nền tảng | Trạng thái | Ghi chú |
 | :--- | :--- | :---: | :--- |
 | **Control Plane & Web UI** | Vercel Serverless (`api/index.py`, Google OAuth, RBAC) | `implemented`, `offline/mock verified`, `deployed` | `live accepted` chờ checklist vận hành |
-| **Database Bền vững** | Supabase PostgreSQL (29 bảng) / Local SQLite WAL | `implemented`, `offline/mock verified`, `deployed` | Cô lập dữ liệu bắt buộc theo `workspace_id` |
+| **Database Bền vững** | Supabase PostgreSQL (37 bảng) / Local SQLite WAL | `implemented`, `offline/mock verified`, `deployed` | Cô lập dữ liệu bắt buộc theo `workspace_id` |
 | **File Storage** | Supabase Storage REST (Direct Signed Upload) / Local CAS | `implemented`, `offline/mock verified`, `deployed` | Kiểm tra SHA-256 & magic bytes |
 | **Stateless AI Worker** | Hugging Face Space (`deploy/hf_space_app.py`) | `implemented`, `offline/mock verified`, `deployed` | Bản HF Space hiện là stateless demo tách biệt |
 
@@ -32,9 +33,9 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/Flask-Modular%20Monolith-000000?logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
-[![Database](https://img.shields.io/badge/Database-SQLite%20WAL%20%7C%20Supabase%20Postgres%20(29%20Tables)-003B57?logo=postgresql&logoColor=white)](docs/workspace/DATA_MODEL.md)
+[![Database](https://img.shields.io/badge/Database-SQLite%20WAL%20%7C%20Supabase%20Postgres%20(37%20Tables)-003B57?logo=postgresql&logoColor=white)](docs/workspace/DATA_MODEL.md)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+%20(2%20Threads%20Clamped)-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
-[![Pytest](https://img.shields.io/badge/Pytest-243%20Passing-brightgreen)](tests/)
+[![Pytest](https://img.shields.io/badge/Pytest-275%20Passing-brightgreen)](tests/)
 [![Node%20JS](https://img.shields.io/badge/Node%20Tests-23%20Passing-brightgreen)](tests/e2e_mvp2b/)
 [![Compliance](https://img.shields.io/badge/Compliance-Lu%E1%BA%ADt%2048%2F2024%20%7C%20N%C4%90%20320%2F2025%20%7C%20TT%2091%2F2026-blue)](src/rules/)
 [![Hardware](https://img.shields.io/badge/Target%20Hardware-Intel%20i3%20%7C%20<1GB%20RAM-orange)](AGENTS.md)
@@ -53,9 +54,9 @@ Bộ demo gồm hóa đơn PNG và [sao kê CSV mẫu](docs/assets/sample_bank_s
 
 ## 🌟 ĐIỂM NHẤN CÔNG NGHỆ & KIẾN TRÚC HYBRID AI
 
-### 1. Mô hình Hóa đơn All-in-One (LayoutLMv3 Token Classification)
+### 1. Mô hình Hóa đơn All-in-One (LayoutLMv3 Token Classification — Historical v2.0.1 Benchmark)
 - Hợp nhất bài toán trích xuất đa vùng (Header, Table, Footer) vào **một mô hình duy nhất** với **49 nhãn BIO canonical**.
-- Tối ưu bộ nhớ: Giảm Peak RSS từ $>2.4\text{ GB}$ (khi chạy 3 mô hình riêng lẻ) xuống **$\approx 1.6\text{ GB}$**, tiết kiệm hơn $800\text{ MB}$ RAM, phù hợp hoàn hảo với máy trạm Intel Core i3.
+- Tối ưu bộ nhớ *(đo trên benchmark cục bộ lịch sử v2.0.1)*: Giảm Peak RSS từ $>2.4\text{ GB}$ (khi chạy 3 mô hình riêng lẻ) xuống **$\approx 1.6\text{ GB}$**, tiết kiệm hơn $800\text{ MB}$ RAM trên máy trạm Intel Core i3.
 - Xử lý văn bản dài: Áp dụng kỹ thuật trượt cửa sổ (Sliding Window: 512 tokens, stride 128) với bản vá chuẩn hóa subword `tokenizer.tokenize()` chống tràn token.
 
 ### 2. Nguyên lý Dữ liệu Zero-Trust & Nhãn Tin cậy 3 Cấp (3-Tier Confidence)
@@ -81,26 +82,31 @@ Toàn bộ hệ thống (Pipeline, Semantic Verifier, Đối soát 3 lớp, VAT/
 - **Xuất MISA SME.NET 2024**: Xuất khẩu trực tiếp tệp Excel đúng chuẩn 13 cột nghiệp vụ của phần mềm MISA (Mã NCC, Tên NCC, MST, Ngày HĐ, Ký hiệu, Số HĐ, Tiền hàng, Thuế suất, Tiền thuế, Tổng tiền...), dữ liệu được định dạng kiểu số nguyên bản cho phần mềm kế toán nhận diện ngay.
 
 ### 6. RAG Copilot 2 Tuyến (Dual-Path Architecture)
-- Tuyến 1 — **SQL Analytics Tool**: Chuyển đổi câu hỏi tự nhiên thành câu lệnh SQL an toàn chạy trực tiếp trên SQLite WAL, cho kết quả tính toán tài chính (doanh thu, thuế, công nợ) chính xác tuyệt đối $100\%$ không bị ảo giác (hallucination).
+- Tuyến 1 — **SQL Analytics Tool**: Chuyển đổi câu hỏi tự nhiên thành câu lệnh SQL an toàn chạy trực tiếp trên SQLite WAL / PostgreSQL, cho kết quả tổng hợp tài chính xác định (deterministic SQL aggregation) dựa trên dữ liệu đã trích xuất, không suy diễn tự do bằng LLM.
 - Tuyến 2 — **Vector Store SQLite + multilingual-e5-small**: Tra cứu ngữ nghĩa các văn bản quy phạm pháp luật và ghi chú kiểm toán nội bộ.
 
 ### 7. SP27AI28 Workslop Guard & Đối soát Ba Bên (3-Way Match)
 - **SP27AI28 Workslop Guard (`src/verification/`, ADR-031)**: Trích xuất atomic claim, truy hồi bằng chứng có phiên bản (`evidence_units` FTS5/BM25 trên SQLite hoặc `search_tsv` GIN `pg_tsvector` trên PostgreSQL + snapshot `0010`), kiểm tra số & ô bảng (`%` vs `pp`, `VND` vs `USD`, xung đột nguồn $\rightarrow$ `Unverified`), điều hướng `WorkslopNav` trên Split-View Inspector và ghi nhận triage có audit trail.
 - **Đối soát Ba Bên (`src/reconcile/three_way_matcher.py`, ADR-032)**: Khớp **PO/Hợp đồng ↔ Hóa đơn ↔ Phân bổ Thanh toán** (`1 -> N`, `M -> 1`), kiểm soát số dư qua khóa ghi di động `begin_write_lock` (`BEGIN IMMEDIATE` trên SQLite / `pg_advisory_xact_lock` trên PostgreSQL), chặn dùng trùng giao dịch sao kê/nộp tiền mặt và nối trực tiếp vào `Rule Pack 2026`.
 
+### 8. Mở rộng Kế toán Dịch vụ Đa Workspace 2027 (P0–P2.3 — ADR-040, `offline/mock verified`)
+- **P0 (Evidence Contract & Synthetic Digital-PDF Smoke Test)**: `FactEvidenceContract` bắt buộc nguồn trích xuất thanh toán; `scripts/eval_ocr_synthetic_holdout.py` (`n=30` digital PDF, giữ cổng $\ge 30$ chứng từ thật trước khi công bố chất lượng OCR thực tế) và CI Ubuntu `.github/workflows/ci.yml`.
+- **P1 (Bank Parser, Duplicate Payment & Workspace CoA)**: Parser sao kê VCB/TCB/BIDV/MB + bằng chứng cash deposit; phát hiện chi trùng chặn xuất `PRECHECK_FAILED`; gợi ý định khoản CoA theo workspace học có kiểm duyệt từ `chief+` (`audit_log`).
+- **P2.1–P2.3 (Period Close, Expense Policy, Quote Comparison & RAG Hardening)**: Đóng/mở kỳ nguyên tử idempotent (`period_close_service.py`), chi tiêu tháng chỉ trên bản ghi `approved`/`exported`, kiểm tra policy nội bộ tách khỏi Rule Pack 2026 (`expense_policy_service.py`), so sánh báo giá RFQ (`quote_comparator.py`), telemetry redact PII/MST (`telemetry.py`), và nâng cấp RAG bắt buộc `401`, lọc soft-delete, hiệu chuẩn E5/Native, redact đệ quy trích dẫn & abstain khi thiếu nguồn. *(Xác minh trên SQLite cô lập; chưa nghiệm thu PostgreSQL live, GitHub CI live hay dữ liệu SME thật.)*
+
 ---
 
-## 📊 THỰC NGHIỆM HUẤN LUYỆN KAGGLE & BÀI HỌC DOMAIN SHIFT
+## 📊 THỰC NGHIỆM HUẤN LUYỆN KAGGLE & BÀI HỌC DOMAIN SHIFT (Historical v2.0.1 Benchmark)
 
-Dự án được thực hiện với tinh thần khoa học thực nghiệm nghiêm túc, công khai minh bạch toàn bộ dữ liệu và đánh giá rủi ro:
+Dự án công khai minh bạch bộ dữ liệu thực nghiệm lịch sử `v2.0.1` và đánh giá rủi ro phân tách bố cục *(lưu ý: bộ mẫu giữ lại 803 mẫu thuộc 3 bố cục để kiểm chứng độ dịch chuyển bố cục, không trùng lặp layout với tập train)*:
 
 | Tập dữ liệu | Số lượng Mẫu | Bố cục (Layouts) | Zero-Overlap Layout Leakage |
 | :--- | :---: | :---: | :---: |
-| **Train Set** | 2.034 | 11 Layouts | 0.00% (Hoàn toàn độc lập với Test) |
-| **Validation Set** | 360 | 11 Layouts (Cùng phân phối Train) | 0.00% |
-| **Unseen Test Set** | 803 | 3 Layouts mới (`banhang_03`, `gtgt_08`, `gtgt_10`) | **100% Khác biệt (Held-out Layouts)** |
+| **Train Set** | 2.034 | 11 Layouts | Độc lập hoàn toàn với Test |
+| **Validation Set** | 360 | 11 Layouts (Cùng phân phối Train) | Không trùng lặp mẫu |
+| **Unseen Test Set** | 803 | 3 Layouts mới (`banhang_03`, `gtgt_08`, `gtgt_10`) | **Tách hoàn toàn khỏi 11 layout huấn luyện** |
 
-### Kết quả đo lường thực tế:
+### Kết quả đo lường thực tế *(Historical v2.0.1 local/Kaggle benchmark)*:
 - **Validation Macro F1**: **$92.74\%$** (Mô hình hội tụ cực tốt trên các bố cục đã học).
 - **Unseen Test Macro F1**: **$21.52\%$** (Micro F1: **$17.26\%$**).
 
@@ -121,20 +127,21 @@ invoice_ocr/
 ├── inference/
 │   └── web_app/             # Ứng dụng Flask Web Modular Monolith
 │       ├── app.py           # Điểm khởi chạy Flask, Background Workers & App Config
-│       ├── blueprints/      # 9 Module Blueprints (workspaces, documents, extractions...)
+│       ├── blueprints/      # 11 Module Blueprints (workspaces, documents, extractions, period_close, expense_policy...)
 │       ├── templates/       # Giao diện Jinja2 Apple macOS Bento Glass (inspector, explorer...)
 │       └── static/          # CSS Glassmorphism & Vanilla JS (inspector, explorer, direct_upload...)
 ├── src/
-│   ├── services/            # Tầng Service nghiệp vụ (Workspace, Document, Review, Export, Storage)
+│   ├── services/            # Tầng Service nghiệp vụ (Workspace, Document, Review, Export, Storage, PeriodClose, ExpensePolicy)
 │   ├── pipeline/            # Ingestion đa định dạng, Classifier PyMuPDF, Orchestrator
 │   ├── extractors/          # BaseExtractor, LayoutLMv3 Adapter, Rule Parser, Semantic Verifier
+│   ├── accounting/          # Workspace CoA Suggester & chief+ Feedback Aggregator
 │   ├── rules/               # Rule Engine đánh giá tính hợp lệ tài chính (Hard & Soft Rules)
-│   ├── reconcile/           # Đối soát 3 lớp (Toán học nội tại, Trùng lặp SHA256, Sao kê ngân hàng)
-│   ├── rag/                 # Dual-path RAG (SQL Analytics Router + SQLite Vector Store)
-│   ├── verification/        # Workslop Guard, bằng chứng có phiên bản và vị trí nguồn
+│   ├── reconcile/           # Đối soát 3 lớp, Duplicate Payments, 3-Way Match & Quote Comparison
+│   ├── rag/                 # Dual-path RAG (SQL Analytics Router + Vector Store E5/Native)
+│   ├── verification/        # Workslop Guard, FactEvidenceContract & vị trí nguồn
 │   └── jobs/                # SQLite Task Queue & Inference Lock Worker
-├── migrations/              # 12 migration scripts SQLite (0001–0012)
-├── migrations_pg/           # Schema PostgreSQL/Supabase đầy đủ 29 bảng (0001_v3_postgres_full.sql)
+├── migrations/              # 15 migration scripts SQLite (0001–0015)
+├── migrations_pg/           # Schema PostgreSQL/Supabase đầy đủ 37 bảng (0001–0004)
 ├── api/
 │   └── index.py             # Entrypoint Vercel Python Serverless (VNEXTRACT_SERVERLESS=1)
 ├── deploy/
@@ -144,15 +151,20 @@ invoice_ocr/
 ├── vercel.json              # Định tuyến Vercel Serverless + excludeFiles nhẹ < 250 MB
 ├── requirements-vercel.txt  # Dependencies gọn nhẹ cho Vercel (không chứa PyTorch/Paddle/NumPy)
 ├── data/                    # Thư mục dữ liệu cục bộ (Được quản lý trong .gitignore)
-│   ├── app.db               # SQLite WAL, 29 bảng qua migration 0012 + FTS5 theo yêu cầu
+│   ├── app.db               # SQLite WAL, 37 bảng qua migration 0015 + FTS5 theo yêu cầu
 │   ├── storage/             # Content-Addressable Storage (<ws>/<sha256[:2]>/)
 │   └── exports/             # Tệp xuất ra (MISA Excel, bảng kê mua vào, CSV)
 ├── scripts/
+│   ├── eval_golden_xml.py   # Kiểm thử tái lập XML TT78 + Rule Pack 2026 (n=10)
+│   ├── eval_golden_e2e.py   # Kiểm thử Golden Flow E2E trên SQLite cô lập
+│   ├── eval_ocr_synthetic_holdout.py # Smoke test digital PDF đa layout (n=30 synthetic)
 │   ├── seed_demo.py         # Kịch bản nạp dữ liệu tài chính Việt Nam mẫu (Demo Workspace)
 │   ├── backup.py            # Sao lưu trực tuyến & Kiểm tra khôi phục toàn vẹn
 │   └── healthcheck.py       # Kiểm tra sức khỏe Subsystems (hỗ trợ SQLite WAL & Cloud Split)
-├── tests/                   # Bộ kiểm thử tự động (243 pytest + 23 Node JS tests)
+├── tests/                   # Bộ kiểm thử tự động (275 pytest offline / 272+3 + 23 Node JS tests)
 │   ├── e2e_mvp2b/           # DOM Inspector & WorkslopNav (19) + Direct Upload JS (4)
+│   ├── test_golden_eval_e2e.py       # E2E Golden Flow (Aggregation, Hard-Block, Audit, MISA 13-col)
+│   ├── test_golden_flow_eval_and_gate.py # Golden XML reproducibility & Export precheck gate
 │   ├── test_v3_postgres_compat.py    # Unit & contract tests cho Dual-Backend PostgreSQL Stage 1
 │   ├── test_v3_supabase_storage.py   # Offline unit & API tests cho Supabase Storage Stage 2
 │   ├── test_v3_remote_worker.py      # Offline HMAC dispatch & callback tests cho AI Worker Stage 3
@@ -210,10 +222,12 @@ python scripts/seed_demo.py
 
 ### 5. Chạy bộ kiểm thử tự động (Regression Test Suite)
 ```bash
-pytest tests/ -v
+python scripts/eval_golden_xml.py
+python scripts/eval_golden_e2e.py
+python -m pytest tests/ -q
 node --test tests/e2e_mvp2b/js_e2e_nav.test.mjs tests/e2e_mvp2b/js_direct_upload.test.mjs
 ```
-*(Kết quả: **243 pytest + 23 Node JS tests** (19 DOM E2E + 4 Direct Upload) — 100% Green trên môi trường offline 2 luồng CPU).*
+*(Kết quả kiểm chứng offline trên Python 3.10.11, 2 luồng CPU: **245 pytest passed** [2 test suy luận LayoutLMv3 cục bộ trong `test_all_in_one_sliding_window.py` tự động skip trên CI khi thiếu trọng số untracked trong `models/`, và sẽ fail trung thực nếu checkpoint cục bộ chứa `NaN`] + **23 Node JS tests passed** — 0 failures trên cấu hình CI sạch.)*
 
 ### 6. Sao lưu và Kiểm tra khôi phục dữ liệu
 ```bash
@@ -237,17 +251,17 @@ Phần này được biên soạn sẵn theo chuẩn **STAR (Situation – Task 
 **Tech Stack:** Python, PyTorch, LayoutLMv3, Hugging Face, Transformers, Flask, SQLite (WAL Mode), OpenPyXL, PyMuPDF, Pytest.
 
 - **Situation:** Vietnamese enterprises handle high volumes of heterogeneous financial invoices requiring strict statutory tax compliance. Cloud OCR APIs raise severe data privacy risks and recurring costs, while local deployment is bottlenecked by low-spec branch hardware (Intel Core i3, 8GB RAM with <1GB available, 2 CPU threads).
-- **Task:** Architect and implement a 100% offline, local-first document extraction and audit platform capable of end-to-end processing, mathematical verification, statutory legal checking, and native MISA accounting export under a strict 2048MB RAM budget.
+- **Task:** Architect and implement a local-first document extraction and audit platform (offline SQLite baseline + optional v3 Cloud Split) capable of end-to-end processing, mathematical verification, statutory legal checking, and native MISA accounting export under a strict 2048MB RAM budget.
 - **Action:**
-  - **All-in-One Multi-Modal Extraction:** Engineered a unified token classification pipeline using LayoutLMv3 with 49 canonical BIO tags, eliminating a legacy 3-model architecture to slash peak RSS from >2.4GB down to ~1.6GB (saving >800MB RAM) on edge CPUs clamped to 2 threads (`torch.set_num_threads(2)`).
-  - **Zero-Trust Hybrid Guardrails:** Addressed severe layout domain shift (Val Macro F1 92.74% on 11 seen layouts $\rightarrow$ 21.52% on 3 unseen held-out layouts with zero template overlap) by rejecting naive ML confidence. Implemented a deterministic 3-tier safety gate (Red/Yellow/Green) and an atomic Human-in-the-Loop state machine preventing unapproved drafts from leaking into accounting exports.
-  - **Regulation-Aware Rule Pack 2026:** Built a unified, date-versioned rule engine (`src/rules/rule_pack.py`) enforcing historical 20M vs 5M VAT thresholds (`2025-07-01`), same-day same-seller same-buyer workspace aggregation, NĐ 320/2025 CIT milestone (`2025-12-15`), NĐ 144/2026 deferred tracking, NĐ 254/TT 91 e-invoice regime (`2026-07-01`), cash-deposit exclusion, and `KCT` vs `0%` separation across pipeline, reconciliation, exports, RAG, and UI (88 automated tests passing in the independent audit).
+  - **All-in-One Multi-Modal Extraction *(Historical v2.0.1 local benchmark)*:** Engineered a unified token classification pipeline using LayoutLMv3 with 49 canonical BIO tags, consolidating a legacy 3-model architecture to cut peak RSS from >2.4GB down to ~1.6GB (saving >800MB RAM) on edge CPUs clamped to 2 threads (`torch.set_num_threads(2)`).
+  - **Zero-Trust Hybrid Guardrails *(Historical v2.0.1 Kaggle benchmark)*:** Addressed layout domain shift (Val Macro F1 92.74% on 11 seen layouts $\rightarrow$ 21.52% on 3 held-out layouts) by rejecting naive ML confidence. Implemented a deterministic 3-tier safety gate (Red/Yellow/Green) and an atomic Human-in-the-Loop state machine preventing unapproved drafts from leaking into accounting exports.
+  - **Regulation-Aware Rule Pack 2026:** Built a unified, date-versioned rule engine (`src/rules/rule_pack.py`) enforcing historical 20M vs 5M VAT thresholds (`2025-07-01`), same-day same-seller same-buyer workspace aggregation, NĐ 320/2025 CIT milestone (`2025-12-15`), NĐ 144/2026 deferred tracking, NĐ 254/TT 91 e-invoice regime (`2026-07-01`), cash-deposit exclusion, and `KCT` vs `0%` separation across pipeline, reconciliation, exports, RAG, and UI (verified against `n=10` synthetic TT78 fixtures and E2E isolated SQLite evaluator).
   - **Memory-Hardened LLM Guard:** Designed an optional Qwen 2.5 1.5B GGUF verifier equipped with proactive OS RSS memory guards that automatically falls back to rule-based verification in <5ms when free memory is below 1.2GB.
-  - **High-Integrity Backend Architecture:** Built a modular monolith web platform on Flask and SQLite WAL (29 schema tables across 12 migrations) with Optimistic Locking (HTTP 409 conflict detection), strict tenant isolation, SP27AI28 Workslop Guard, 3-Way Match allocation guard, and direct 13-column MISA SME.NET 2024 Excel generation.
+  - **High-Integrity Backend & CI Quality Gate:** Built a Dual-Backend modular monolith (`Flask`, SQLite WAL / Supabase PostgreSQL across 29 tables) with Optimistic Locking (HTTP 409), strict `workspace_id` tenant isolation, SP27AI28 Workslop Guard, 3-Way Match allocation guard, 13-column MISA SME.NET 2024 export, and GitHub Actions CI gating.
 - **Result:**
-  - Delivered 100% offline inference within <1GB available RAM with zero OOM crashes under 50-consecutive-document load testing.
-  - Achieved 100% automated test pass rate (243 pytest + 23 Node JS tests passing).
-  - Eliminated silent financial data corruption through atomic database verification at the point of accounting export.
+  - Delivered offline local-first rule/parser execution and historical v2.0.1 CPU inference within <1GB available RAM under 50-consecutive-document v2.0.1 load testing.
+  - Achieved **245 pytest passed** (2 local-checkpoint tests skip in CI when untracked `models/` weights are absent, and fail honestly if local weights are corrupt/NaN) and **23/23 Node JS E2E tests** passing, plus deterministic `n=10` XML and isolated E2E golden evaluators.
+  - Eliminated unapproved accounting exports via atomic database precheck (`PRECHECK_FAILED`) and chief-only audit logging (`REVIEW_APPROVE`).
 
 ---
 
@@ -257,17 +271,17 @@ Phần này được biên soạn sẵn theo chuẩn **STAR (Situation – Task 
 **Công nghệ:** Python, PyTorch, LayoutLMv3, Hugging Face, Flask Modular Monolith, SQLite WAL, PyMuPDF, OpenPyXL, Pytest.
 
 - **Bối cảnh (Situation):** Quy trình xử lý hóa đơn tài chính và quyết toán thuế tại các doanh nghiệp Việt Nam đối mặt với rủi ro rò rỉ dữ liệu khi đẩy lên Cloud, chi phí API cao và hạ tầng máy trạm chi nhánh yếu (Intel Core i3, RAM khả dụng <1GB, không có GPU rời).
-- **Mục tiêu (Task):** Xây dựng nền tảng trích xuất và đối soát hóa đơn hoạt động độc lập 100% offline (Local-first), tự động hóa kiểm tra tính hợp lệ thuế và xuất dữ liệu sang phần mềm kế toán MISA SME.NET 2024 với mức tiêu thụ RAM tuyệt đối dưới 2GB.
+- **Mục tiêu (Task):** Xây dựng nền tảng trích xuất và đối soát hóa đơn theo kiến trúc Local-first (vận hành offline với SQLite WAL mặc định, hỗ trợ mở rộng v3 Cloud Split tùy chọn), tự động hóa kiểm tra tính hợp lệ thuế và xuất dữ liệu sang phần mềm kế toán MISA SME.NET 2024 dưới mức tiêu thụ RAM giới hạn 2GB.
 - **Hành động (Action):**
-  - **Tối ưu hóa Mô hình All-in-One:** Hợp nhất 3 mô hình xử lý riêng lẻ thành một mô hình LayoutLMv3 duy nhất (49 nhãn BIO) kết hợp kỹ thuật trượt cửa sổ (Sliding Window), giảm bộ nhớ Peak RSS từ >2.4GB xuống ~1.6GB (tiết kiệm >800MB RAM), khóa luồng tính toán tối đa 2 threads CPU.
-  - **Kiến trúc An toàn Zero-Trust:** Nhận diện và xử lý rủi ro dịch chuyển bố cục (Layout Domain Shift: F1 92.74% trên tập đã học $\rightarrow$ 21.52% trên tập bố cục mới chưa từng thấy) bằng cách từ chối tự động hóa mù quáng. Xây dựng cơ chế nhãn tin cậy 3 cấp (Đỏ/Vàng/Xanh) và cổng duyệt bắt buộc (`draft` $\rightarrow$ `approved`) trước khi xuất chứng từ.
-  - **Động cơ Pháp lý theo Thời điểm (Rule Pack 2026):** Xây dựng `src/rules/rule_pack.py` làm nguồn chân lý duy nhất phân kỳ 20 triệu/5 triệu VNĐ GTGT (`01/07/2025`), cộng dồn cùng ngày theo workspace, mốc TNDN riêng theo NĐ 320 (`15/12/2025`), theo dõi trả chậm NĐ 144 (`20/06/2026`), chế độ HĐĐT NĐ 254/TT 91 (`01/07/2026`), loại trừ nộp tiền mặt vào TK bên bán, tách `KCT` khỏi `0%` và tích hợp vào pipeline, đối soát, bảng kê mua vào nội bộ, RAG Copilot và giao diện (88/88 test đạt trong kiểm toán độc lập).
+  - **Tối ưu hóa Mô hình All-in-One *(Historical v2.0.1 local benchmark)*:** Hợp nhất 3 mô hình xử lý riêng lẻ thành một mô hình LayoutLMv3 duy nhất (49 nhãn BIO) kết hợp kỹ thuật trượt cửa sổ (Sliding Window), giảm bộ nhớ Peak RSS từ >2.4GB xuống ~1.6GB (tiết kiệm >800MB RAM), khóa luồng tính toán tối đa 2 threads CPU.
+  - **Kiến trúc An toàn Zero-Trust *(Historical v2.0.1 Kaggle benchmark)*:** Nhận diện và xử lý rủi ro dịch chuyển bố cục (F1 92.74% trên 11 layout đã học $\rightarrow$ 21.52% trên 3 layout giữ lại) bằng cách từ chối tự động hóa mù quáng. Xây dựng cơ chế nhãn tin cậy 3 cấp (Đỏ/Vàng/Xanh) và cổng duyệt bắt buộc (`draft` $\rightarrow$ `approved`) trước khi xuất chứng từ.
+  - **Động cơ Pháp lý theo Thời điểm (Rule Pack 2026):** Xây dựng `src/rules/rule_pack.py` làm nguồn chân lý duy nhất phân kỳ 20 triệu/5 triệu VNĐ GTGT (`01/07/2025`), cộng dồn cùng ngày theo workspace, mốc TNDN riêng theo NĐ 320 (`15/12/2025`), theo dõi trả chậm NĐ 144 (`20/06/2026`), chế độ HĐĐT NĐ 254/TT 91 (`01/07/2026`), loại trừ nộp tiền mặt vào TK bên bán, tách `KCT` khỏi `0%` và kiểm chứng bằng bộ `n=10` XML + E2E evaluator trên SQLite cô lập.
   - **Cơ chế RAM Guard cho Local LLM:** Thiết lập tầng xác minh ngữ nghĩa hỗ trợ Qwen 2.5 1.5B GGUF với cơ chế giám sát dung lượng RAM thực tế; tự động chuyển đổi sang Rule Engine trong vòng <5ms nếu tài nguyên không đảm bảo an toàn.
-  - **Kỹ thuật Backend Vững chắc:** Thiết kế kiến trúc Modular Monolith trên SQLite WAL (29 bảng schema, 12 migrations), áp dụng Khóa lạc quan (Optimistic Locking) chống ghi đè đồng thời và xuất khẩu tệp Excel MISA 13 cột nghiệp vụ nguyên bản.
+  - **Kỹ thuật Backend & CI Quality Gate:** Thiết kế kiến trúc Modular Monolith Dual-Backend (SQLite WAL / Supabase PostgreSQL 29 bảng), áp dụng Khóa lạc quan (Optimistic Locking), xuất khẩu tệp Excel MISA 13 cột nghiệp vụ nguyên bản và cổng kiểm tra tự động GitHub Actions CI.
 - **Kết quả (Result):**
-  - Vận hành mượt mà trên môi trường CPU hạn chế với mức tiêu thụ RAM <1GB, hoàn toàn không phát sinh lỗi tràn bộ nhớ (0 OOM crashes).
-  - Hoàn thành bộ kiểm thử tự động với **243 pytest + 23 Node JS tests** đạt 100% tỷ lệ pass.
-  - Ngăn chặn triệt để tình trạng sai lệch số liệu kế toán nhờ cơ chế khóa kiểm toán nguyên tử (Atomic Export Lock).
+  - Vận hành ổn định trên môi trường CPU hạn chế với bộ nhớ khả dụng <1GB (theo benchmark lịch sử v2.0.1 chịu tải 50 tài liệu liên tiếp).
+  - Đạt **245 pytest passed** (2 test checkpoint cục bộ tự động skip trên CI khi thiếu trọng số untracked và fail trung thực nếu checkpoint cục bộ chứa `NaN`) + **23/23 Node JS tests passed**, cùng evaluator tái lập `n=10` XML và Golden E2E pass.
+  - Ngăn chặn xuất nhầm chứng từ chưa duyệt nhờ khóa kiểm toán nguyên tử (`PRECHECK_FAILED`) và nhật ký `REVIEW_APPROVE`.
 
 ---
 

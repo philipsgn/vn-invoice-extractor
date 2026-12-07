@@ -1,9 +1,9 @@
 {
-  "dataset": "golden_test_set_v1",
-  "version": "1.0",
+  "dataset": "golden_test_set_v2",
+  "version": "2.0",
   "source": "synthetic_tt78_golden",
   "scope": "xml_tt78_parser_and_rule_pack_fixture_proof_only",
-  "description": "Kiem tra parser XML TT78 + Rule Pack 2026 voi fixture proof; KHONG phai E2E doi soat ngan hang. Latency n=3 chi la smoke-test, khong phai SLA.",
+  "description": "Kiem tra parser XML TT78 + Rule Pack 2026 voi n=10 fixture tong hop (20M truoc 01/07/2025, 5M tu 01/07/2025, KCT, 0%, thieu ngay lap, nop tien mat vao TK ben ban, tra cham ND 144, cong don cung ngay). Latency chi la smoke-test, khong phai SLA.",
   "samples": [
     {
       "file": "01_hd_gtgt_hop_le_duoi_5tr.xml",
@@ -46,6 +46,115 @@
         "total_amount": 8800000.0
       },
       "expected_vat_non_cash_status": "WARNING"
+    },
+    {
+      "file": "04_hd_gtgt_truoc_01072025_duoi_20tr.xml",
+      "sha256": "cc4f910029fd7ce51035309681eb528c5cdd6226a2ebbf6c3f0f7563418b8e25",
+      "has_valid_non_cash_proof": false,
+      "expected_fields": {
+        "invoice_number": "0000104",
+        "seller_mst": "0102345678",
+        "invoice_date": "2025-06-15",
+        "total_amount_before_tax": 15000000.0,
+        "vat_amount": 1500000.0,
+        "total_amount": 16500000.0
+      },
+      "expected_vat_non_cash_status": "PASS",
+      "expected_rule_version": "v2013_tt219"
+    },
+    {
+      "file": "05_hd_gtgt_kct_khong_chiu_thue.xml",
+      "sha256": "5fec4bdb4ed33e01b1a957d9dc68e04da346328ca24ed91b00bcf68e2891c28d",
+      "has_valid_non_cash_proof": true,
+      "expected_fields": {
+        "invoice_number": "0000105",
+        "seller_mst": "0315678901",
+        "invoice_date": "2026-11-18",
+        "total_amount_before_tax": 12000000.0,
+        "vat_amount": 0.0,
+        "total_amount": 12000000.0
+      },
+      "expected_vat_non_cash_status": "PASS",
+      "expected_vat_treatment": "KCT"
+    },
+    {
+      "file": "06_hd_gtgt_thue_suat_0_phan_tram.xml",
+      "sha256": "6b7f479a80fb39d779428b708140646fbf77e5aca20aa31dd39b5f60828c61cc",
+      "has_valid_non_cash_proof": true,
+      "expected_fields": {
+        "invoice_number": "0000106",
+        "seller_mst": "0316789012",
+        "invoice_date": "2026-11-20",
+        "total_amount_before_tax": 20000000.0,
+        "vat_amount": 0.0,
+        "total_amount": 20000000.0
+      },
+      "expected_vat_non_cash_status": "PASS",
+      "expected_vat_treatment": "ZERO_RATE"
+    },
+    {
+      "file": "07_hd_gtgt_thieu_ngay_lap.xml",
+      "sha256": "fef9c786ce78c1a3295a673e4ca4f1dd8c508f7ce5d89bbb52c3bce702799238",
+      "has_valid_non_cash_proof": true,
+      "expected_fields": {
+        "invoice_number": "0000107",
+        "seller_mst": "0103456789",
+        "invoice_date": null,
+        "total_amount_before_tax": 6000000.0,
+        "vat_amount": 600000.0,
+        "total_amount": 6600000.0
+      },
+      "expected_vat_non_cash_status": "NEEDS_REVIEW",
+      "expected_trigger": "MISSING_DATE"
+    },
+    {
+      "file": "08_hd_gtgt_nop_tien_mat_vao_tk_ban.xml",
+      "sha256": "adaf09b9dd17d6b4d2eac277642158399846ad025a79d022b245b4c2d8df6f60",
+      "has_valid_non_cash_proof": false,
+      "is_cash_deposit_excluded": true,
+      "expected_fields": {
+        "invoice_number": "0000108",
+        "seller_mst": "0317890123",
+        "invoice_date": "2026-11-22",
+        "total_amount_before_tax": 8000000.0,
+        "vat_amount": 800000.0,
+        "total_amount": 8800000.0
+      },
+      "expected_vat_non_cash_status": "WARNING",
+      "expected_trigger": "EXCLUDED_CASH_DEPOSIT"
+    },
+    {
+      "file": "09_hd_gtgt_tra_cham_nd144.xml",
+      "sha256": "bc9c762e66c70b6f27d65a98faf95ebfe4cd6c30e4dd156fcd5179e56ca70524",
+      "has_valid_non_cash_proof": false,
+      "is_deferred_payment": true,
+      "payment_due_date": "2026-08-10",
+      "evaluation_date": "2026-07-15",
+      "expected_fields": {
+        "invoice_number": "0000109",
+        "seller_mst": "0104567890",
+        "invoice_date": "2026-07-10",
+        "total_amount_before_tax": 12000000.0,
+        "vat_amount": 1200000.0,
+        "total_amount": 13200000.0
+      },
+      "expected_vat_non_cash_status": "NEEDS_REVIEW",
+      "expected_trigger": "DEFERRED_PENDING_DUE_DATE",
+      "expected_rule_version": "v2026_nd144"
+    },
+    {
+      "file": "10_hd_gtgt_cong_don_cung_ngay_lan2.xml",
+      "sha256": "88f8822192196d5419da0105144fc064dcaca9d3fa2eccf3b91bd3f4fb617c56",
+      "has_valid_non_cash_proof": false,
+      "expected_fields": {
+        "invoice_number": "0000110",
+        "seller_mst": "0312345678",
+        "invoice_date": "2026-11-10",
+        "total_amount_before_tax": 3000000.0,
+        "vat_amount": 300000.0,
+        "total_amount": 3300000.0
+      },
+      "expected_vat_non_cash_status": "PASS"
     }
   ]
 }

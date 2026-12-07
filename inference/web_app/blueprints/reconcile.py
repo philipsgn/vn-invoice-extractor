@@ -11,6 +11,7 @@ from flask import Blueprint, request, jsonify, g
 from src.database import get_db_cursor
 from src.services.workspace_service import WorkspaceService, WorkspaceError
 from src.reconcile.bank_matcher import BankMatcher
+from src.reconcile.quote_comparator import QuoteComparator, QuoteError
 from src.reconcile.three_way_matcher import ThreeWayMatcher
 from src.rules.rule_pack import evaluate_workspace_same_day_non_cash
 
@@ -431,3 +432,66 @@ def void_three_way_link(workspace_id, link_id):
         return jsonify({"success": False, "data": None, "error": {"code": "BAD_REQUEST", "message": str(ve), "request_id": req_id}}), 400
     except Exception:
         return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể hủy liên kết 3 bên.", "request_id": req_id}}), 500
+
+
+@reconcile_bp.route("/api/v1/workspaces/<workspace_id>/quotes", methods=["POST"])
+def create_purchase_quote(workspace_id):
+    """Records a purchase quote (RFQ) within the workspace (requires accountant+)."""
+    req_id = _req_id()
+    try:
+        user_id = _current_user_id()
+        body = _parse_json_body(required=True)
+        res = QuoteComparator.add_quote(
+            workspace_id,
+            user_id,
+            rfq_code=_text_field(body, "rfq_code", required=True),
+            vendor_name=_text_field(body, "vendor_name", required=True),
+            item_name=_text_field(body, "item_name", required=True),
+            quantity=body.get("quantity", 1),
+            unit_price_vnd=body.get("unit_price_vnd"),
+            total_amount_vnd=body.get("total_amount_vnd"),
+            vendor_tax_id=_text_field(body, "vendor_tax_id"),
+            unit=_text_field(body, "unit"),
+            quote_date=_text_field(body, "quote_date"),
+            source_document_id=_text_field(body, "source_document_id") or None,
+            notes=_text_field(body, "notes"),
+            request_id=req_id,
+        )
+        return jsonify({"success": True, "data": res, "error": None, "request_id": req_id}), 201
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHORIZED", "message": str(pe), "request_id": req_id}}), 401
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we), "request_id": req_id}}), 403
+    except QuoteError as qe:
+        return jsonify({"success": False, "data": None, "error": {"code": qe.code, "message": str(qe), "request_id": req_id}}), qe.status_code
+    except ValueError as ve:
+        return jsonify({"success": False, "data": None, "error": {"code": "BAD_REQUEST", "message": str(ve), "request_id": req_id}}), 400
+    except Exception:
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể lưu báo giá.", "request_id": req_id}}), 500
+
+
+@reconcile_bp.route("/api/v1/workspaces/<workspace_id>/quotes/compare", methods=["GET"])
+def compare_purchase_quotes(workspace_id):
+    """Compares quotes for an RFQ and optionally flags invoice price variance (viewer+)."""
+    req_id = _req_id()
+    try:
+        user_id = _current_user_id()
+        WorkspaceService.enforce_access(workspace_id, user_id, "viewer")
+        rfq_code = str(request.args.get("rfq_code") or "").strip()
+        invoice_doc_id = str(request.args.get("invoice_document_id") or "").strip() or None
+        tol_raw = request.args.get("variance_tolerance_pct", "5.0")
+        res = QuoteComparator.compare_rfq(
+            workspace_id,
+            rfq_code,
+            invoice_document_id=invoice_doc_id,
+            variance_tolerance_pct=tol_raw,
+        )
+        return jsonify({"success": True, "data": res, "error": None, "request_id": req_id})
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHORIZED", "message": str(pe), "request_id": req_id}}), 401
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we), "request_id": req_id}}), 403
+    except QuoteError as qe:
+        return jsonify({"success": False, "data": None, "error": {"code": qe.code, "message": str(qe), "request_id": req_id}}), qe.status_code
+    except Exception:
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể so sánh báo giá.", "request_id": req_id}}), 500

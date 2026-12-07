@@ -150,3 +150,105 @@ class DuplicateDetector:
         if d1 and d2:
             return abs((d1 - d2).days)
         return None
+
+    @classmethod
+    def check_duplicate_payments(
+        cls,
+        workspace_id: str,
+        *,
+        bank_transaction_id: Optional[str] = None,
+        reference_no: str = "",
+        amount: Any = 0,
+        transaction_date: str = "",
+        counterpart_account: str = "",
+        description: str = "",
+    ) -> Dict[str, Any]:
+        """
+        Detects duplicate or suspicious near-duplicate bank/UNC payments strictly within `workspace_id`:
+        - FAIL (`EXACT_REFERENCE_AMOUNT`): matching non-empty `reference_no` and exact integer VND `amount`.
+        - WARNING (`NEAR_DUPLICATE_PAYMENT`): same `amount`, within <= 3 days, matching `counterpart_account` or `description`.
+        """
+        amt_vnd = int(to_decimal_vnd(amount))
+        clean_ref = str(reference_no or "").strip().upper()
+        clean_acct = str(counterpart_account or "").replace(" ", "").strip().upper()
+        clean_desc = " ".join(str(description or "").lower().split())
+
+        if amt_vnd <= 0:
+            return {
+                "rule_id": "RULE_DUP_PAY_CLEAN",
+                "rule_name": "Kiem_Tra_Chi_Trung_Thanh_Toan",
+                "category": "Deterministic",
+                "status": "PASS",
+                "match_type": None,
+                "matched_transactions": [],
+                "message": "Không phát hiện thanh toán trùng trong workspace.",
+                "details": {},
+            }
+
+        with get_db_cursor(commit=False) as cur:
+            cur.execute(
+                """
+                SELECT id, document_id, transaction_date, amount, description, reference_no, counterpart_account
+                FROM bank_transactions
+                WHERE workspace_id = ?
+                """,
+                (workspace_id,),
+            )
+            rows = [dict(r) for r in cur.fetchall()]
+
+        exact_hits: List[Dict[str, Any]] = []
+        near_hits: List[Dict[str, Any]] = []
+
+        for row in rows:
+            if bank_transaction_id and row["id"] == bank_transaction_id:
+                continue
+            row_amt = int(to_decimal_vnd(row.get("amount")))
+            if row_amt != amt_vnd:
+                continue
+
+            row_ref = str(row.get("reference_no") or "").strip().upper()
+            if clean_ref and row_ref and clean_ref == row_ref:
+                exact_hits.append(row)
+                continue
+
+            days_diff = cls._calculate_days_diff(transaction_date, row.get("transaction_date"))
+            if days_diff is not None and days_diff <= 3:
+                row_acct = str(row.get("counterpart_account") or "").replace(" ", "").strip().upper()
+                row_desc = " ".join(str(row.get("description") or "").lower().split())
+                same_acct = bool(clean_acct and row_acct and clean_acct == row_acct)
+                same_desc = bool(clean_desc and row_desc and clean_desc == row_desc)
+                if same_acct or same_desc:
+                    near_hits.append(row)
+
+        if exact_hits:
+            return {
+                "rule_id": "RULE_DUP_PAY_EXACT",
+                "rule_name": "Kiem_Tra_Chi_Trung_Thanh_Toan",
+                "category": "Deterministic",
+                "status": "FAIL",
+                "match_type": "EXACT_REFERENCE_AMOUNT",
+                "matched_transactions": exact_hits,
+                "message": f"Phát hiện chi trùng giao dịch cùng mã tham chiếu {clean_ref} và số tiền {amt_vnd:,}đ.",
+                "details": {"matched_tx_ids": [h["id"] for h in exact_hits], "match_type": "EXACT_REFERENCE_AMOUNT"},
+            }
+        if near_hits:
+            return {
+                "rule_id": "RULE_DUP_PAY_NEAR",
+                "rule_name": "Kiem_Tra_Chi_Trung_Thanh_Toan",
+                "category": "Deterministic",
+                "status": "WARNING",
+                "match_type": "NEAR_DUPLICATE_PAYMENT",
+                "matched_transactions": near_hits,
+                "message": f"Cảnh báo nghi vấn thanh toán trùng: cùng số tiền {amt_vnd:,}đ và đối tác/nội dung trong vòng 3 ngày.",
+                "details": {"matched_tx_ids": [h["id"] for h in near_hits], "match_type": "NEAR_DUPLICATE_PAYMENT"},
+            }
+        return {
+            "rule_id": "RULE_DUP_PAY_CLEAN",
+            "rule_name": "Kiem_Tra_Chi_Trung_Thanh_Toan",
+            "category": "Deterministic",
+            "status": "PASS",
+            "match_type": None,
+            "matched_transactions": [],
+            "message": "Không phát hiện thanh toán trùng trong workspace.",
+            "details": {},
+        }

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HDon>
+  <DLHDon>
+    <TTChung>
+      <PBan>2.0.1</PBan>
+      <THDon>HÓA ĐƠN GIÁ TRỊ GIA TĂNG</THDon>
+      <KHMSHDon>1</KHMSHDon>
+      <KHHDon>C25TAA</KHHDon>
+      <SHDon>0000104</SHDon>
+      <NLap>2025-06-15</NLap>
+      <DVTTe>VND</DVTTe>
+      <TGia>1</TGia>
+      <HTTToan>TM</HTTToan>
+      <MCQTCap>M1-25-00104</MCQTCap>
+    </TTChung>
+    <NDHDon>
+      <NBan>
+        <Ten>CÔNG TY TNHH THIẾT BỊ VĂN PHÒNG ĐÔNG Á</Ten>
+        <MST>0102345678</MST>
+        <DChi>18 Lý Thường Kiệt, Quận Hoàn Kiếm, TP. Hà Nội</DChi>
+      </NBan>
+      <NMua>
+        <Ten>CÔNG TY TNHH GIẢI PHÁP CÔNG NGHỆ MINH ANH</Ten>
+        <MST>0318889991</MST>
+        <DChi>48 Điện Biên Phủ, Quận Bình Thạnh, TP. Hồ Chí Minh</DChi>
+      </NMua>
+      <DSHHDVu>
+        <HHDVu>
+          <STT>1</STT>
+          <THHDVu>Máy in laser đa năng văn phòng</THHDVu>
+          <DVTinh>Chiếc</DVTinh>
+          <SLuong>3</SLuong>
+          <DGia>5000000</DGia>
+          <ThTien>15000000</ThTien>
+          <TSuat>10</TSuat>
+          <TThue>1500000</TThue>
+        </HHDVu>
+      </DSHHDVu>
+      <TToan>
+        <TgTCThue>15000000</TgTCThue>
+        <TgTThue>1500000</TgTThue>
+        <TgTTTBSo>16500000</TgTTTBSo>
+        <TTBChu>Mười sáu triệu năm trăm nghìn đồng chẵn.</TTBChu>
+      </TToan>
+    </NDHDon>
+  </DLHDon>
+</HDon>

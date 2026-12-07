@@ -96,34 +96,51 @@ class LocalInvoiceVectorStore:
         kb_id: Optional[str] = None,
         document_id: Optional[str] = None,
         chunk_type: Optional[str] = None,
-        min_similarity: float = 0.20,
+        exclude_chunk_types: Optional[List[str]] = None,
+        min_similarity: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
         """
         Tìm kiếm vector ngữ nghĩa có lọc cách ly tenant nghiêm ngặt:
-        1. Lọc bản ghi bằng SQL: WHERE workspace_id = ? [AND kb_id = ?] [AND document_id = ?]
+        1. Lọc bản ghi bằng SQL: WHERE rc.workspace_id = ? và loại bỏ tài liệu đã xóa mềm.
         2. Tải ma trận vector của workspace đó và tính dot product (cosine).
-        3. Sắp xếp điểm tương đồng giảm dần và trả về top_k kết quả.
+        3. Sắp xếp điểm tương đồng giảm dần và trả về top_k kết quả >= effective_min.
         """
         query_vec = self.embedder.embed_query(query)
+        effective_min = (
+            float(min_similarity)
+            if min_similarity is not None
+            else self.embedder.recommended_min_similarity(
+                "legal" if chunk_type == "legal_clause" else "content"
+            )
+        )
 
-        # ── 1. LỌC TRƯỚC KHI TÍNH COSINE (TENANT ISOLATION) ──
+        # ── 1. LỌC TRƯỚC KHI TÍNH COSINE (TENANT ISOLATION + SOFT DELETE GUARD) ──
         query_sql = """
-            SELECT id, workspace_id, kb_id, document_id, chunk_type,
-                   title, content, metadata_json, embedding_blob
-            FROM rag_chunks
-            WHERE workspace_id = ?
+            SELECT rc.id, rc.workspace_id, rc.kb_id, rc.document_id, rc.chunk_type,
+                   rc.title, rc.content, rc.metadata_json, rc.embedding_blob
+            FROM rag_chunks rc
+            LEFT JOIN documents d
+              ON d.id = rc.document_id AND d.workspace_id = rc.workspace_id
+            WHERE rc.workspace_id = ?
+              AND (rc.chunk_type = 'legal_clause' OR (d.id IS NOT NULL AND d.deleted_at IS NULL))
         """
         params: List[Any] = [workspace_id]
 
         if kb_id:
-            query_sql += " AND kb_id = ?"
+            query_sql += " AND rc.kb_id = ?"
             params.append(kb_id)
         if document_id:
-            query_sql += " AND document_id = ?"
+            query_sql += " AND rc.document_id = ?"
             params.append(document_id)
         if chunk_type:
-            query_sql += " AND chunk_type = ?"
+            query_sql += " AND rc.chunk_type = ?"
             params.append(chunk_type)
+        if exclude_chunk_types:
+            clean_excluded = [str(ct).strip() for ct in exclude_chunk_types if str(ct).strip()]
+            if clean_excluded:
+                ph = ",".join(["?"] * len(clean_excluded))
+                query_sql += f" AND rc.chunk_type NOT IN ({ph})"
+                params.extend(clean_excluded)
 
         with get_db_cursor(commit=False) as cur:
             cur.execute(query_sql, tuple(params))
@@ -161,7 +178,7 @@ class LocalInvoiceVectorStore:
 
         results = []
         for idx, score in indexed_scores:
-            if score < min_similarity and len(results) >= 1:
+            if score < effective_min:
                 break
             r = valid_rows[idx]
             meta = {}
