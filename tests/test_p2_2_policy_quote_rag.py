@@ -674,5 +674,19 @@ def test_p1_p2_ui_panels_and_github_pages_render():
     assert "sec-coa-policy" in r_insp.get_data(as_text=True)
 
     gh_html = (PROJECT_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
-    assert "37 bảng" in gh_html
-    assert "v3.0" in gh_html
+    assert "VNExtract" in gh_html
+    assert "MISA SME.NET 2024" in gh_html
+    assert "Đa doanh nghiệp" in gh_html
+    for forbidden in (
+        "v2.0",
+        "v3.0",
+        "api/index.py",
+        "hf_space_app.py",
+        "SQLite",
+        "PostgreSQL",
+        "Pytest",
+        "begin_write_lock",
+        "VNEXTRACT_AUTO_SEED",
+        "37 bảng",
+    ):
+        assert forbidden not in gh_html
