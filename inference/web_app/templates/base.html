@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}VNExtract · Nền tảng Dữ liệu &amp; Kế toán Doanh nghiệp{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/css/design_system.css" />
   {% block extra_css %}{% endblock %}
 </head>
@@ -81,7 +82,7 @@
         </svg>
       </button>
 
-      <button onclick="openSettingsModal()" id="header-user-avatar" style="width:30px; height:30px; border-radius:50%; background:var(--primary-color); color:#fff; font-size:0.72rem; font-weight:700; display:flex; align-items:center; justify-content:center; user-select:none; border:none; cursor:pointer;" title="{{ current_user.full_name|default('Kế toán viên') }} ({{ current_user.role_label|default('Kế toán') }})">
+      <button onclick="openSettingsModal()" id="header-user-avatar" style="width:30px; height:30px; border-radius:50%; background:var(--primary-color); color:#fff; font-size:0.72rem; font-weight:500; display:flex; align-items:center; justify-content:center; user-select:none; border:none; cursor:pointer;" title="{{ current_user.full_name|default('Kế toán viên') }} ({{ current_user.role_label|default('Kế toán') }})">
         {{ current_user.initials|default('KT') }}
       </button>
     </div>
@@ -354,7 +355,7 @@
         </div>
 
         <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; background:var(--bg-canvas); border:1px solid var(--border-color); border-radius:var(--radius-md); margin-bottom:16px;">
-          <code id="display-workspace-invite" style="font-family:'JetBrains Mono', monospace; font-size:0.95rem; font-weight:700; color:var(--primary-color); letter-spacing:0.06em; flex:1;">
+          <code id="display-workspace-invite" style="font-family:var(--font-sans); font-variant-numeric:tabular-nums; font-size:0.95rem; font-weight:500; color:var(--primary-color); letter-spacing:0.06em; flex:1;">
             {{ workspace.invite_code|default('INVITE-A12D0362') if workspace else '--' }}
           </code>
           <button type="button" class="btn btn-sm" onclick="copyInviteCode()" style="font-size:0.74rem; padding:4px 10px;">

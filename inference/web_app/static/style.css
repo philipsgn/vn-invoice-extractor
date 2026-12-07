@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════
    VN Invoice Extractor — Premium Dark Theme CSS
    ═══════════════════════════════════════════════════ */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600&display=swap');
 
 :root {
   --bg:       #060b14;
@@ -19,8 +19,8 @@
   --text:     #e2e8f0;
   --text2:    #94a3b8;
   --muted:    #475569;
-  --mono:     'JetBrains Mono', monospace;
-  --sans:     'Inter', sans-serif;
+  --mono:     'Be Vietnam Pro', ui-sans-serif, system-ui, sans-serif;
+  --sans:     'Be Vietnam Pro', ui-sans-serif, system-ui, sans-serif;
   --radius:   14px;
   --radius-sm:8px;
   --shadow:   0 8px 32px rgba(0,0,0,0.4);

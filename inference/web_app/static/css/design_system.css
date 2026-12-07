@@ -1,36 +1,36 @@
 /**
- * design_system.css — VNExtract Minimalist Master-Detail Design System
- * Palette: Warm Cream (#FAF8F5) + Soft Ivory (#FFFFFF) + Emerald Mint (#0D9488)
- * Aesthetic: Minimalist, Luxurious, Accountant-friendly, 100% Monochrome Stroke Icons.
+ * design_system.css — VNExtract Minimalist Warm-Paper Design System
+ * Palette: Warm Paper (#F7F6F2) + Crisp Surface (#FFFFFF) + Deep Emerald (#087F70)
+ * Typography: Single Typeface (Be Vietnam Pro) with tabular numerals.
  */
 
 :root {
   --header-height: 54px;
 
-  /* Clean Workplace Neutral Surfaces */
-  --bg-canvas: #F8F8F7;
+  /* Editorial Warm-Paper Surfaces (synced with GitHub Pages) */
+  --bg-canvas: #F7F6F2;
   --bg-surface: #FFFFFF;
   --bg-primary: #FFFFFF;
-  --bg-secondary: #F3F3F1;
-  --bg-tertiary: #EAEAE7;
-  --bg-subtle: #F3F3F1;
-  --bg-hover: #EAEAE7;
+  --bg-secondary: #F1F0EA;
+  --bg-tertiary: #E7E6DF;
+  --bg-subtle: #F1F0EA;
+  --bg-hover: #EAE8E1;
 
   /* Crisp Hairline Borders */
-  --border-color: #E7E5E4;
-  --border-subtle: #EDEDEB;
-  --border-strong: #D6D3D1;
+  --border-color: #D9DCD4;
+  --border-subtle: #E6E7E0;
+  --border-strong: #C5C9BF;
 
-  /* Warm Charcoal Typography */
-  --text-primary: #1C1917;
-  --text-secondary: #57534E;
-  --text-muted: #8A847C;
+  /* Editorial Ink Typography */
+  --text-primary: #20241F;
+  --text-secondary: #5F665E;
+  --text-muted: #858A82;
 
-  /* Emerald Mint Primary Accent */
-  --primary-color: #0D9488;
-  --primary-hover: #0F766E;
-  --primary-subtle: #E6F4F1;
-  --primary-border: #99E6D8;
+  /* Emerald Teal Primary Accent */
+  --primary-color: #087F70;
+  --primary-hover: #075F55;
+  --primary-subtle: #EAF4F2;
+  --primary-border: #B3DCD5;
 
   /* Semantic Accounting Status Colors */
   --color-success: #059669;
@@ -39,20 +39,21 @@
   --color-warning-bg: #FFFBEB;
   --color-danger: #DC2626;
   --color-danger-bg: #FEF2F2;
-  --color-info: #0D9488;
+  --color-info: #087F70;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
   --radius-pill: 9999px;
 
-  --font-sans: "Be Vietnam Pro", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "JetBrains Mono", "SF Mono", monospace;
+  --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-editorial: var(--font-sans);
 
-  --shadow-sm: 0 1px 3px rgba(28, 25, 23, 0.04);
-  --shadow-md: 0 6px 18px rgba(28, 25, 23, 0.05);
-  --shadow-lg: 0 14px 36px rgba(28, 25, 23, 0.09);
+  --shadow-sm: 0 1px 2px rgba(32, 36, 31, 0.03);
+  --shadow-md: 0 4px 12px rgba(32, 36, 31, 0.05);
+  --shadow-lg: 0 10px 26px rgba(32, 36, 31, 0.08);
 }
 
 [data-theme="dark"] {
@@ -96,9 +97,17 @@ html, body {
   height: 100vh;
   overflow: hidden;
   font-family: var(--font-sans);
+  font-weight: 400;
   background: var(--bg-canvas);
   color: var(--text-primary);
   line-height: 1.5;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+:is(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
 }
 
 /* ── 1. MASTER APP SHELL ── */
@@ -133,14 +142,14 @@ html, body {
 }
 
 .app-logo {
-  font-size: 0.86rem;
-  font-weight: 700;
+  font-size: 0.88rem;
+  font-weight: 600;
   color: var(--text-primary);
   text-decoration: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  letter-spacing: -0.2px;
+  letter-spacing: -0.02em;
   flex-shrink: 0;
 }
 
@@ -186,7 +195,7 @@ html, body {
 .breadcrumb-active,
 .breadcrumb-item-active {
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -283,7 +292,7 @@ html, body {
   align-items: center;
   gap: 5px;
   font-size: 0.68rem;
-  font-weight: 700;
+  font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -310,7 +319,7 @@ html, body {
 
 .sidebar-heading {
   font-size: 0.68rem;
-  font-weight: 700;
+  font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--text-muted);
@@ -324,7 +333,7 @@ html, body {
   padding: 7px 10px;
   border-radius: var(--radius-md);
   font-size: 0.8rem;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--text-secondary);
   text-decoration: none;
   cursor: pointer;
@@ -340,7 +349,7 @@ html, body {
 .sidebar-nav-item.active {
   background: var(--primary-subtle);
   color: var(--primary-color);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .sidebar-nav-left {
@@ -358,8 +367,9 @@ html, body {
 
 .nav-badge {
   font-size: 0.7rem;
-  font-weight: 600;
+  font-weight: 500;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   background: var(--bg-subtle);
   color: var(--text-secondary);
   padding: 1px 6px;
@@ -406,7 +416,7 @@ html, body {
   padding: 3px 9px;
   border-radius: var(--radius-pill);
   font-size: 0.72rem;
-  font-weight: 600;
+  font-weight: 500;
   background: var(--bg-secondary);
   color: var(--text-secondary);
   border: 1px solid var(--border-color);
@@ -446,7 +456,7 @@ html, body {
   border-radius: var(--radius-md);
   padding: 5px 28px 5px 10px;
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-primary);
   font-family: var(--font-sans);
   cursor: pointer;
@@ -468,7 +478,7 @@ html, body {
   padding: 0 14px;
   border-radius: var(--radius-md);
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
   font-family: var(--font-sans);
   border: 1px solid var(--border-color);
   background: var(--bg-surface);
@@ -573,7 +583,7 @@ html, body {
   background: var(--bg-subtle);
   padding: 8px 12px;
   font-size: 0.72rem;
-  font-weight: 600;
+  font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.4px;
   color: var(--text-secondary);
@@ -586,6 +596,7 @@ html, body {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .data-table tr.table-row-hover:hover {
@@ -640,8 +651,9 @@ html, body {
   padding: 2px 7px;
   border-radius: var(--radius-sm);
   font-size: 0.68rem;
-  font-weight: 600;
+  font-weight: 500;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.3px;
   text-transform: uppercase;
   background: var(--bg-subtle);
@@ -814,7 +826,7 @@ html, body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.font-mono { font-family: var(--font-mono); }
+.font-mono, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .text-right { text-align: right; }
 .text-center { text-align: center; }
 .text-muted { color: var(--text-muted); }
@@ -880,7 +892,7 @@ html, body {
 .folder-tree-row.active {
   background: var(--primary-subtle);
   color: var(--primary-color);
-  font-weight: 600;
+  font-weight: 500;
 }
 .folder-add-sub-btn {
   opacity: 0;
@@ -927,7 +939,7 @@ html, body {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-primary);
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s;
@@ -991,8 +1003,9 @@ html, body {
 }
 .kpi-value {
   font-size: clamp(1.02rem, 1.35vw, 1.22rem);
-  font-weight: 700;
+  font-weight: 500;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -1032,7 +1045,7 @@ html, body {
   background: var(--bg-surface);
   color: var(--text-secondary);
   font-size: 0.76rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.15s;
 }
@@ -1106,7 +1119,7 @@ tr.table-row-hover:focus-within .row-hover-extra {
   padding: 2px 7px;
   border-radius: var(--radius-pill);
   font-size: 0.68rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.35;
   white-space: nowrap;
 }
@@ -1127,7 +1140,7 @@ tr.table-row-hover:focus-within .row-hover-extra {
   padding: 2px 9px;
   border-radius: var(--radius-pill);
   font-size: 0.72rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 .verdict-supported    { background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; }
 .verdict-contradicted { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
@@ -1180,13 +1193,13 @@ tr.table-row-hover:focus-within .row-hover-extra {
 }
 
 
-/* ══ CLEAN WORKPLACE (HUDDLY / CLAUDE) + MICRO-3D TOKENS ══ */
+/* ══ CLEAN EDITORIAL WORKPLACE + MICRO-3D TOKENS ══ */
 :root {
-  --font-editorial: 'Be Vietnam Pro', 'Inter', system-ui, sans-serif;
+  --font-editorial: var(--font-sans);
 }
 
 body, h1, h2, h3, .editorial-title {
-  font-family: 'Be Vietnam Pro', 'Inter', system-ui, sans-serif;
+  font-family: var(--font-sans);
 }
 
 .editorial-title-wrap {
@@ -1198,38 +1211,38 @@ body, h1, h2, h3, .editorial-title {
 
 .editorial-title {
   font-family: var(--font-editorial);
-  font-size: 1.65rem;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  font-size: 1.7rem;
+  font-weight: 300;
+  letter-spacing: -0.03em;
   line-height: 1.25;
   color: var(--text-primary);
   margin: 0;
 }
 
 .btn-workplace-dark {
-  background: #111827;
+  background: #20241F;
   color: #ffffff;
-  border: 1px solid #111827;
+  border: 1px solid #20241F;
   border-radius: 999px;
   font-weight: 500;
 }
 
 .btn-workplace-dark:hover {
-  background: #1f2937;
-  border-color: #1f2937;
+  background: #2F352E;
+  border-color: #2F352E;
   color: #ffffff;
 }
 
 [data-theme="dark"] .btn-workplace-dark {
   background: #f9fafb;
-  color: #111827;
+  color: #20241F;
   border-color: #f9fafb;
 }
 
 [data-theme="dark"] .btn-workplace-dark:hover {
   background: #e5e7eb;
   border-color: #e5e7eb;
-  color: #111827;
+  color: #20241F;
 }
 
 .editorial-seal {
@@ -1237,8 +1250,9 @@ body, h1, h2, h3, .editorial-title {
   align-items: center;
   gap: 6px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 0.68rem;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--primary-color);
@@ -1333,8 +1347,9 @@ body, h1, h2, h3, .editorial-title {
 
 .inline-metric-val {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 1.05rem;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--text-primary);
 }
 

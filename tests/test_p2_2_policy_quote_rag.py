@@ -677,16 +677,29 @@ def test_p1_p2_ui_panels_and_github_pages_render():
     assert "VNExtract" in gh_html
     assert "MISA SME.NET 2024" in gh_html
     assert "Đa doanh nghiệp" in gh_html
+    assert "https://vn-invoice-extractor.vercel.app/login" in gh_html
+    assert "Be+Vietnam+Pro" in gh_html
     for forbidden in (
         "v2.0",
         "v3.0",
         "api/index.py",
         "hf_space_app.py",
+        "hf.space",
         "SQLite",
         "PostgreSQL",
         "Pytest",
         "begin_write_lock",
         "VNEXTRACT_AUTO_SEED",
         "37 bảng",
+        "Lora",
+        "JetBrains+Mono",
     ):
         assert forbidden not in gh_html
+
+    r_login = client.get("/login")
+    assert r_login.status_code == 200
+    login_html = r_login.get_data(as_text=True)
+    assert "Be+Vietnam+Pro" in login_html
+    assert "https://philipsgn.github.io/vn-invoice-extractor/" in login_html
+    for forbidden_login in ("Supabase", "ZeroGPU", "ProMax", "family=Inter"):
+        assert forbidden_login not in login_html
