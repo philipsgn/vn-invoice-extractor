@@ -38,7 +38,7 @@ except Exception:
     get_db_cursor = None  # type: ignore[assignment]
 
 try:
-    from src.services.storage import is_supabase_storage_enabled
+    from src.services.storage import is_supabase_storage as is_supabase_storage_enabled
 except Exception:
     def is_supabase_storage_enabled() -> bool:
         return False

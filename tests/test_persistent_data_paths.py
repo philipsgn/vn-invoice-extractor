@@ -3,6 +3,17 @@ import pytest
 import src.data_paths as data_paths
 
 
+def test_healthcheck_detects_configured_supabase_storage(monkeypatch):
+    import scripts.healthcheck as healthcheck
+
+    # Check configuration detection without making any Storage or database request.
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "synthetic-test-key")
+    assert healthcheck.is_supabase_storage_enabled() is True
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY")
+    assert healthcheck.is_supabase_storage_enabled() is False
+
+
 def _set_paths(monkeypatch, tmp_path):
     root = tmp_path / "mounted-data"
     monkeypatch.setattr(data_paths, "DATA_DIR", root)

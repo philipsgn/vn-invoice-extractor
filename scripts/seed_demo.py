@@ -44,9 +44,10 @@ def _upsert_demo_accounts(cur):
         """, (user_id, email, AuthService.hash_password(password), full_name, role))
 
     cur.execute("""
-        INSERT OR IGNORE INTO workspaces (id, name, slug, description, owner_id)
+        INSERT INTO workspaces (id, name, slug, description, owner_id)
         VALUES ('ws_default', 'Q4 Financial Audits', 'q4-financial-audits',
                 'Không gian kiểm toán hóa đơn GTGT chuẩn hóa Phase 2', 'usr_admin_default')
+        ON CONFLICT(id) DO NOTHING
     """)
     for member_id, user_id, role in (
         ("mem_default", "usr_admin_default", "admin"),
