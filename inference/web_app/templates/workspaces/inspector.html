@@ -484,6 +484,56 @@
         </div>
       </div>
     </div>
+
+    <!-- SECTION 5: ĐỊNH KHOẢN COA & CHÍNH SÁCH CHI TIÊU NỘI BỘ (P1.3 & P2.2a) -->
+    <div class="bento-section" id="sec-coa-policy">
+      <div class="bento-section-header" onclick="toggleSection('sec-coa-policy')">
+        <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.86rem; color:var(--text-primary);">
+          <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          <span>5. Định khoản CoA &amp; Chính sách Nội bộ</span>
+        </div>
+        <span class="badge" id="coa-status-pill">Đang tải</span>
+      </div>
+      <div class="bento-section-body" style="display:flex; flex-direction:column; gap:12px; font-size:0.78rem;">
+        <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-canvas); display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <span style="font-weight:700; color:var(--text-primary);">Gợi ý Định khoản Nợ / Có (Workspace CoA)</span>
+            <span class="font-mono" id="coa-reason-text" style="font-size:0.72rem; color:var(--text-muted);">--</span>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr 1.2fr; gap:8px;">
+            <div>
+              <label for="coa-debit-inp" style="display:block; font-size:0.7rem; color:var(--text-muted); margin-bottom:3px;">TK Nợ</label>
+              <input id="coa-debit-inp" class="form-control font-mono" style="width:100%; height:32px; font-weight:700;" placeholder="6421" />
+            </div>
+            <div>
+              <label for="coa-credit-inp" style="display:block; font-size:0.7rem; color:var(--text-muted); margin-bottom:3px;">TK Có</label>
+              <input id="coa-credit-inp" class="form-control font-mono" style="width:100%; height:32px; font-weight:700;" placeholder="1121" />
+            </div>
+            <div>
+              <label for="coa-keyword-inp" style="display:block; font-size:0.7rem; color:var(--text-muted); margin-bottom:3px;">Từ khóa mặt hàng</label>
+              <input id="coa-keyword-inp" class="form-control" style="width:100%; height:32px;" placeholder="Tùy chọn" />
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-approve-coa-rule">
+              <span>Duyệt quy tắc NCC (Chief+)</span>
+            </button>
+            <span id="coa-approve-feedback" style="font-size:0.74rem; color:var(--text-secondary);"></span>
+          </div>
+        </div>
+
+        <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-canvas); display:flex; flex-direction:column; gap:6px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span style="font-weight:700; color:var(--text-primary);">Chính sách Chi tiêu Nội bộ</span>
+            <span class="badge" id="ep-status-pill">Đang kiểm tra</span>
+          </div>
+          <div style="font-size:0.72rem; color:var(--text-muted);">
+            Tầng kiểm soát nội bộ — Không ghi đè Rule Pack 2026 pháp lý.
+          </div>
+          <div id="ep-violations-list" style="display:flex; flex-direction:column; gap:4px; color:var(--text-secondary);"></div>
+        </div>
+      </div>
+    </div>
     </div><!-- /#invoice-inspector-panel -->
 
   </aside>
@@ -524,5 +574,126 @@
       window.initSplitter('inspector-main-splitter', 'inspector-canvas-pane', 'inspector-data-pane');
     }
   });
+
+  (function initCoaAndPolicyPanel() {
+    const wsId = window.INSPECTOR_WS_ID;
+    const docId = window.INSPECTOR_DOC_ID;
+    if (!wsId || !docId) return;
+
+    function setPillStyle(el, label, kind) {
+      if (!el) return;
+      el.textContent = label;
+      el.className = 'badge' + (kind === 'ok' ? ' badge-success' : kind === 'warn' ? ' badge-warning' : kind === 'err' ? ' badge-danger' : '');
+    }
+
+    async function loadCoaSuggestion() {
+      const pill = document.getElementById('coa-status-pill');
+      const reasonEl = document.getElementById('coa-reason-text');
+      try {
+        const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(wsId)}/documents/${encodeURIComponent(docId)}/accounting-suggestion`);
+        const json = await res.json();
+        const sug = json && json.success && json.data ? json.data.suggestion : null;
+        if (!sug) {
+          setPillStyle(pill, 'ABSTAIN', 'warn');
+          if (reasonEl) reasonEl.textContent = 'Chưa có đề xuất CoA';
+          return;
+        }
+        const status = String(sug.status || 'ABSTAIN');
+        setPillStyle(pill, status, status === 'SUGGESTED' ? 'ok' : 'warn');
+        if (reasonEl) reasonEl.textContent = String(sug.reason_code || '--');
+        if (sug.debit_account) document.getElementById('coa-debit-inp').value = String(sug.debit_account);
+        if (sug.credit_account) document.getElementById('coa-credit-inp').value = String(sug.credit_account);
+      } catch (e) {
+        setPillStyle(pill, 'Lỗi tải', 'err');
+      }
+    }
+
+    async function loadExpensePolicyCheck() {
+      const pill = document.getElementById('ep-status-pill');
+      const list = document.getElementById('ep-violations-list');
+      try {
+        const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(wsId)}/documents/${encodeURIComponent(docId)}/expense-policy-check`);
+        const json = await res.json();
+        if (!json || !json.success || !json.data) {
+          setPillStyle(pill, 'Không tải được', 'warn');
+          return;
+        }
+        const d = json.data;
+        const st = String(d.status || 'NO_ACTIVE_POLICY');
+        const kind = st === 'PASS' || st === 'NO_ACTIVE_POLICY' ? 'ok' : st === 'POLICY_DISALLOWED' ? 'err' : 'warn';
+        setPillStyle(pill, st, kind);
+        if (!list) return;
+        list.innerHTML = '';
+        const violations = Array.isArray(d.violations) ? d.violations : [];
+        if (violations.length === 0) {
+          const okDiv = document.createElement('div');
+          okDiv.textContent = st === 'NO_ACTIVE_POLICY'
+            ? 'Workspace chưa cấu hình quy định chi tiêu nội bộ.'
+            : 'Chứng từ đạt quy định chi tiêu nội bộ.';
+          list.appendChild(okDiv);
+          return;
+        }
+        violations.forEach(v => {
+          const row = document.createElement('div');
+          row.style.cssText = 'padding:6px 8px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-surface);';
+          row.textContent = `[${v.policy_code || ''}] ${v.reason || ''}`;
+          list.appendChild(row);
+        });
+      } catch (e) {
+        setPillStyle(pill, 'Lỗi tải', 'err');
+      }
+    }
+
+    const approveBtn = document.getElementById('btn-approve-coa-rule');
+    if (approveBtn) {
+      approveBtn.addEventListener('click', async () => {
+        const feedback = document.getElementById('coa-approve-feedback');
+        const debit = (document.getElementById('coa-debit-inp').value || '').trim();
+        const credit = (document.getElementById('coa-credit-inp').value || '').trim();
+        const keyword = (document.getElementById('coa-keyword-inp').value || '').trim();
+        const mstEl = document.getElementById('disp-seller-tax');
+        const vendorTaxId = mstEl ? String(mstEl.value || '').trim() : '';
+
+        if (!debit || !credit) {
+          if (feedback) feedback.textContent = 'Nhập đủ TK Nợ và TK Có.';
+          return;
+        }
+        try {
+          const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(wsId)}/accounting-rules/approve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              vendor_tax_id: vendorTaxId,
+              item_keyword: keyword,
+              debit_account: debit,
+              credit_account: credit
+            })
+          });
+          const json = await res.json();
+          if (json && json.success) {
+            if (feedback) {
+              feedback.style.color = 'var(--color-success)';
+              feedback.textContent = `Đã duyệt quy tắc ${debit}/${credit}.`;
+            }
+          } else {
+            if (feedback) {
+              feedback.style.color = 'var(--color-danger)';
+              feedback.textContent = (json && json.error && json.error.message) || 'Không đủ quyền duyệt (yêu cầu Chief+).';
+            }
+          }
+        } catch (err) {
+          if (feedback) {
+            feedback.style.color = 'var(--color-danger)';
+            feedback.textContent = 'Lỗi kết nối máy chủ.';
+          }
+        }
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      loadCoaSuggestion();
+      loadExpensePolicyCheck();
+    });
+  })();
 </script>
 {% endblock %}

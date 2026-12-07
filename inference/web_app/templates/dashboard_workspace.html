@@ -225,6 +225,74 @@
     </div>
   </div>
 
+  <!-- P2.1 & P2.2 GOVERNANCE PANELS: PERIOD-CLOSE COPILOT & EXPENSE POLICIES -->
+  <div id="p2-governance-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-bottom:20px;">
+    <!-- Card 1: Period Close -->
+    <div class="bento-card" style="display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div>
+          <h2 style="font-size:0.96rem; font-weight:700; color:var(--text-primary); margin:0 0 2px 0;">Khóa kỳ Kế toán (Period-Close)</h2>
+          <p style="font-size:0.76rem; color:var(--text-muted); margin:0;">Kiểm tra checklist nguyên tử trước khi đóng sổ và lưu snapshot SHA-256</p>
+        </div>
+        <span class="badge font-mono" id="dash-pc-status">--</span>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.78rem;">
+        <label for="dash-pc-period" style="color:var(--text-secondary); font-weight:600;">Kỳ (YYYY-MM):</label>
+        <input id="dash-pc-period" class="form-control font-mono" style="width:110px; height:32px;" placeholder="2026-12" />
+        <button type="button" class="btn btn-sm" onclick="loadPeriodChecklist()">Kiểm tra Checklist</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="closeAccountingPeriod()">Khóa kỳ (Chief+)</button>
+        <button type="button" class="btn btn-sm" onclick="reopenAccountingPeriod()">Mở lại kỳ</button>
+      </div>
+
+      <div id="dash-pc-checklist-box" style="font-size:0.78rem; padding:10px 12px; border-radius:var(--radius-md); background:var(--bg-canvas); border:1px solid var(--border-subtle); color:var(--text-secondary);">
+        Chọn kỳ kế toán và nhấn "Kiểm tra Checklist".
+      </div>
+    </div>
+
+    <!-- Card 2: Expense Policies -->
+    <div class="bento-card" style="display:flex; flex-direction:column; gap:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div>
+          <h2 style="font-size:0.96rem; font-weight:700; color:var(--text-primary); margin:0 0 2px 0;">Chính sách Chi tiêu Nội bộ</h2>
+          <p style="font-size:0.76rem; color:var(--text-muted); margin:0;">Tách biệt hoàn toàn khỏi Rule Pack 2026 pháp lý (Chief+ quản trị)</p>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1.2fr 1fr 1fr 1fr; gap:6px; font-size:0.74rem;">
+        <input id="dash-ep-code" class="form-control font-mono" style="height:30px;" placeholder="Mã (CAP_TK)" />
+        <input id="dash-ep-name" class="form-control" style="height:30px;" placeholder="Tên quy định" />
+        <input id="dash-ep-kw" class="form-control" style="height:30px;" placeholder="Từ khóa" />
+        <input id="dash-ep-max" type="number" min="0" class="form-control font-mono" style="height:30px;" placeholder="Hạn mức VNĐ" />
+        <select id="dash-ep-action" class="form-control" style="height:30px;">
+          <option value="require_chief_approval">Yêu cầu Chief</option>
+          <option value="warn">Cảnh báo</option>
+          <option value="disallow">Cấm chi</option>
+        </select>
+      </div>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+        <button type="button" class="btn btn-sm btn-primary" onclick="upsertExpensePolicy()">Lưu Quy định (Chief+)</button>
+        <span id="dash-ep-feedback" style="font-size:0.74rem; color:var(--text-secondary);"></span>
+      </div>
+
+      <div style="max-height:150px; overflow-y:auto; border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
+        <table class="data-table" style="width:100%; font-size:0.74rem;">
+          <thead>
+            <tr>
+              <th>Mã</th>
+              <th>Từ khóa</th>
+              <th style="text-align:right;">Hạn mức</th>
+              <th>Hành động</th>
+            </tr>
+          </thead>
+          <tbody id="dash-ep-tbody">
+            <tr><td colspan="4" style="text-align:center; padding:12px; color:var(--text-muted);">Đang tải...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
 </div>
 
 <script id="dashboard-metrics-data" type="application/json">
@@ -234,4 +302,187 @@
 
 {% block extra_js %}
 <script src="/static/js/charts.js"></script>
+<script>
+  const DASH_WS_ID = {{ workspace.id | tojson }};
+
+  (function initPeriodDefault() {
+    const inp = document.getElementById('dash-pc-period');
+    if (inp && !inp.value) {
+      const now = new Date();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      inp.value = `${now.getFullYear()}-${m}`;
+    }
+  })();
+
+  async function loadPeriodChecklist() {
+    const periodKey = (document.getElementById('dash-pc-period').value || '').trim();
+    const box = document.getElementById('dash-pc-checklist-box');
+    const stBadge = document.getElementById('dash-pc-status');
+    try {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(DASH_WS_ID)}/periods/${encodeURIComponent(periodKey)}/checklist`);
+      const json = await res.json();
+      if (!json || !json.success || !json.data) {
+        box.textContent = (json && json.error && json.error.message) || 'Không thể tải checklist.';
+        return;
+      }
+      const d = json.data;
+      stBadge.textContent = String(d.period_status || 'open').toUpperCase();
+      box.innerHTML = '';
+      const head = document.createElement('div');
+      head.style.fontWeight = '700';
+      head.style.color = d.can_close ? 'var(--color-success)' : 'var(--color-warning)';
+      head.textContent = `Kỳ ${d.period_key} · ${d.total_documents} chứng từ · Chặn: ${d.blocking_count} · Lưu ý: ${d.warning_count}`;
+      box.appendChild(head);
+      (d.items || []).slice(0, 5).forEach(it => {
+        const line = document.createElement('div');
+        line.style.marginTop = '4px';
+        line.textContent = `[${it.severity}] ${it.message}`;
+        box.appendChild(line);
+      });
+    } catch (e) {
+      box.textContent = 'Lỗi kết nối khi tải checklist.';
+    }
+  }
+
+  async function closeAccountingPeriod() {
+    const periodKey = (document.getElementById('dash-pc-period').value || '').trim();
+    const box = document.getElementById('dash-pc-checklist-box');
+    try {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(DASH_WS_ID)}/periods/${encodeURIComponent(periodKey)}/close`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idempotency_key: `ui-${periodKey}-${Date.now()}` })
+      });
+      const json = await res.json();
+      if (json && json.success && json.data) {
+        await loadPeriodChecklist();
+        const note = document.createElement('div');
+        note.style.cssText = 'margin-top:6px; font-weight:600; color:var(--color-success);';
+        note.textContent = `Đã khóa kỳ (Snapshot: ${String(json.data.snapshot_hash || '').slice(0, 12)}...)`;
+        box.appendChild(note);
+      } else {
+        box.textContent = (json && json.error && json.error.message) || 'Không thể khóa kỳ.';
+      }
+    } catch (e) {
+      box.textContent = 'Lỗi kết nối khi khóa kỳ.';
+    }
+  }
+
+  async function reopenAccountingPeriod() {
+    const periodKey = (document.getElementById('dash-pc-period').value || '').trim();
+    const reason = window.prompt('Nhập lý do mở lại kỳ kế toán:');
+    if (!reason || !reason.trim()) return;
+    const box = document.getElementById('dash-pc-checklist-box');
+    try {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(DASH_WS_ID)}/periods/${encodeURIComponent(periodKey)}/reopen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reason.trim() })
+      });
+      const json = await res.json();
+      if (json && json.success) {
+        await loadPeriodChecklist();
+      } else {
+        box.textContent = (json && json.error && json.error.message) || 'Không thể mở lại kỳ.';
+      }
+    } catch (e) {
+      box.textContent = 'Lỗi kết nối khi mở lại kỳ.';
+    }
+  }
+
+  async function loadExpensePolicies() {
+    const tbody = document.getElementById('dash-ep-tbody');
+    if (!tbody) return;
+    try {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(DASH_WS_ID)}/expense-policies`);
+      const json = await res.json();
+      const items = json && json.success && json.data ? (json.data.items || []) : [];
+      tbody.innerHTML = '';
+      if (items.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 4;
+        td.style.cssText = 'text-align:center; padding:12px; color:var(--text-muted);';
+        td.textContent = 'Chưa có quy định chi tiêu nội bộ.';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+      items.forEach(p => {
+        const tr = document.createElement('tr');
+        const tdCode = document.createElement('td');
+        tdCode.className = 'font-mono';
+        tdCode.style.fontWeight = '700';
+        tdCode.textContent = String(p.policy_code || '');
+
+        const tdKw = document.createElement('td');
+        tdKw.textContent = String(p.category_keyword || '(Tất cả)');
+
+        const tdMax = document.createElement('td');
+        tdMax.className = 'font-mono';
+        tdMax.style.textAlign = 'right';
+        tdMax.textContent = p.max_amount_vnd !== null && p.max_amount_vnd !== undefined
+          ? Number(p.max_amount_vnd).toLocaleString('vi-VN') + ' đ'
+          : '--';
+
+        const tdAct = document.createElement('td');
+        tdAct.textContent = String(p.action_on_exceed || '');
+
+        tr.appendChild(tdCode);
+        tr.appendChild(tdKw);
+        tr.appendChild(tdMax);
+        tr.appendChild(tdAct);
+        tbody.appendChild(tr);
+      });
+    } catch (e) {
+      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:12px; color:var(--color-danger);">Lỗi tải quy định.</td></tr>';
+    }
+  }
+
+  async function upsertExpensePolicy() {
+    const code = (document.getElementById('dash-ep-code').value || '').trim();
+    const name = (document.getElementById('dash-ep-name').value || '').trim();
+    const kw = (document.getElementById('dash-ep-kw').value || '').trim();
+    const maxRaw = (document.getElementById('dash-ep-max').value || '').trim();
+    const action = document.getElementById('dash-ep-action').value;
+    const fb = document.getElementById('dash-ep-feedback');
+
+    if (!code || !name) {
+      if (fb) fb.textContent = 'Nhập Mã và Tên quy định.';
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(DASH_WS_ID)}/expense-policies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          policy_code: code,
+          policy_name: name,
+          category_keyword: kw,
+          max_amount_vnd: maxRaw ? Number(maxRaw) : null,
+          action_on_exceed: action
+        })
+      });
+      const json = await res.json();
+      if (json && json.success) {
+        if (fb) {
+          fb.style.color = 'var(--color-success)';
+          fb.textContent = 'Đã lưu quy định ' + code;
+        }
+        await loadExpensePolicies();
+      } else {
+        if (fb) {
+          fb.style.color = 'var(--color-danger)';
+          fb.textContent = (json && json.error && json.error.message) || 'Không thể lưu (yêu cầu Chief+).';
+        }
+      }
+    } catch (e) {
+      if (fb) fb.textContent = 'Lỗi kết nối.';
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    loadExpensePolicies();
+  });
+</script>
 {% endblock %}

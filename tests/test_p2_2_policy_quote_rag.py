@@ -652,3 +652,27 @@ def test_quote_explicit_total_cannot_bypass_product_limit():
     with get_db_cursor(commit=False) as cur:
         cur.execute("SELECT COUNT(*) AS cnt FROM purchase_quotes WHERE workspace_id = ?", (ctx["ws_a"],))
         assert cur.fetchone()["cnt"] == 0
+
+
+def test_p1_p2_ui_panels_and_github_pages_render():
+    ctx = _seed_two_workspaces()
+    client = app.test_client()
+    headers = {"X-User-ID": ctx["chief_id"]}
+
+    r_dash = client.get(f"/workspaces/{ctx['ws_a']}/dashboard", headers=headers)
+    assert r_dash.status_code == 200
+    assert "p2-governance-grid" in r_dash.get_data(as_text=True)
+
+    r_rec = client.get(f"/workspaces/{ctx['ws_a']}/reconcile", headers=headers)
+    assert r_rec.status_code == 200
+    rec_html = r_rec.get_data(as_text=True)
+    assert "panel-quotes" in rec_html
+    assert "mode-btn-quotes" in rec_html
+
+    r_insp = client.get(f"/workspaces/{ctx['ws_a']}/documents/{ctx['doc_ok']}/inspector", headers=headers)
+    assert r_insp.status_code == 200
+    assert "sec-coa-policy" in r_insp.get_data(as_text=True)
+
+    gh_html = (PROJECT_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert "37 bảng" in gh_html
+    assert "v3.0" in gh_html
