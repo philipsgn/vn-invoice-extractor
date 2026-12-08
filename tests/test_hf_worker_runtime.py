@@ -20,6 +20,45 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def test_paddle_predictor_is_owned_by_current_process_and_thread(monkeypatch):
+    calls = []
+    module = types.ModuleType("paddleocr")
+    module.PaddleOCR = lambda **kwargs: calls.append(kwargs) or types.SimpleNamespace(ocr=lambda *a, **k: [])
+    monkeypatch.setitem(sys.modules, "paddleocr", module)
+    namespace = {"Any": object}
+    init = _load_function(ROOT / "src/run_ocr.py", "_init_paddleocr", namespace, "OCRRunner")
+    owner = types.SimpleNamespace(verbose=False)
+    predictor = init(owner, "en", False)
+    assert calls[0]["enable_mkldnn"] is False
+    assert calls[0]["cpu_threads"] == 2
+    assert owner._paddle_owner == (os.getpid(), threading.get_ident())
+    import numpy as np
+    namespace = {"np": np, "List": list, "DetectedLine": object}
+    detect = _load_function(ROOT / "src/run_ocr.py", "detect_text_paddleocr", namespace, "OCRRunner")
+    owner._paddle = predictor
+    owner._paddle_owner = (-1, -1)
+    owner._paddle_options = ("en", False)
+    rebuilds = []
+    def rebuild(*args):
+        rebuilds.append(args)
+        return init(owner, *args)
+    owner._init_paddleocr = rebuild
+    assert detect(owner, np.zeros((10, 10, 3), dtype=np.uint8)) == []
+    assert rebuilds == [("en", False)]
+    assert detect(owner, np.zeros((10, 10, 3), dtype=np.uint8)) == []
+    assert len(rebuilds) == 1
+
+
+def test_rule_anchors_ignore_form_number_and_read_percent_before_dash():
+    from src.rules.heuristic_anchor_refiner import HeuristicAnchorRefiner as Refiner
+    lines = Refiner.assemble_lines(
+        ["Mẫu số: 1", "Ký hiệu: C26TAA", "Số: 0000101", "Thuế suất GTGT: 10% — Tiền thuế GTGT: 300.000"],
+        [[150, 260, 300, 280], [350, 260, 550, 280], [650, 260, 850, 280], [50, 700, 900, 720]],
+    )
+    assert Refiner._extract_invoice_number(lines)["raw_number"] == "0000101"
+    assert Refiner._extract_footer_summary(lines)["vat_rate"] == "10%"
+
+
 def test_ocr_rules_startup_never_prewarms_layout_models(monkeypatch):
     import inference.web_app.app as app_module
     monkeypatch.setenv("VNEXTRACT_EXTRACTION_BACKEND", "ocr_rules")

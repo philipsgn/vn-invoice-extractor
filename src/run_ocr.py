@@ -255,20 +255,26 @@ class OCRRunner:
 
     def _init_paddleocr(self, lang: str, use_angle_cls: bool) -> Any:
         import os
+        import threading
         os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
         try:
             from paddleocr import PaddleOCR
         except ImportError as e:
             raise RuntimeError("pip install paddleocr paddlepaddle") from e
 
-        return PaddleOCR(
+        predictor = PaddleOCR(
             lang=lang,
             use_gpu=False,
             det=True,
             rec=True,
             use_angle_cls=use_angle_cls,
             show_log=self.verbose,
+            enable_mkldnn=False,
+            cpu_threads=2,
         )
+        self._paddle_options = (lang, use_angle_cls)
+        self._paddle_owner = (os.getpid(), threading.get_ident())
+        return predictor
 
     def _init_vietocr(self, model_name: str, beamsearch: bool, device: str) -> Any:
         try:
@@ -315,6 +321,12 @@ class OCRRunner:
         self,
         img: np.ndarray,
     ) -> List[DetectedLine]:
+        import os
+        import threading
+        # Native predictors cannot be reused across the ZeroGPU fork/thread
+        # boundary. Rebuild from cached model files in the actual OCR executor.
+        if self._paddle_owner != (os.getpid(), threading.get_ident()):
+            self._paddle = self._init_paddleocr(*self._paddle_options)
         h, w = img.shape[:2]
 
         raw = self._paddle.ocr(img, cls=False)

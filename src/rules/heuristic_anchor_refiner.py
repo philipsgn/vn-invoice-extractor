@@ -493,7 +493,10 @@ class HeuristicAnchorRefiner:
             if ADDRESS_LINE_INDICATORS.search(text) or BANK_LINE_INDICATORS.search(text):
                 continue
 
-            m = num_anchor.search(text) or bare_num_anchor.search(text)
+            # A shared line can contain "Mẫu số: 1 ... Số: 0000101".
+            # Ignore the form label, rather than treating it as the invoice ID.
+            searchable = re.sub(r"\bMẫu\s+số\s*[:.]?\s*\d+", "", text, flags=re.IGNORECASE)
+            m = num_anchor.search(searchable) or bare_num_anchor.search(searchable)
             if m:
                 # Keep the historical canonical matching value, alongside the
                 # printed identifier used for source-preserving output.
@@ -562,7 +565,7 @@ class HeuristicAnchorRefiner:
             re.IGNORECASE
         )
         vat_rate_pat = re.compile(
-            r"(?:Thuế\s*suất\s*GTGT|VAT\s*rate)(?:\s*\([^\)]*\))?\s*[:.]?\s*(\d{1,2}\s*%|KCT)\b",
+            r"(?:Thuế\s*suất\s*GTGT|VAT\s*rate)(?:\s*\([^\)]*\))?\s*[:.]?\s*(\d{1,2}\s*%|KCT)(?!\w)",
             re.IGNORECASE
         )
         vat_amt_pat = re.compile(
