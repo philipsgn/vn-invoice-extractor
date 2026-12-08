@@ -481,13 +481,20 @@ class BankMatcher:
             """, (transaction_id, workspace_id, workspace_id, document_id))
             if cur.rowcount != 1:
                 raise ValueError("Giao dịch ngân hàng đã gắn với chứng từ khác hoặc không còn tồn tại.")
-        cur.execute("""
+        release_sql = """
             UPDATE bank_transactions SET is_reconciled = 0
-            WHERE workspace_id = ? AND id IS NOT ? AND id IN (
+            WHERE workspace_id = ? AND id IN (
                 SELECT bank_transaction_id FROM reconciliations
                 WHERE document_id = ? AND workspace_id = ?
             )
-        """, (workspace_id, transaction_id, document_id, workspace_id))
+        """
+        release_params = [workspace_id, document_id, workspace_id]
+        # A missing replacement releases every prior reservation. Otherwise,
+        # retain the selected transaction using portable non-null comparison.
+        if transaction_id:
+            release_sql += " AND id <> ?"
+            release_params.append(transaction_id)
+        cur.execute(release_sql, tuple(release_params))
 
     @classmethod
     def unmatch(cls, workspace_id: str, document_id: str) -> bool:
@@ -695,7 +702,7 @@ class BankMatcher:
                 mapping["amount_col"] = h
             elif not mapping.get("desc_col") and any(k in hl for k in ["nội dung giao dịch", "nội dung", "diễn giải", "description", "chi tiết"]):
                 mapping["desc_col"] = h
-            elif not mapping.get("ref_col") and any(k in hl for k in ["số ct", "mã giao dịch", "số bút toán", "mã gd", "reference", "ref", "ft"]):
+            elif not mapping.get("ref_col") and any(k in hl for k in ["số tham chiếu", "số ct", "mã giao dịch", "số bút toán", "mã gd", "reference", "ref", "ft"]):
                 mapping["ref_col"] = h
             elif not mapping.get("cp_acct_col") and any(k in hl for k in ["tài khoản đối ứng", "stk đối ứng", "counterpart account", "tk đối ứng"]):
                 mapping["cp_acct_col"] = h

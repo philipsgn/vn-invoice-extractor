@@ -160,6 +160,25 @@ def test_hmac_sign_and_verify_replay_and_tamper():
     assert reason_miss == "MISSING_SIGNATURE_HEADERS"
 
 
+def test_remote_xml_line_vat_survives_stateless_extraction_and_persistence():
+    from src.pipeline.orchestrator import PipelineOrchestrator
+    sample = PROJECT_ROOT / "data/samples/golden_test_set/01_hd_gtgt_hop_le_duoi_5tr.xml"
+    extracted = PipelineOrchestrator.extract_stateless_bytes(sample.name, sample.read_bytes())
+    assert [x["vat_amount"] for x in extracted["line_items"]] == [200000, 100000]
+    assert [x["vat_rate"] for x in extracted["line_items"]] == [10, 10]
+    ws_id, _, doc_id = _seed_remote_doc(filename=sample.name)
+    PipelineOrchestrator.apply_remote_extraction_result(
+        workspace_id=ws_id, document_id=doc_id, doc_type=extracted["doc_type"],
+        page_count=extracted["page_count"], extraction_result=extracted["extraction"],
+        line_items_list=extracted["line_items"],
+    )
+    with get_db_cursor(commit=False) as cur:
+        cur.execute("SELECT l.vat_rate, l.vat_amount FROM line_items l JOIN extractions e ON l.extraction_id = e.id JOIN documents d ON e.document_id = d.id WHERE d.id = ? AND d.workspace_id = ? ORDER BY l.line_no", (doc_id, ws_id))
+        rows = [dict(r) for r in cur.fetchall()]
+    assert [float(r["vat_rate"]) for r in rows] == [10, 10]
+    assert [r["vat_amount"] for r in rows] == [200000, 100000]
+
+
 def test_remote_dispatch_202_and_failure_isolation(monkeypatch):
     monkeypatch.delenv("AI_WORKER_URL", raising=False)
     monkeypatch.delenv("AI_WORKER_SECRET", raising=False)

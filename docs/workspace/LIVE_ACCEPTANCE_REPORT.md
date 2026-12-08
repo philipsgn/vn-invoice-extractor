@@ -1,0 +1,250 @@
+# Live acceptance — VNExtract Cloud Split
+
+## Approved deployment follow-up — 2026-12-08
+
+Operator explicitly approved committing/pushing the nine tested source/test files plus this report (ten total), excluding screenshots/browser logs/skills. This supersedes the pending-approval wording in the historical sections below.
+
+The supplied HF container log establishes a concrete OCR startup failure: VietOCR `Cfg.load_config_from_name` requests `https://vocr.vn/data/vietocr/config/base.yml`, whose TLS certificate is expired. `OCRRunner` initialization fails, `ModelManager.load()` raises, and the Space entrypoint catches that error and continues serving XML/health. Image jobs reach Stage 1, log entry into local extraction, then exceed the ZeroGPU requested duration and abort before Stage 2 completion. The absence of Stage 2 progress plus the outer/inner inference locks warrants a separate process-boundary lock check. Certificate failure is proven; a complete causal explanation for every GPU abort still requires reproducing/fixing the execution path. Do not disable TLS verification or substitute dummy OCR. Worker repair must ship trusted local configuration/model artifacts and validate readiness before declaring image acceptance.
+
+## Latest result — HMAC repaired, 2026-12-08 07:40–07:56 Bangkok
+
+**NO-GO for full live acceptance.** Shared-secret repair is verified by three completed XML jobs and persisted extraction results. Testing then exposed application defects and unsuccessful image inference. Local fixes below pass offline regression but have **not** been committed, pushed or deployed. They do not change the observed live verdict. This section supersedes earlier configuration blockers.
+
+Workspace retained: **Live Acceptance 2026-12-07**, `ws_9b3b816227`. Current committed main remains `bc3479a1`. Test actions used authenticated application APIs and supplied synthetic samples; no real `data/app.db`, direct cloud SQL, secret changes or model training were used.
+
+| Gate | Result | Current authoritative evidence |
+| --- | --- | --- |
+| 3 — XML → Rule Pack → review/bank | PARTIAL / FAIL overall | Worker health 200 at `00:40:55Z`. XML jobs below all `done`, progress 100, attempts 1, no error; extraction GETs 200 with invoice/amounts matching the three samples. First XML Rule Pack PASS below 5M; other two WARNING pending bank proof. Admin review of first XML 200; audit GET 200 contains `REVIEW_APPROVE` (`aud_386810a8c975`). Reconcile POST returns 500 PostgreSQL syntax error at `id IS NOT $2`, preventing match/CoA integration. Existing bank references were also lost by auto-mapping. |
+| 4 — 5 JPGs, Storage, Worker, callback | FAIL | All five direct-upload completions returned 201 and created separate documents/jobs. All five jobs were accepted into remote processing (attempts 1), then each finished `failed` with `GPU task aborted`; polling consistently returned 200. No image extraction, bounding-box accuracy or successful image callback is claimed. Samples are AI-generated synthetic images, not real SME data. |
+| 5 — P1–P2.3 | PARTIAL / incomplete | Governed CoA rule approval 200, accepted=true, server actor admin; latest document suggestion remains null because reconcile failed. Internal expense-policy check on XML1 200 PASS, one policy checked, `statutory_override_allowed=false` (not an over-limit case). Document-grounded RAG 200, 4 citations all in this workspace/document, `evidence_verified=true`, masked MST; unrelated document-scoped question 200, abstained=true, zero citations, `INSUFFICIENT_SOURCE_EVIDENCE`. November checklist 200 reports 3 documents, 2 blockers and 2 Rule Pack warnings; no successful close/reopen or complete approved-spend test. Printer quote/invoice and meal-policy violation checks remain blocked by image extraction. Previous policy creation/quote spread/RBAC probes remain historical partial evidence. |
+| 6 — MISA/VAT/artifacts/isolation | FAIL for financial export; isolation PASS | MISA batch `exp_6db5b9df0ae3` created 201 for reviewed XML1. Download 302, `Cache-Control: no-store`, Supabase GET 200 (6,013 bytes). Workbook has 13 columns but **wrong financial values** detailed below; artifact must not be used for import. VAT export immediately afterward returns 400 `UNAPPROVED_DOCUMENTS_IN_TX` because the first export changed status to exported. Outsider demo chief logs in 200 but receives 403 for this actual export download, uploaded image file and XML extraction; admin session restored. |
+
+### XML completion evidence
+
+| Invoice | Document | Job | Observed extraction |
+| --- | --- | --- | --- |
+| `0000101` | `doc_efab23295974` | `job_eea7db002e8b` | done at `00:41:20Z`; net 3,000,000, VAT 300,000, total 3,300,000; version 1; reviewed then exported by admin |
+| `0000102` | `doc_2126f132ed45` | `job_9b7c73554c5c` | done at `00:42:09Z`; net 10,000,000, VAT 1,000,000, total 11,000,000; needs_review |
+| `0000103` | `doc_5a7004c0f161` | `job_e9da40bcc59c` | done at `00:42:12Z`; net 8,000,000, VAT 800,000, total 8,800,000; needs_review |
+
+These states demonstrate successful round-trip result persistence through the deployed callback flow; direct server-to-server HTTP 202 packets and HF runtime logs were not captured. Enqueue HTTP 200 alone is not used as that proof.
+
+### Image jobs — all terminal; do not automatically restart
+
+| File | Document | Job | Completed UTC / result |
+| --- | --- | --- | --- |
+| `01_hd_gtgt_vpp_sai_gon_3_3tr.jpg` | `doc_a197e03d8955` | `job_9203ba8de59b` | `00:44:24`, GPU task aborted |
+| `02_hd_gtgt_alpha_may_in_10_4tr.jpg` | `doc_198f9a02c70f` | `job_810b82dda403` | `00:46:54`, GPU task aborted |
+| `03_hd_gtgt_dao_tao_kct_8_5tr.jpg` | `doc_1ed7c46a0acb` | `job_a575d7433d32` | `00:49:24`, GPU task aborted |
+| `05_hd_gtgt_tiep_khach_18tr.jpg` | `doc_e529ec4a8606` | `job_860816fb2eee` | `00:51:04`, GPU task aborted |
+| `06_hd_gtgt_cloud_nhau_bong_do_6_6tr.jpg` | `doc_ce987bff240f` | `job_d4ecb647ddf1` | `00:53:25`, GPU task aborted |
+
+Final poll at `00:56:36.425Z` confirms all five failed. HF log excerpt was requested, with signed URLs/secrets removed, to distinguish allocation timeout/quota/model failure; no specific cause is established by the generic error. No failed job was restarted merely because an observation timed out.
+
+Follow-up read-only HF deployment discovery: public Space metadata identifies revision `31c3c901d3e1a45ead54f849a7242ffa03f82066`, runtime `RUNNING`, hardware `zero-a10g`, pySpaces `0.52.1`; README metadata selects `deploy/hf_space_app.py`. Inventory contains 270 repository files and **no `models/` paths or `.safetensors`/`.pth`/`.gguf` artifacts**. Thus the two intended packaged checkpoints are absent from the Space repository; availability through an external cache/mount or another configured path is not established. The published entrypoint wraps image inference in `@spaces.GPU(duration=60)`; both deployed orchestrator and inner Flask pipeline acquire `inference_lock` (an RLock). This is diagnostic context, not proof of timeout/deadlock. Runtime-log API access returned 401, so startup/model-loading and the actual GPU abort traceback remain unavailable without operator access. Do not raise duration, remove locks, upload unverified local checkpoints or claim a root cause based on this evidence alone.
+
+### Defects measured on live and concrete local patch
+
+1. **P0 — wrong MISA money/quantity and missing line VAT.** Workbook SHA-256 `47b1a3a994438e20a3c84990296c33b9b6a7984487a6395a4b876c1cc2b5aff8`, sheet `MISA_SME_2024`: H2=50 instead of 5; I2=4,000,000 instead of 400,000; J2=20,000,000 instead of 2,000,000; J4=30,000,000 instead of 3,000,000; L2:L4 all 0 instead of 200,000 / 100,000 / 300,000. Exporter's line-number parser stripped decimal separators from already numeric float values. Separately, XML line VAT was dropped in stateless mapping and DB insertion; live extraction line rows contained null rate/zero VAT despite source XML tax. **Local patch:** use shared numeric sanitizer, preserve typed Decimal without reinterpreting scale, preserve line tax through extraction/persistence, and regression-check the workbook's actual amounts, not only column count. Existing live data/artifact is not repaired by this local patch.
+2. **P1 — reconciliation SQL not PostgreSQL portable.** `src/reconcile/bank_matcher.py` used `id IS NOT ?` in reservation release. Live error: `syntax error at or near "$2"`, `WHERE workspace_id = $1 AND id IS NOT $2 ...`. **Local patch:** portable `<>` only when there is a replacement transaction, with explicit no-replacement branch; tests cover switch/retain/release and foreign workspace preservation.
+3. **P1 — second export contradicts precheck.** Precheck permits exported documents, but transaction guard only accepted approved. **Local patch:** accept approved/exported consistently; still reject needs_review even with force; keep document status update workspace-scoped. Test performs MISA then VAT, withdraws approval and verifies no third batch.
+4. **P2 — bank reference header not recognized.** Golden CSV's `Số tham chiếu` omitted from auto-mapping. **Local patch:** recognize that header; regression parses the actual fixture and checks all three references/amounts/source rows. Previously imported live transactions remain unchanged; no duplicate re-import was performed.
+
+Additional unpatched observation: XML header payment_method and vat_rate remain blank in the deployed extraction, while source XML carries payment information and line tax. The patch above preserves line VAT; it does not claim a completed repair of header payment parsing, KCT/mixed-rate representation or existing extraction revisions.
+
+### Local files prepared for review (not pushed)
+
+- `src/reconcile/bank_matcher.py`
+- `src/pipeline/orchestrator.py`
+- `src/services/export_service.py`
+- `src/services/misa_exporter.py`
+- `src/services/vat_report_exporter.py`
+- `tests/test_bank_parser_vn.py`
+- `tests/test_golden_flow_eval_and_gate.py`
+- `tests/test_v3_postgres_compat.py`
+- `tests/test_v3_remote_worker.py`
+
+No Rule Pack, Workslop Guard, migrations, dependencies or model weights changed. This report is a tenth, untracked file. Screenshots, browser logs and `.agents/skills/` remain outside the proposed change set.
+
+### Verification after the final source edit
+
+Python 3.10.11; OMP/MKL/OPENBLAS/NUMEXPR=2. Cloud configuration removed from test subprocess environment; SQLite and storage redirected to temporary paths before app import. Three real-DB metadata/hash tests deselected; sliding-window local-checkpoint file excluded. Short pytest directory `.audit_live_backend` removed after completion.
+
+| Command/gate | Exit / measured result |
+| --- | --- |
+| App import | 0, App integrity verified |
+| Golden XML evaluator | 0, n=10, all_passed=true |
+| Golden isolated E2E | 0, 4/4 checks, 13 columns, all_passed=true |
+| Synthetic digital-PDF evaluator | 0, n=30, exact-match 0.9667, false-green 0, all_passed=true; not real scan OCR |
+| Full pytest with stated exclusions | 0, **281 passed, 3 deselected**, one dependency deprecation warning, 58.66s |
+| Node navigation/direct-upload tests | 0, **23 passed, 0 failed/skipped** |
+| git diff --check | 0; Git also warns about future LF-to-CRLF conversion for test_bank_parser_vn.py, not whitespace errors |
+
+The targeted suite also passed 25 tests. PG query translation/mock and isolated SQLite regressions do not replace live PostgreSQL retesting after deployment.
+
+### Resume requirements
+
+Approval is needed before committing/pushing the concrete local fix set, because the earlier approval covered only the original four-file deployment fix. After approval/deploy, rerun reconciliation and financial export against live. The stateless XML producer and Web App both use `orchestrator.py`; HF Worker must receive the relevant source update too before re-extraction can restore line VAT. Updating Vercel alone does not repair the old Worker payload or retained extraction. Diagnose image GPU failures from HF runtime logs before a single controlled retry. Do not mark full live acceptance, use the erroneous MISA artifact for real accounting, or bypass review/export checks.
+
+## Current attempt — confirmed Worker URL, 2026-12-08 07:31–07:34 Bangkok
+
+**Verdict: NO-GO for full Gate 3–6 acceptance.** The prior unknown-URL blocker is resolved by the operator's confirmation: Vercel Production uses `https://phatphan2005-vnextract-worker.hf.space`. The old non-worker hostname below is historical and is not the configured target. No secret values were requested, inspected or changed; no source code was changed, committed or pushed.
+
+| Check | Measured result |
+| --- | --- |
+| Configured Worker health | At `2026-12-08T00:31:15.302Z`, HTTP 200, `{"status":"ok","worker_configured":true,"device":"cuda"}`. This proves public health reachability and a nonempty worker secret, not matching shared secrets or successful inference. |
+| One XML retry | Application POST `documents/batch-extract` for `doc_efab23295974` returned 200 with one new job, `job_422d16e00bd9`. Poll returned HTTP 200, terminal `failed`, stage `dispatch_failed`, `attempts=0`, error `AI Worker từ chối job (HTTP 401).`, completed at `2026-12-08T00:31:26Z`. No accepted extraction or callback was observed. An enqueue response is not a successful Worker 202. |
+| Worker auth negative probes | Direct POST with no signature returned 401 `INVALID_SIGNATURE/MISSING_SIGNATURE_HEADERS`; dummy invalid signature with current timestamp returned 401 `INVALID_SIGNATURE/SIGNATURE_MISMATCH`. Worker Date headers were within about 2 seconds of probe time. These are deliberate rejection tests, not the actual Vercel job's reason. |
+| Bank import independent of Worker | Imported the existing `04_sao_ke_ngan_hang_mau.csv` once via the authenticated application, HTTP 201; document `doc_57b417f76cb2`, `transactions_imported=3`. GET bank-transactions 200 confirms 11,000,000 / 4,500,000 / 55,000 VND on November 12 / 14 / 18. All unreconciled; source rows 2–4 retained. |
+| Bank parser fidelity observation | Auto-detection reported `bank_template=bidv`, but all `reference_no` fields are empty despite nonempty source CSV references (`FT2631600102`, etc.). Dates, amounts and descriptions survived. Reference preservation is not accepted; no duplicate re-import was attempted to mask this observation. |
+| Dashboard and reconciliation | Metrics 200: total documents 4, failed invoices 3, approved/exported 0, spend 0. Reconcile list 200, count 0 because there are no extracted invoices. Zero totals are not proof of approved-spending correctness. |
+
+**Gate disposition:** Gate 3 FAIL (Worker authentication; bank import only partially verified), Gate 4 BLOCKED (five-image extraction not dispatched until the single XML succeeds), Gate 5 PARTIAL (previous independent policy/quote/RBAC/negative controls retained; extraction-dependent actions unproven), Gate 6 PARTIAL (previous signed-file and isolation/blocked-export checks retained; successful MISA/VAT export unproven).
+
+The client currently reduces Worker HTTP errors to a status-only message (`src/jobs/remote_worker.py`); the actual Vercel job's `INVALID_SIGNATURE` reason is therefore not present in the persisted error. Public health alone cannot establish secret equality. Requested the operator to verify/synchronize `AI_WORKER_SECRET` on Vercel Production and HF Worker, redeploy/restart, or supply only the non-secret rejection reason from HF logs for this job. No claim of a proven secret mismatch is made. Do not paste the secret into chat or disable HMAC to proceed.
+
+Retained workspace and invited test accounts remain unchanged. Latest source HEAD is still `bc3479a1`; the report remains local/untracked. No real `data/app.db` access or direct PostgreSQL writes were performed by this audit. This section supersedes the older endpoint/timeout blocker below, while preserving its evidence.
+
+## Latest recheck — 2026-12-08, approximately 07:06–07:12 Bangkok
+
+**Verdict: NO-GO for complete live acceptance; worker dispatch is unresolved.** This section supersedes the configuration blocker in the previous attempt. Main remains `bc3479a1`; no further source changes, commits, pushes, cloud configuration changes or direct database access were performed. Workspace **Live Acceptance 2026-12-07** (`ws_9b3b816227`) and its invited chief/accountant accounts are retained.
+
+| Gate | Result | Measured live evidence |
+| --- | --- | --- |
+| 0 — UI/deployment | Previous served-UI PASS; transient failure noted | Previously verified successful Vercel, Pages and CI deployment evidence for `bc3479a1` remains below. An initial `/login` navigation returned 500, request ID `0696f431`; subsequent cache-bypassed GET returned 200. Root cause of the transient failure is not established. |
+| 1 — Health/storage/guard | PASS for Web App configuration; not worker liveness | At `2026-12-08T00:06:35.893691Z`, health 200, `status=healthy`, PostgreSQL 37 tables, `serverless=true`, `storage_backend=supabase`, `remote_worker_enabled=true`. Upload-config 200, `mode=direct_signed`. Authenticated legacy extract POST returns 503 `LOCAL_AI_UNAVAILABLE` (request `dd673fd2`). The health metadata reports configured worker mode, not a successful worker connection. |
+| 2 — Workspace/RBAC | PASS for setup and previously tested role denials | Both invited accounts and assigned chief/accountant roles were verified in the preceding attempt. Current admin session works; original demo chief login also returns 200 and remains outside this isolated workspace. No replacement accounts were created in this recheck. |
+| 3 — XML/bank Golden Flow | FAIL at remote dispatch | Three XMLs uploaded through Explorer using signed Storage flow. Observed upload-url 200, direct Supabase PUT 200, upload-complete 200. All three documents now exist in PostgreSQL but have `status=failed` and no extraction. First job polling returns 200, `status=failed`, `stage=dispatch_failed`, `attempts=0`, error `The read operation timed out`. No successful worker acceptance, callback, field extraction or bank reconciliation is claimed. |
+| 4 — Five image extraction | BLOCKED | No five-image batch was dispatched while the XML worker path was failing. Synthetic-image source manifest remains verified locally. Signed original-file download independently works: application returns 302 to Supabase, followed by 200, 1,755 bytes with XML content. This proves retrieval, not image OCR or callback success. |
+| 5 — P1/P2 modules | PARTIAL; complete gate blocked | Prior policy creation/quote comparison/RBAC smoke results remain below. Current December checklist 200 reports exactly 3 `UNAPPROVED_DOCUMENT` blockers, `can_close=false`. Close POST returns 400 `PERIOD_BLOCKED`, request `16f3574b`; no approval, successful close/reopen, document-grounded RAG or approved spending assertion is claimed. |
+| 6 — Export/isolation | PARTIAL; successful export blocked | Admin export POST for all 3 failed XMLs returns 400 `PRECHECK_FAILED`; list exports returns 200 with count 0. Original demo chief, authenticated but outside this workspace, receives 403 for the actual document file (request `a86d8a14`), document audit and export list. No MISA/VAT artifact was generated or its columns inspected live. |
+
+### Retained XML evidence
+
+| Filename | Document ID | Final observed state |
+| --- | --- | --- |
+| `01_hd_gtgt_hop_le_duoi_5tr.xml` | `doc_efab23295974` | failed; job `job_d16e4889b8cf`, dispatch timeout |
+| `02_hd_gtgt_tren_5tr_khop_sao_ke.xml` | `doc_2126f132ed45` | failed; extraction absent |
+| `03_hd_gtgt_tren_5tr_tien_mat_canh_bao.xml` | `doc_5a7004c0f161` | failed; extraction absent |
+
+### Concrete remaining dependency
+
+The previously referenced public host `https://phatphan2005-vnextract.hf.space/api/v1/worker/health` returned HTTP 404 with an HF HTML page; the public HF metadata request for `phatphan2005/VNExtract` returned 401. These responses do not establish whether the Space is missing, private, renamed or otherwise inaccessible, and **do not prove that this is the current Vercel `AI_WORKER_URL`**. The actual configured worker URL has not been exposed by the runtime. Asked the operator for that non-secret public URL only; no HMAC secret was requested or changed.
+
+Follow-up discovery: no Vercel/HF management connector is available in this tool session. Installed Vercel CLI reports `No existing credentials found`; the attempted read-only identity check did not establish an authenticated session and terminated with exit 1. No login was completed and no configuration was pulled. This checkout has only the GitHub origin remote and no `hf-space` ref; deployment documentation uses a placeholder worker host. Re-polling the same XML job still returns HTTP 200 with terminal `failed/dispatch_failed` and the same timeout. There is no verified running worker job to wait on or retry automatically.
+
+Final blocker revalidation: at `2026-12-08T00:12:41.258Z`, the same job remained `failed/dispatch_failed` with `The read operation timed out` (poll HTTP 200); at `00:12:46.046Z`, the historical HF worker health URL still returned 404 HTML. After three consecutive goal turns encountering this same dependency and exhausting available read-only discovery, live acceptance is blocked pending the actual configured worker URL or authenticated operator access. This is not a completed acceptance or a running-process wait.
+
+Resume by checking the configured worker's health endpoint, deployment/startup logs and reachability from Vercel. Once it returns 200, retry one XML through the authorized application workflow and require a real accepted job plus completed callback before submitting the remaining XML/image batch. Do not extend timeouts blindly, manually inject extraction results, or treat `remote_worker_enabled=true` as worker acceptance. Do not publish signed upload/download URLs or generated test passwords.
+
+The recorded console 400/403/503 responses in this recheck correspond to deliberate negative probes. The transient login 500 is recorded separately. No real `data/app.db` was read or written. Full Gates 3–6 remain incomplete; README/PLAN have not been promoted to `live accepted`.
+
+## Latest attempt — bc3479a1 (2026-12-07, approximately 23:25–23:36 Bangkok)
+
+**Current verdict: NO-GO.** The historical attempt below is retained for traceability and is superseded by this section.
+
+- User explicitly approved committing/pushing only four source files. Commit `bc3479a1fbd4e06400f185253f7e6f37691f62b1` contains exactly `docs/index.html`, `scripts/healthcheck.py`, `scripts/seed_demo.py`, `tests/test_persistent_data_paths.py`; push to origin/main succeeded. Screenshots, browser logs and this report were not committed.
+- Vercel commit status `success`: deployment `Azd7ZDZD6uexL66DRyctdafskAdu`.
+- GitHub Pages deployment `8353924823` has exact SHA `bc3479a1...`, environment `github-pages`, final status `success` at `2026-12-07T16:26:24Z`. Served HTML now contains the committed inline favicon.
+- GitHub CI run `47866246935` (`VNExtract CI Quality Gate`, run 6) completed with `success`.
+- User repaired original demo accounts externally. Admin/chief/accountant subsequently authenticated successfully (HTTP 200).
+- Retained workspace: **Live Acceptance 2026-12-07**, ID **ws_9b3b816227**, URL https://vn-invoice-extractor.vercel.app/workspaces/ws_9b3b816227/explorer.
+- With explicit user approval, registered `chief.live@vnextract.vn` (`usr_46474f6c84`) and `accountant.live@vnextract.vn` (`usr_3c660139c8`) through the workspace invite code (201 each). Admin assigned chief/accountant memberships (200 each). Generated passwords are not recorded in this report or repository.
+
+| Gate | Current result | Live evidence |
+| --- | --- | --- |
+| 0 — UI/build/links | PASS for served UI; production alias SHA mapping remains indirect | Pages deployment matches commit, inline favicon served; Be Vietnam Pro and Vercel login links confirmed. Vercel has successful commit deployment status; no runtime commit endpoint independently identifies the production alias. |
+| 1 — Three-tier health/guard/upload config | FAIL | At `2026-12-07T16:33:38Z`, health 200: PostgreSQL, 37 tables, serverless true, worker enabled true, **storage_backend local**. Authenticated legacy OCR endpoint returns 503 `LOCAL_AI_UNAVAILABLE`. Upload-config 200 still returns **multipart**, not direct_signed, including after the user reported a Production env redeploy. |
+| 2 — Business/workspace/RBAC | PASS for account and membership setup | Workspace creation 201; original demo login 200; invited test accounts 201; role assignments 200. Accountant test account receives 403 for policy writes, review, exports and close-period requests. |
+| 3 — XML and bank Golden Flow | FAIL | Uploaded the three specified XML files through Explorer. POST `/api/v1/workspaces/ws_9b3b816227/documents/upload` returned 500: `{"data":null,"error":{"code":"INTERNAL_ERROR","message":"[Errno 30] Read-only file system: '/var/task/data'"},"success":false}`. GET documents subsequently 200 with zero items. XML field/review/bank-match assertions cannot proceed. |
+| 4 — Five JPGs / signed upload / worker callback | BLOCKED | Storage remains multipart and previous upload failed before creating documents. No claim of direct PUT, worker 202, job completion, signed preview or OCR correctness. All five source images exist locally; they are explicitly synthetic per manifest. |
+| 5 — P1–P2.3 | BLOCKED for complete gate; partial API checks passed | Chief created LIVE_MEALS_CAP (10,000,000 VND, warn, statutory_override_allowed=false), HTTP 201; created two LIVE_HP_PRO quotes at 10M and 12.5M, HTTP 201 each; compare 200 with spread_pct=25. No invoice comparison yet. Empty-workspace checklist and dashboard metrics return 200. Off-topic RAG returns 200, abstained=true, reason INSUFFICIENT_SOURCE_EVIDENCE, citations=[], evidence_verified=false. Approved-spend filtering, invoice policy violations, CoA acceptance, document-grounded RAG and full period workflow remain unproven without uploads. |
+| 6 — Exports/tenant isolation | BLOCKED for complete gate; isolation checks passed | Original chief/accountant (not members of the test workspace) receive 403 for documents, exports and RAG. Empty-workspace export precheck 200 can_export=false. Actual document/file isolation, 13-column MISA/VAT download and signed exports remain untested because no invoices could be uploaded. |
+
+### Current configuration blocker and next action
+
+UI smoke checks with the invited chief session also returned HTTP 200 for the workspace dashboard, reconcile, RAG and exports pages. DOM assertions found `#p2-governance-grid` on dashboard and `#panel-quotes` on reconcile. These verify rendered module availability only; document-dependent actions remain blocked. Current exports-page console check returned zero errors; the recorded 403 API requests are deliberate RBAC probes, not unexplained UI failures.
+
+The observed multipart upload path tries local `/var/task/data` on Vercel's read-only filesystem. The actual runtime is not enabling Supabase Storage. In this source revision, activation requires `SUPABASE_URL` starting with `https://` or `http://` and a nonempty `SUPABASE_SERVICE_ROLE_KEY`. This audit did not inspect or change secret values. The user reported checking env/redeploying, but repeated cache-bypassed runtime checks still return local/multipart. Verify the correct Vercel project, Production scope, full Supabase project URL, nonempty service-role key, deployment completion and production alias; do not paste the key into chat.
+
+Resume from upload-config when it returns direct_signed, then repeat XML and image uploads. Preserve the test workspace and test accounts. Do not substitute empty-workspace API success for end-to-end acceptance. No additional local code changes or pushes were made after the approved four-file commit.
+
+## Historical pre-push attempt
+
+## Outcome: NO-GO (live acceptance incomplete)
+
+Test date: 2026-12-07, Asia/Bangkok (approximately 23:01–23:10).
+Local main HEAD verified: `2a3c531670f090afe9012c5b729a0bf584b5681e`.
+GitHub reports a successful Vercel status for this exact commit, targeting deployment `BNQd18fspo2GrMmDNsDAKtrDx22f`. This proves a successful deployment status attached to the commit, but the production domain alias was not independently matched to that deployment. Visual agreement alone does not establish alias identity.
+
+URLs: https://vn-invoice-extractor.vercel.app/login and https://philipsgn.github.io/vn-invoice-extractor/.
+
+## Gate evidence
+
+| Gate | Status | Observed evidence / missing proof |
+| --- | --- | --- |
+| 0 — Build/UI/links | FAIL | Pages and login use Be Vietnam Pro. Login computed background `rgb(247,246,242)` matches `#F7F6F2`. All three Pages platform links lead to Vercel `/login`; login links back to Pages. Pages requests `/favicon.ico` at the domain root and receives 404. No other login console errors before authentication. Commit has a successful Vercel deployment status; production alias identity remains unverified. |
+| 1 — Three-tier health | FAIL | `GET /api/v1/health` HTTP 200, status `healthy`, database backend `postgresql`, tables 37, serverless true, remote worker true, but storage reported `local`. Local inspection reveals a faulty helper import that forces this report; actual Storage configuration remains unverified. Authenticated OCR guard and upload-config cannot be tested without login. |
+| 2 — Business/workspace/RBAC | FAIL | UI Business login for admin, then explicit Business API login for chief/accountant all return HTTP 401. Body: `{"error":"AUTH_FAILED","message":"Email hoặc mật khẩu không chính xác."}`. No workspace was created. |
+| 3 — XML/bank reconciliation | BLOCKED | Requires authenticated test workspace. No live upload, review, reconciliation or audit assertions performed. |
+| 4 — Images/Storage/worker/callback | BLOCKED | Requires authenticated test workspace and signed upload. Worker dispatch/callback and extraction accuracy remain untested live. |
+| 5 — P1–P2.3 live modules | BLOCKED | CoA, expense policy, quotes, period close, spending and RAG not exercised live. |
+| 6 — Export/tenant isolation | BLOCKED | No authenticated test workspace; no live export or cross-tenant assertions performed. |
+
+Screenshots captured before local fixes: repository-root `live-pages-gate0.png` and `live-login-gate0.png`. Browser snapshots/network records are under `.playwright-mcp/`.
+
+Public health excerpt observed on 2026-12-07:
+
+```json
+{"status":"healthy","components":{"cloud_split":{"db_backend":"postgresql","remote_worker_enabled":true,"serverless":true,"storage_backend":"local"},"database":{"backend":"postgresql","status":"ok","tables":37}}}
+```
+
+## Credential investigation
+
+The three supplied demo credentials match `scripts/seed_demo.py` exactly. `AuthService.authenticate` emits the observed generic message when the user is missing or inactive; an active account with an incorrect password uses a different message. This is evidence of the response branch, not direct inspection of the live users table. No production database or secret was read, and no cloud seeding/configuration was performed.
+
+Read-only follow-up: no DATABASE_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY or AI_WORKER_URL is present in the process environment or the local `inference/web_app/.env`. Only presence flags were output; no secret values were printed. Therefore this environment has no configured direct database access for verifying demo user existence/active status. No additional password attempts were made.
+
+All five JPG files listed in `data/samples/real-invoices/manifest.json` exist locally. The manifest explicitly labels them `ai_generated_realistic_synthetic`, not real customer invoices. This verifies test input availability only, not live upload or OCR quality.
+
+## GitHub deployment and CI evidence
+
+The GitHub connector returned the following current state for exact commit `2a3c531670f090afe9012c5b729a0bf584b5681e`:
+
+- Vercel status: `success`, deployment URL: https://vercel.com/tanphat260705-3771s-projects/vn-invoice-extractor/BNQd18fspo2GrMmDNsDAKtrDx22f
+- Push workflow `VNExtract CI Quality Gate`: run `47847823366`, run number `5`, status `completed`, conclusion `success` (https://github.com/philipsgn/vn-invoice-extractor/actions/runs/47847823366).
+
+These results concern the committed baseline, not the unpushed local fixes. A successful CI run does not establish authenticated live acceptance.
+
+`VNEXTRACT_AUTO_SEED` is opt-in. The live value was not inspected. An operator must verify whether the demo users exist and are active, and confirm that the intended Vercel deployment uses the intended PostgreSQL database. Do not enable auto-seed or invoke `seed_demo()` blindly: that routine deletes other workspaces, users and jobs. The narrower `ensure_demo_accounts()` repairs accounts without that cleanup, but still writes demo credentials and requires explicit operator authorization on live.
+
+## Local fixes awaiting approval to push
+
+1. `scripts/healthcheck.py`: import the actual `is_supabase_storage` helper under the existing local alias. Previously the missing symbol was swallowed and storage always reported local. Added configuration-detection regression test in `tests/test_persistent_data_paths.py`, using synthetic env values without network requests.
+2. `docs/index.html`: inline SVG favicon to avoid the Pages root favicon 404.
+3. `scripts/seed_demo.py`: replace SQLite-only `INSERT OR IGNORE` in the account/workspace repair path with portable `INSERT ... ON CONFLICT(id) DO NOTHING`. This removes an identified PostgreSQL syntax blocker; it has not been executed on PostgreSQL live.
+
+No commits, pushes, deploys, cloud env/secret changes, live password resets, or modifications to the real `data/app.db` were performed. README/PLAN were not promoted to live accepted.
+
+## Offline verification
+
+Python 3.10.11 with OMP/MKL/OPENBLAS/NUMEXPR threads set to 2. All DB operations used temporary SQLite. Tests reading the real DB's metadata/hash were deselected; the untracked sliding-window checkpoint tests were excluded.
+
+Final verification after the last source-code fix:
+
+| Check | Result |
+| --- | --- |
+| App import on temporary DB | exit 0; `App integrity verified!` |
+| Full pytest excluding sliding-window checkpoint and three real-DB metadata tests | exit 0; 274 passed, 3 deselected, 1 deprecation warning; 51.94 s |
+| Node DOM/direct-upload tests | exit 0; 23 passed, 0 failed |
+| `git diff --check` | exit 0 |
+
+The original demo auto-seed/login integration test is included in this passing suite and checks successful authentication plus preservation of existing sample documents on SQLite. This is not proof of PostgreSQL live seeding. Three evaluators were also run earlier in this audit: XML n=10, Golden E2E 4/4, digital-PDF smoke n=30, all exit 0 / all_passed true. Those evaluator runs preceded the final seed SQL edit and are not presented as post-edit re-runs.
+
+## Resume requirements
+
+1. User approval before pushing the concrete local fixes, as required by the goal objective.
+2. A working Business account, or explicitly authorized operator repair of the demo users in the correct live database. Credentials alone cannot be repaired from a public browser session.
+3. Recheck deployment SHA, health/storage and Gate 0 after deployment, then create and retain `Live Acceptance 2026-12-07` and execute Gates 1–6. There is currently no such workspace created by this audit to preserve.
+
+Only 7/7 passing live gates permit a GO. The current result is NO-GO, not live accepted.

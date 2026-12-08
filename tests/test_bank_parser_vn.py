@@ -12,6 +12,16 @@ from src.database import get_db_cursor
 from src.reconcile.bank_matcher import BankMatcher
 
 
+def test_golden_statement_preserves_reference_numbers():
+    sample = PROJECT_ROOT / "data/samples/golden_test_set/04_sao_ke_ngan_hang_mau.csv"
+    transactions = BankMatcher._parse_statement_bytes(sample.name, sample.read_bytes())
+    assert [tx["reference_no"] for tx in transactions] == [
+        "FT2631600102", "FT2631800999", "FT2632200005"
+    ]
+    assert [tx["amount"] for tx in transactions] == [11_000_000, 4_500_000, 55_000]
+    assert [tx["source_row"] for tx in transactions] == [2, 3, 4]
+
+
 def test_parse_four_vietnamese_bank_csv_templates():
     vcb_csv = (
         "Ngày GD,Số CT,Phát sinh nợ,Diễn giải,Tài khoản đối ứng\n"

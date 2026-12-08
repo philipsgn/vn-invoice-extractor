@@ -761,6 +761,7 @@ class MISAExporter:
     @staticmethod
     def _extract_line_items(inv: dict) -> List[dict]:
         """Trích xuất line items từ invoice JSON."""
+        from src.pipeline.orchestrator import _safe_cast_to_numeric
         items = inv.get("line_items", [])
         if not items:
             return []
@@ -774,14 +775,9 @@ class MISAExporter:
 
                 def ga(k) -> Optional[float]:
                     raw = gv(k)
-                    if raw is None:
-                        return None
-                    try:
-                        c = re.sub(r"[₫VNDvnd,.\s]", "", str(raw))
-                        c = re.sub(r"[^\d]", "", c)
-                        return float(c) if c else None
-                    except (ValueError, TypeError):
-                        return None
+                    if k == "vat_rate" and isinstance(raw, str):
+                        raw = raw.replace("%", "")
+                    return _safe_cast_to_numeric(raw, None)
 
                 result.append({
                     "code":           str(gv("code") or gv("item_code") or "").strip(),

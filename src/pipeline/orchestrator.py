@@ -51,10 +51,15 @@ def _get_ram_usage_mb() -> float:
 def _safe_cast_to_numeric(val: Any, default: float = 0.0) -> float:
     """Safe numeric parser adhering to Zero Trust Data rule."""
     import math
+    from decimal import Decimal
     if val is None:
         return default
-    if isinstance(val, (int, float)):
-        return default if math.isnan(val) or math.isinf(val) else float(val)
+    if isinstance(val, (int, float, Decimal)):
+        try:
+            numeric = float(val)
+            return numeric if math.isfinite(numeric) else default
+        except (ValueError, TypeError, OverflowError):
+            return default
     try:
         clean = str(val).strip().replace("đ", "").replace("₫", "").replace("VND", "").replace("vnd", "").strip()
         if not clean or clean.lower() in ("nan", "none", "null", "inf", "-inf"):
@@ -181,6 +186,8 @@ class PipelineOrchestrator:
                     "quantity": _safe_cast_to_numeric(it.get("quantity"), 1.0),
                     "unit_price": _safe_cast_to_numeric(it.get("unit_price"), 0.0),
                     "total_amount": _safe_cast_to_numeric(it.get("total") or it.get("total_before_tax"), 0.0),
+                    "vat_rate": it.get("vat_rate"),
+                    "vat_amount": _safe_cast_to_numeric(it.get("vat_amount"), 0.0),
                 }
                 for idx, it in enumerate(xml_json.get("line_items") or [])
             ]
@@ -734,8 +741,8 @@ class PipelineOrchestrator:
                 unit_price = _safe_cast_to_numeric(it.get("unit_price", 0))
                 row_total = _safe_cast_to_numeric(it.get("total_amount", it.get("total", it.get("amount", 0))))
                 cur.execute("""
-                    INSERT INTO line_items (id, extraction_id, line_no, description, unit, quantity, unit_price, total_amount)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO line_items (id, extraction_id, line_no, description, unit, quantity, unit_price, total_amount, vat_rate, vat_amount)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     f"item_{uuid.uuid4().hex[:10]}", ext_id,
                     it.get("line_no", idx + 1),
@@ -743,7 +750,9 @@ class PipelineOrchestrator:
                     unit,
                     qty,
                     unit_price,
-                    row_total
+                    row_total,
+                    str(it["vat_rate"]) if it.get("vat_rate") is not None else None,
+                    _safe_cast_to_numeric(it.get("vat_amount"), 0.0),
                 ))
 
             # Insert validations (single clean pass)

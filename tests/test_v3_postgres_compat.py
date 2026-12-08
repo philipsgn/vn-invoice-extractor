@@ -67,6 +67,48 @@ class _RecordingFakeCursor:
         return self._rows[:size] if size is not None else list(self._rows)
 
 
+@pytest.mark.parametrize("replacement", [None, "new", "old"])
+def test_bank_reservation_release_is_portable_and_workspace_scoped(replacement):
+    import sqlite3
+    from src.reconcile.bank_matcher import BankMatcher
+
+    # Execute the actual SQL on a minimal isolated schema. Trace the release
+    # statement through the PG adapter as well to catch SQLite-only IS NOT ?.
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.executescript("""
+            CREATE TABLE bank_transactions (id TEXT PRIMARY KEY, workspace_id TEXT, is_reconciled INTEGER);
+            CREATE TABLE reconciliations (workspace_id TEXT, document_id TEXT, bank_transaction_id TEXT, reconcile_status TEXT);
+            CREATE TABLE payment_allocations (workspace_id TEXT, bank_transaction_id TEXT, allocation_status TEXT);
+            INSERT INTO bank_transactions VALUES ('old', 'ws-a', 1), ('new', 'ws-a', 0), ('foreign', 'ws-b', 1);
+            INSERT INTO reconciliations VALUES ('ws-a', 'doc-a', 'old', 'matched'), ('ws-b', 'doc-a', 'foreign', 'matched');
+        """)
+        class TracedCursor:
+            def __init__(self):
+                self.cursor = conn.cursor()
+                self.calls = []
+
+            def execute(self, sql, params):
+                self.calls.append((sql, params))
+                self.cursor.execute(sql, params)
+
+            @property
+            def rowcount(self):
+                return self.cursor.rowcount
+
+        cur = TracedCursor()
+        BankMatcher._reserve_transaction(cur, "ws-a", "doc-a", replacement)
+        states = dict(conn.execute("SELECT id, is_reconciled FROM bank_transactions"))
+        assert states == {"old": int(replacement == "old"), "new": int(replacement == "new"), "foreign": 1}
+        recorder = _RecordingFakeCursor()
+        pg_cur = db._PgCursorWrapper(recorder)
+        for sql, params in cur.calls:
+            pg_cur.execute(sql, params)
+        assert all(not re.search(r"\bIS\s+NOT\s+%s", sql, re.I) for sql, _ in recorder.calls)
+    finally:
+        conn.close()
+
+
 def test_translate_sql_for_postgres_placeholders_and_escaping():
     sql = (
         "SELECT * FROM docs WHERE workspace_id = ? "

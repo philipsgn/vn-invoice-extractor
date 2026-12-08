@@ -242,16 +242,8 @@ class VATReportExporter:
             return v if v is not None else default
 
         def parse_amt(raw) -> float:
-            if raw is None:
-                return 0.0
-            if isinstance(raw, (int, float)):
-                return 0.0 if math.isnan(raw) or math.isinf(raw) else float(raw)
-            try:
-                c = re.sub(r"[₫VNDvnd,.\s]", "", str(raw))
-                c = re.sub(r"[^\d]", "", c)
-                return float(c) if c else 0.0
-            except Exception:
-                return 0.0
+            from src.pipeline.orchestrator import _safe_cast_to_numeric
+            return _safe_cast_to_numeric(raw, 0.0)
 
         raw_date = get("invoice_date")
         date_obj = None

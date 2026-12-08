@@ -259,7 +259,7 @@ class ExportService:
                 WHERE id IN ({placeholders}) AND workspace_id = ?
             """, (*candidate_ids, workspace_id))
             db_docs = cur.fetchall()
-            unapproved_in_tx = [r["id"] for r in db_docs if r["status"] != "approved"]
+            unapproved_in_tx = [r["id"] for r in db_docs if r["status"] not in ("approved", "exported")]
             if unapproved_in_tx:
                 raise ExportError(
                     f"Xung đột trạng thái: Có {len(unapproved_in_tx)} hóa đơn chưa được phê duyệt tại thời điểm ghi xuất.",
@@ -283,8 +283,8 @@ class ExportService:
             cur.execute(f"""
                 UPDATE documents 
                 SET status = 'exported', updated_at = CURRENT_TIMESTAMP
-                WHERE id IN ({placeholders})
-            """, tuple(candidate_ids))
+                WHERE id IN ({placeholders}) AND workspace_id = ?
+            """, (*candidate_ids, workspace_id))
 
         # 7. Ghi audit log
         AuditService.log_change(
