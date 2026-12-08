@@ -262,6 +262,7 @@ class HeuristicAnchorRefiner:
         num_entry = cls._extract_invoice_number(header_lines)
         if num_entry:
             res["invoice_number"] = num_entry["number"]
+            res["invoice_number_raw"] = num_entry.get("raw_number", num_entry["number"])
             res["invoice_number_bbox"] = num_entry["bbox"]
 
         sym_entry = cls._extract_invoice_symbol(header_lines)
@@ -494,13 +495,15 @@ class HeuristicAnchorRefiner:
 
             m = num_anchor.search(text) or bare_num_anchor.search(text)
             if m:
+                # Keep the historical canonical matching value, alongside the
+                # printed identifier used for source-preserving output.
                 inv_num = m.group(1).lstrip("0") or m.group(1)
                 bbox = line.bbox
                 for t in line.sorted_tokens:
                     if m.group(1) in t["text"]:
                         bbox = t["bbox"]
                         break
-                return {"number": inv_num, "bbox": bbox}
+                return {"number": inv_num, "raw_number": m.group(1), "bbox": bbox}
 
         # Fallback: standalone 6-8 digit number in top-right header quadrant
         for line in header_lines:

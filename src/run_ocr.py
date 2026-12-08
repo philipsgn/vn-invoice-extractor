@@ -280,10 +280,17 @@ class OCRRunner:
         project_root = Path(__file__).resolve().parent.parent
         local_yml = project_root / "models" / "vietocr" / "vgg_transformer.yml"
         local_weight = project_root / "models" / "vietocr" / "vgg_transformer.pth"
+        bundled_config = project_root / "configs" / "ocr" / "vgg_transformer.json"
 
         if local_yml.exists():
-            cfg = Cfg.load_config_from_file(str(local_yml))
+            import yaml
+            cfg = Cfg(yaml.safe_load(local_yml.read_text(encoding="utf-8")))
             print(f"✅ [PRODUCTION] Loading local offline config: {local_yml}")
+        elif model_name == "vgg_transformer" and bundled_config.is_file():
+            cfg = Cfg(json.loads(bundled_config.read_text(encoding="utf-8")))
+            print(f"✅ [PRODUCTION] Loading bundled offline config: {bundled_config}")
+        elif model_name == "vgg_transformer":
+            raise FileNotFoundError("Missing local VietOCR config; refusing a runtime config download.")
         else:
             cfg = Cfg.load_config_from_name(model_name)
 
@@ -291,7 +298,7 @@ class OCRRunner:
             cfg["weights"] = str(local_weight)
             print(f"✅ [PRODUCTION] Loading local weights: {local_weight}")
         else:
-            print(f"⚠️ [WARNING] Local weights not found at {local_weight}. Falling back to default.")
+            raise FileNotFoundError(f"Missing local VietOCR weights: {local_weight}")
 
         cfg["device"]                  = device
         cfg["predictor"]["beamsearch"] = bool(beamsearch)

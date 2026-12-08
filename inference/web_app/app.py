@@ -533,6 +533,13 @@ class FallbackOCRRunner:
 # ──────────────────────────────────────────────────────────────────────────────
 # 7.  MODEL  MANAGER       singleton, thread-safe lazy load
 # ──────────────────────────────────────────────────────────────────────────────
+def _ocr_rules_backend_enabled() -> bool:
+    backend = os.getenv("VNEXTRACT_EXTRACTION_BACKEND", "layoutlmv3").strip().lower()
+    if backend not in ("layoutlmv3", "ocr_rules"):
+        raise RuntimeError("VNEXTRACT_EXTRACTION_BACKEND must be layoutlmv3 or ocr_rules")
+    return backend == "ocr_rules"
+
+
 class ModelManager:
     _instance: Optional["ModelManager"] = None
     _class_lock = threading.Lock()
@@ -673,6 +680,8 @@ class ModelManager:
         return self._all_in_one_model
 
     def _ensure_all_in_one(self):
+        if _ocr_rules_backend_enabled():
+            raise RuntimeError("LayoutLMv3 loading is disabled in OCR/rules mode")
         with self._lazy_lock:
             if self._all_in_one_model is not None: return
             p = Path(Config.MODEL_PATH_ALL_IN_ONE)
@@ -702,7 +711,9 @@ class ModelManager:
                 log.info("  ... ModelManager: Base components (OCR + Engine) loaded.")
                 
                 # Pre-warm models safely based on All-in-One availability
-                if self.has_all_in_one_model():
+                if _ocr_rules_backend_enabled():
+                    log.info("OCR/rules backend: LayoutLMv3 and legacy model loading disabled.")
+                elif self.has_all_in_one_model():
                     log.info("  [RAM SAFE] All-in-One Model detected. Pre-warming ONLY All-in-One model (~500MB RAM)...")
                     self._ensure_all_in_one()
                     log.info("  [RAM SAFE] Skipped loading legacy 3 models (Header/Table/Footer) to protect Core i3 RAM.")
@@ -2285,6 +2296,13 @@ def stage3_inference(
     """
     Run All-in-One Model if available; otherwise fallback to Header, Table, Footer triple models.
     """
+    if _ocr_rules_backend_enabled():
+        # No model tags or model confidence are fabricated. Stage 4 consumes
+        # the real OCR text/boxes through the existing deterministic parsers.
+        log.info("Stage 3: OCR/rules backend, skipping all LayoutLMv3 inference.")
+        return (["O"] * len(words), [0.0] * len(words),
+                ["O"] * len(words), [0.0] * len(words),
+                ["O"] * len(words), [0.0] * len(words), [])
     pil_image = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
 
     # Ưu tiên số 1: All-in-One LayoutLMv3 Model (Tối ưu RAM & 1 Forward Pass)
@@ -2905,7 +2923,7 @@ def stage4_postprocess(
 
     # 4. Invoice Number & Date: Single-Source-of-Truth
     if heuristics.get("invoice_number"):
-        _set_coupled("invoice", "number", heuristics["invoice_number"], 0.97)
+        _set_coupled("invoice", "number", heuristics.get("invoice_number_raw") or heuristics["invoice_number"], 0.97)
         inv_num_bbox = heuristics.get("invoice_number_bbox")
     else:
         inv_num_bbox = ai_bboxes.get("invoice_number")
@@ -3372,7 +3390,7 @@ def run_full_pipeline(
 
         # --- Local Model Extraction Logic (Fallback / Default) ---
         if raw_result is None:
-            log.info("Executing local LayoutLMv3 pipeline (Stage 2, 3, 4)...")
+            log.info("Executing local %s pipeline (Stage 2, 3, 4)...", "OCR/rules" if _ocr_rules_backend_enabled() else "LayoutLMv3")
             from src.pipeline.pdf_fastpath import extract_digital_pdf_pages, deskew_image_bgr
             digital_pages = extract_digital_pdf_pages(image_bytes) if ext == ".pdf" else []
 
@@ -3462,6 +3480,8 @@ def run_full_pipeline(
                         log,
                         sw_items=sw_items,
                     )
+                    if _ocr_rules_backend_enabled():
+                        raw_result["extraction_engine"] = "ocr_rules"
                     # Multi-page PDF continuation: append items from pages 2..N & update footer from last page
                     if digital_pages and len(digital_pages) > 1 and isinstance(raw_result, dict):
                         from src.rules.column_table_extractor import ColumnTableExtractor
@@ -3536,13 +3556,15 @@ def run_full_pipeline(
                 ]
         
         # BUG 2: Attach engine info (local-first default)
-        if raw_result and raw_result.get("extraction_engine") == "enterprise_doc_extractor":
-            extraction_engine = "enterprise_doc_extractor"
+        if raw_result and raw_result.get("extraction_engine") in ("enterprise_doc_extractor", "ocr_rules"):
+            extraction_engine = raw_result["extraction_engine"]
         elif GEMINI_ENABLED and enable_cloud_ai and raw_result and "gemini" in str(raw_result).lower():
             extraction_engine = "gemini"
         else:
             extraction_engine = "layoutlmv3_local"
         final["extraction_engine"] = extraction_engine
+        if extraction_engine == "ocr_rules":
+            final["confidence_semantics"] = "heuristic_score_not_calibrated"
         if extraction_engine == "layoutlmv3_local" and enable_cloud_ai and GEMINI_ENABLED:
             final.setdefault("warnings", []).append("Cloud AI không khả dụng; kết quả được xử lý nội bộ trên máy")
 
@@ -4708,6 +4730,9 @@ def _flatten_result(pipeline_result: dict, filename: str) -> dict:
         parsed_item["unit_price"] = unit_price
         parsed_item["total"] = row_total
         parsed_item["total_amount"] = row_total
+        parsed_item["vat_amount"] = _safe_cast_to_numeric_v2(
+            parsed_item.get("vat_amount", parsed_item.get("line_tax", 0))
+        )
         clean_items.append(parsed_item)
 
     net_amt = float(_safe_cast_to_numeric_v2(_val(invoice, "subtotal")) or 0)
@@ -4727,6 +4752,7 @@ def _flatten_result(pipeline_result: dict, filename: str) -> dict:
 
     flat_out = {
         "filename":         filename,
+        "extraction_engine": pipeline_result.get("extraction_engine", "unknown"),
         "raw_json":         json.dumps(pipeline_result, default=str, ensure_ascii=False, indent=2),
         "entities_bbox":     pipeline_result.get("entities_bbox", {}),
         "low_conf_count":   low_conf_count,
@@ -4741,6 +4767,8 @@ def _flatten_result(pipeline_result: dict, filename: str) -> dict:
         "buyer_tax_id":     _clean_ocr_text(_val(buyer, "tax_code", "")),
         "net_amount":       net_amt,
         "vat_amount":       vat_amt,
+        "vat_rate":         _val(invoice, "vat_rate", ""),
+        "payment_method":   _val(invoice, "payment_method", "") or pipeline_result.get("payment_method", ""),
         "total_amount":     total_amt,
         "status":           pipeline_result.get("status", "ok"),
         "confidence":       document_confidence,

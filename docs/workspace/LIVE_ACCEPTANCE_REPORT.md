@@ -1,5 +1,54 @@
 # Live acceptance — VNExtract Cloud Split
 
+## Direction A — OCR/rules acceptance + guarded Kaggle retrain (2026-12-08)
+
+The operator explicitly selected parallel Direction A and clarified authorization to push/deploy after green checks. The prior deployment-approval and clean-LayoutLMv3 dependencies below are superseded for this acceptance mode: **current image acceptance uses real PaddleOCR + VietOCR + the existing rule-based parsers, not LayoutLMv3**. The corrupt checkpoint remains excluded. Clean LayoutLMv3 retraining/benchmarking/loading is a later, separately evidenced step, not a prerequisite falsely represented as done today.
+
+Pre-deployment implementation: HF defaults to `VNEXTRACT_EXTRACTION_BACKEND=ocr_rules`; ModelManager skips all LayoutLMv3 prewarming, Stage 3 skips model inference, and a direct All-in-One load is explicitly refused. Existing local default remains layoutlmv3 unless opted in. Real OCR tokens/boxes feed InvoiceExtractionEngine, HeuristicAnchorRefiner and ColumnTableExtractor; Rule Pack 2026 stays in the Web App. Backend provenance is returned/persisted as ocr_rules, with heuristic scores identified as uncalibrated. Printed invoice numbers preserve zeroes while the prior canonical matching value remains separately available. Line VAT/rate/payment fields survive flattening. No fake OCR, NaN repair, TLS bypass or statutory-rule change was introduced. ADR-041 records this decision.
+
+Notebook `kaggle/kaggle-train-all-in-one-layoutlmv3.ipynb`: fp16=False, bf16=False, max_grad_norm=1.0, logging_nan_inf_filter=False. A guarded Trainer checks loss/logits/gradients and post-optimizer state; every save checks all parameters/buffers plus a real validation forward before writing. Final artifact is checked again before optional HF Model Hub upload using Kaggle Secrets HF_TOKEN. Upload is disabled by default and returns a revision to pin. No local training or new checkpoint quality claim. Notebook test-first evidence: 5 failures before implementation → 6 passes, with clean/nonfinite save and publication probes; tiny real-PyTorch forward probes also distinguished NaN parameter, Inf buffer and NaN logits. Eleven non-shell code cells compile; notebook has no stored output cells.
+
+Final pre-deployment regression after the last source edit: **296 passed, 3 deselected**, one dependency deprecation warning, 62.90s; sliding-window corrupt-checkpoint tests excluded as stated earlier. Node **23 passed**, no failures/skips. Import and XML n=10 / isolated E2E 4/4 / digital-PDF n=30 evaluators all exit 0/all_passed; diff --check exit 0. Temporary DB/storage used, two CPU threads, no real data/app.db access. OCR-mode startup/model-load guards were first observed failing, then passed. An additional real deterministic postprocessor probe uses synthetic PDF text and does not claim scan OCR performance. Existing nationwide-layout test assertions were preserved. Independent read-only peer review found no concrete code blocker; actual ZeroGPU and five-image results remain unproven until the deployment/runtime checks below are performed.
+
+## Latest deployment verification — 493f2631, 2026-12-08
+
+**Full live verdict remains NO-GO (image runtime and line-tax producer pending).** The exact ten approved files were committed as `493f2631f7da23d363eaefd15078e3c11c9371dd` and pushed to origin/main; screenshots, browser logs and skills were excluded. Vercel commit status is success, deployment `D2z2AEQENTokXsDSCyPebLaBAhjz`. GitHub CI run `47962828891` (run 7) completed success. The source repair is deployed to the Web App; the separate HF follow-up described below is not deployed.
+
+| Gate | Post-deploy evidence / remaining limit |
+| --- | --- |
+| 1 — Runtime/storage | At `2026-12-08T01:43:18Z` (08:43 Bangkok), health 200 healthy, PostgreSQL 37 tables, serverless=true, storage=supabase, remote worker enabled; upload-config 200 direct_signed. |
+| 2 — Workspace/access | Original retained workspace and invited chief/accountant memberships preserved. Current live tests below use admin, a permitted chief+ actor; they do not newly prove chief/accountant login after this deployment. Earlier membership and role-denial results remain separately dated evidence. |
+| 3 — Review/reconcile | POST reconcile/run now 200, processed 3. XML2 (11M) matched `btx_30151ff51ad1`, Rule Pack PASS, non_cash_verified=true. XML1 below threshold PASS; XML3 stays WARNING, non_cash_verified=false. No 500 from the former `IS NOT $2` query. Both remaining synthetic invoices reviewed via admin (200), with explicit acknowledgement that the cash warning is retained and review does not establish VAT deductibility. Existing bank rows still have blank references from the earlier import; no duplicate import/data overwrite was used to claim repair. |
+| 4 — Images | Existing five jobs remain terminal failed with GPU task aborted. No new image retry after diagnosing broken startup and invalid local checkpoint. |
+| 5 — Governed CoA / period-close | XML1 suggestion now 200, `WORKSPACE_APPROVED_VENDOR_RULE`, confidence 0.92, debit 6422/credit 111, linked to admin's approved rule. November checklist after review has 3 documents, zero blockers, one retained cash-payment warning. Actual close, same-key replay, reopen with reason, and same-key replay after reopen all return 200; detailed IDs below. Expense-policy over-limit/printer quote scenarios still await image extraction. |
+| 6 — Export | MISA re-export 201 (`exp_ddacab5bcfb1`), followed by VAT 201 (`exp_bd3dd52284ad`); transaction-guard contradiction resolved. Both downloads 302/no-store → Supabase 200. MISA has 13 columns and correct quantity/prices/subtotals after numeric fix, but line VAT remains 0 from old Worker-produced persisted rows. Financial export is **not fully accepted** until Worker producer is updated, XML re-extracted/reviewed and tax cells verified. |
+
+### Post-deploy workbook inspection
+
+- New MISA SHA-256: `a4b2a654c3455b8bb4402f547b20602b1587a13493e519a522586a1c18ebf7a6`. Sheet MISA_SME_2024: H2=5, I2=400,000, J2=2,000,000; H3=1, J3=1,000,000; J4=3,000,000. Accounts reflect accepted workspace rule (`6422; 111`). L2:L4 remain 0 and are not accepted as correct tax.
+- VAT report SHA-256: `9807f781a566858b664e7266369c84468496d13f9bcd0b5a46760f1dace23bc0`. Row 6 and total row 7 contain net 3,000,000 and VAT 300,000. Displayed rate remains 0 from empty header rate; no claim of fully corrected tax semantics or MISA import into a real accounting installation.
+
+### Live period workflow (nonempty November period)
+
+Closed `per_bf15b16fdfc8` with three reviewed documents and one acknowledged statutory warning. Snapshot `psnap_5e2f9a24a8df`, hash `32a86fd0290c5cbe438149992a2a7fca483d848727c1dfbef1d8ddf647331c96`. Same-key replay returns the identical snapshot and idempotent_replay=true. Reopen with explicit reason returns open. Replay of the original close key afterward returns current_period_status/status=open, snapshot_status=closed and the same snapshot ID; final checklist confirms period still open. This tests the actual nonempty period, not an empty-period substitute. Direct audit-table inspection or a live count query was not performed, so immutable audit rows/snapshot count are not independently attested beyond API responses and offline regression.
+
+### HF root-cause evidence and prepared follow-up
+
+Supplied container log proves the expired TLS certificate at `vocr.vn` prevents remote VietOCR configuration loading during startup. Model startup fails and is swallowed by the old entrypoint. Image logs reach Stage 1, then stall before Stage 2 completes and are killed for exceeding ZeroGPU duration. Source acquires an outer parent inference RLock before calling a separately executed ZeroGPU function that acquires the same lock; offline probe reproduces the lock obstruction and tests removal of the parent hold. No TLS verification bypass, fake OCR or increased duration is used.
+
+Additional model integrity scan (read-only, CPU threads=2):
+
+- LayoutLMv3 safetensors: 503,847,324 bytes, all 216 floating tensors checked; `classifier.out_proj.weight` shape [49,768] contains **4 NaN**, no Inf. No other nonfinite tensor found. No local LFS backup or alternate model repo was found through the configured HF account. A clean trained checkpoint is required; NaNs were not filled or silently masked.
+- VietOCR: 151,815,373 bytes; loaded using restricted weights-only CPU loading, 302 state tensors, no nonfinite floating tensors.
+
+Prepared local Worker follow-up files: `deploy/hf_space_app.py`, `src/pipeline/orchestrator.py`, `src/run_ocr.py`, `configs/ocr/vgg_transformer.json`, `tests/test_hf_worker_runtime.py`. Changes bundle trusted local OCR configuration, require local VietOCR weights, remove the outer lock across the process boundary, serialize GPU admission in the parent, expose image readiness and reject image/PDF jobs with 503 IMAGE_RUNTIME_NOT_READY after startup failure while keeping signed XML jobs available. Five focused runtime tests cover config-without-remote-loader, concurrency, readiness, degraded-image rejection/XML allowance and the parent-lock boundary. Tests do not establish successful real GPU execution.
+
+After the final Worker source/test edit: app import, XML n=10, isolated E2E 4/4, digital-PDF n=30 all exit 0/all_passed; **286 pytest passed, 3 real-DB metadata tests deselected**, sliding-window checkpoint excluded; **23 Node passed**; diff --check exit 0. One dependency deprecation warning; full pytest 60.44s. All DB tests used temporary paths. Short `.audit_worker_fix` directory cleaned.
+
+### Explicit remaining approval / model dependency
+
+An attempt to deploy the three Worker source files, bundled config and validated VietOCR weight to `phatphan2005/vnextract-worker` was **rejected before execution by automatic approval review**: the ten-file approval applied to main, and uploading five exact payloads including a ~152MB checkpoint to HF requires separate approval for that deployment/data transfer. No HF commit/upload was made; do not bypass this rejection. The exact five payloads were presented for operator approval. The corrupt LayoutLMv3 checkpoint is excluded from the requested upload. A separate request for a clean trained checkpoint (local path or HF model repo/revision) is pending. Neither approval nor a working checkpoint is inferred from restarting the goal. Main's approved ten-file push and Vercel verification are complete; the remaining Worker follow-up stays local pending these dependencies.
+
 ## Approved deployment follow-up — 2026-12-08
 
 Operator explicitly approved committing/pushing the nine tested source/test files plus this report (ten total), excluding screenshots/browser logs/skills. This supersedes the pending-approval wording in the historical sections below.

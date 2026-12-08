@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ os.environ["NUMEXPR_NUM_THREADS"] = "2"
 os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
 os.environ.setdefault("VNEXTRACT_ENV", "production")
 os.environ.setdefault("VNEXTRACT_AUTO_SEED", "0")
+os.environ.setdefault("VNEXTRACT_EXTRACTION_BACKEND", "ocr_rules")
 os.environ.setdefault("VNEXTRACT_DATA_DIR", "/data/vnextract")
 os.environ["DEVICE"] = "cuda"
 os.environ.setdefault("GRADIO_SERVER_PORT", "7860")
@@ -63,20 +65,24 @@ from src.jobs.remote_worker import (
     HMAC_TIMESTAMP_HEADER,
     get_ai_worker_secret,
     process_and_callback_async,
+    sanitize_worker_error,
     verify_signature,
 )
 
 # ZeroGPU expects model placement on CUDA during startup (CUDA emulation is
 # active outside decorated calls). PaddleOCR itself remains CPU-backed.
 model_manager = flask_module.ModelManager.get()
+_image_runtime_error = None
 try:
     model_manager.load(flask_module.logger)
 except Exception as _load_err:
+    _image_runtime_error = sanitize_worker_error(_load_err)
     flask_module.logger.warning(
         "ModelManager.load() skipped/partial on Space startup (%s); continuing with OCR/rule/XML/fastpath.",
         _load_err,
     )
 _pipeline_impl = flask_module.run_full_pipeline
+_worker_dispatch_lock = threading.Lock()
 
 
 def _execute_pipeline(image_bytes: bytes, filename: str, enable_cloud_ai: bool = False) -> dict[str, Any]:
@@ -104,7 +110,12 @@ def _flask_pipeline_adapter(
 ) -> dict[str, Any]:
     # Pass only serializable values across ZeroGPU's worker boundary. The Flask
     # logger and metrics collector are resolved in the worker from module state.
-    return _flask_zero_gpu_pipeline(image_bytes, filename, enable_cloud_ai)
+    if _image_runtime_error:
+        raise RuntimeError(f"IMAGE_RUNTIME_NOT_READY: {_image_runtime_error}")
+    # Serialize admission in the parent. The GPU child never acquires this
+    # lock; its own inference_lock remains free when the process is created.
+    with _worker_dispatch_lock:
+        return _flask_zero_gpu_pipeline(image_bytes, filename, enable_cloud_ai)
 
 
 flask_module.run_full_pipeline = _flask_pipeline_adapter
@@ -135,9 +146,13 @@ host = FastAPI()
 def worker_health():
     """Health probe for VNExtract v3 stateless remote AI worker."""
     return {
-        "status": "ok",
+        "status": "degraded" if _image_runtime_error else "ok",
         "worker_configured": bool(get_ai_worker_secret()),
         "device": os.environ.get("DEVICE", "cpu"),
+        "image_ready": _image_runtime_error is None,
+        "image_error": _image_runtime_error,
+        "extraction_backend": os.environ.get("VNEXTRACT_EXTRACTION_BACKEND", "ocr_rules"),
+        "layoutlmv3_enabled": not flask_module._ocr_rules_backend_enabled(),
     }
 
 
@@ -173,6 +188,14 @@ async def worker_extract(request: Request):
     required_fields = ("job_id", "workspace_id", "document_id", "filename", "file_download_url", "callback_url")
     if not isinstance(payload, dict) or any(not payload.get(k) for k in required_fields):
         return JSONResponse({"success": False, "error": {"code": "MISSING_REQUIRED_FIELDS"}}, status_code=400)
+
+    if _image_runtime_error and Path(str(payload["filename"])).suffix.lower() in {
+        ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".pdf"
+    }:
+        return JSONResponse(
+            {"success": False, "error": {"code": "IMAGE_RUNTIME_NOT_READY", "message": _image_runtime_error}},
+            status_code=503,
+        )
 
     process_and_callback_async(payload, secret=secret, background=True)
     return JSONResponse(

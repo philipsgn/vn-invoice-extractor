@@ -660,3 +660,13 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
 - **Hệ quả & Giới hạn Nghiệm thu**:
   - Toàn bộ P0–P2.3 đạt `implemented` & `offline/mock verified` trên SQLite cô lập (`data/app.db` không bị sửa trong kiểm thử; `272 passed, 3 deselected` pytest đọc metadata DB thật hoặc `275 passed` toàn bộ offline trừ sliding-window checkpoint untracked, `23` Node DOM E2E, `eval_golden_xml.py` `n=10`, `eval_golden_e2e.py` `4/4`, `eval_ocr_synthetic_holdout.py` `n=30` đều `all_passed: true`).
   - Các cổng **chưa** xác minh ở thời điểm chốt P2.3: chạy thực tế trên PostgreSQL/Supabase live, chạy `.github/workflows/ci.yml` trên GitHub Ubuntu runner sau push, đánh giá OCR trên $\ge 30$ chứng từ thật đã khử định danh, và nghiệm thu `live accepted`.
+
+## ADR-041 — OCR/rules cho nghiệm thu live, tách retrain LayoutLMv3 khỏi hạ tầng (2026-12-08)
+
+- **Bối cảnh**: Worker đã xử lý XML/callback thành công nhưng ảnh bị ZeroGPU abort. Log chứng minh VietOCR tải cấu hình từ máy chủ có chứng chỉ TLS hết hạn; lock suy luận còn bị giữ ở tiến trình cha khi vào ZeroGPU. Checkpoint LayoutLMv3 cục bộ có 4 NaN trong `classifier.out_proj.weight`; không có bản sạch để triển khai.
+- **Quyết định do người dùng chốt (Hướng A)**:
+  - HF Worker dùng `VNEXTRACT_EXTRACTION_BACKEND=ocr_rules`: PaddleOCR + VietOCR thật, InvoiceExtractionEngine/HeuristicAnchorRefiner/ColumnTableExtractor và Rule Pack 2026 ở Web App. Không nạp All-in-One hay ba model LayoutLMv3 legacy trong chế độ này; lệnh nạp trực tiếp cũng bị guard chặn.
+  - Cấu hình VietOCR đóng gói local, trọng số chỉ trên HF; không tắt xác minh TLS, không dùng dummy OCR, không sửa/điền NaN. Lock admission ở cha tách khỏi lock inference của tiến trình GPU. Health phải khai báo backend và image readiness thật; lỗi startup thì ảnh bị từ chối sớm, XML vẫn có thể hoạt động.
+  - Dữ liệu phải ghi nguồn `ocr_rules`; điểm heuristic không được coi là xác suất đã calibration. Kế toán vẫn duyệt trước xuất. Không thay đổi Rule Pack 2026, Workslop Guard, schema hay tenant isolation.
+  - Notebook Kaggle chuyển FP32, clip gradient 1.0 và fail-fast nonfinite; mọi lần lưu kiểm tra parameters, buffers và logits trên một validation forward. Upload Model Hub là opt-in qua Kaggle Secrets, kiểm lại artifact và ghi revision cụ thể. Không train trên máy local.
+- **Trạng thái & ranh giới**: Backend/notebook được triển khai và kiểm thử offline trước khi deploy; nghiệm thu live Gate 3–6 theo dõi tại `LIVE_ACCEPTANCE_REPORT.md`. Chưa được gọi `live accepted` hoặc tuyên bố chất lượng LayoutLMv3 mới trước khi retrain/đánh giá trên Kaggle và deploy checkpoint sạch. Các ảnh đang dùng là dữ liệu tổng hợp, không thay thế bộ chứng từ SME thật đã khử định danh.

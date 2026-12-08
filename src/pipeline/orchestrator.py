@@ -23,7 +23,6 @@ from typing import Dict, Any, Callable, List, Optional
 
 from src.database import get_db_cursor
 from src.services.storage import StorageService
-from src.jobs.queue import inference_lock
 from src.pipeline.classifier import DocumentClassifier
 from src.ingestion.docx_handler import DocxHandler
 from src.services.semantic_verifier import get_semantic_verifier
@@ -196,6 +195,7 @@ class PipelineOrchestrator:
             total_amt = _safe_cast_to_numeric(xml_json.get("total_amount"), 0.0)
             extraction_result = {
                 "invoice_type": "HOA_DON_XML",
+                "extraction_engine": "hddt_xml",
                 "doc_category": "invoice_xml_hddt",
                 "invoice_number": xml_json.get("invoice_number") or "",
                 "invoice_series": xml_json.get("invoice_serial") or "",
@@ -290,17 +290,18 @@ class PipelineOrchestrator:
         else:
             if progress_cb:
                 progress_cb(cb_id, 30, "2. Nhận diện văn bản & bảng biểu...")
-            with inference_lock:
-                if progress_cb:
-                    progress_cb(cb_id, 65, "3. Phân tích bố cục chứng từ & bóc tách trường dữ liệu...")
-                from inference.web_app.app import run_full_pipeline, _flatten_result
+            if progress_cb:
+                progress_cb(cb_id, 65, "3. Phân tích bố cục chứng từ & bóc tách trường dữ liệu...")
+            from inference.web_app.app import run_full_pipeline, _flatten_result
 
-                pipeline_res = run_full_pipeline(file_bytes, filename, logger, None, enable_cloud_ai=enable_cloud_ai)
-                flat = _flatten_result(pipeline_res, filename)
-                extraction_result = flat
-                line_items_list = flat.get("line_items", [])
-                if progress_cb:
-                    progress_cb(cb_id, 80, "4. Kiểm toán đối chiếu Rule Pack 2026 (Luật 48/2024, NĐ 181/2025, NĐ 144/2026)...")
+            # The pipeline owns its inference lock. Do not carry a held parent
+            # lock into the separate process used by the ZeroGPU adapter.
+            pipeline_res = run_full_pipeline(file_bytes, filename, logger, None, enable_cloud_ai=enable_cloud_ai)
+            flat = _flatten_result(pipeline_res, filename)
+            extraction_result = flat
+            line_items_list = flat.get("line_items", [])
+            if progress_cb:
+                progress_cb(cb_id, 80, "4. Kiểm toán đối chiếu Rule Pack 2026 (Luật 48/2024, NĐ 181/2025, NĐ 144/2026)...")
 
         return {
             "doc_type": doc_type,
@@ -706,9 +707,10 @@ class PipelineOrchestrator:
                     buyer_name, buyer_tax_id, payment_method,
                     net_amount, vat_rate, vat_amount, total_amount, currency,
                     confidence_score, raw_json, semantic_audit, confidence_summary
-                ) VALUES (?, ?, ?, 1, 'all-in-one-v1', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'VND', ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'VND', ?, ?, ?, ?)
             """, (
                 ext_id, document_id, next_ver,
+                ext.get("extraction_engine") or "unknown",
                 ext.get("invoice_type", "HOA_DON_GTGT"),
                 ext.get("invoice_number", ""),
                 ext.get("invoice_series", ""),
