@@ -1,5 +1,44 @@
 # Live acceptance — VNExtract Cloud Split
 
+## Latest Direction A verdict — 2026-12-08 10:08 Bangkok
+
+**CONDITIONAL GO for the OCR/rules infrastructure demonstration; NO-GO for full accounting-product live acceptance or unattended use with real SME data.** This section supersedes historical pending-approval and runtime-failure statements below. The requested live probes have been executed, including a final five-image batch. Passing job delivery does not establish OCR field/item accuracy.
+
+Source `f6cc54985cfcec873037cd08411e7c92abb1f5c4`: Vercel deployment `CMSsTMsy7gAmew6KfKDeNmJWEbJ6` succeeded; GitHub Actions run `47975912795` succeeded. HF Worker revision `0e653b824f3319455debe90a8b438e796ef579ce` is RUNNING on ZeroGPU. Health: HTTP 200, status=ok, image_ready=true, extraction_backend=ocr_rules, layoutlmv3_enabled=false. PaddleOCR + VietOCR + existing rule parsers are used; Rule Pack 2026 remains in the Web App. LayoutLMv3 retraining and loading a clean checkpoint remain a later stage.
+
+### Gates 3–6: measured outcome
+
+| Gate | Result | Live evidence |
+| --- | --- | --- |
+| 3 — remote extraction and persistence | PASS transport/runtime; FAIL accounting-ready image output | Final batch 5/5 jobs done/progress=100, engine=ocr_rules persisted through signed callbacks. No GPU/native failure in this batch. All five image extractions still have zero line items and some incorrect fields; they remain needs_review. |
+| 4 — review, audit and bank reconciliation | PASS XML path; CONDITIONAL image path | XML v2 explicitly approved by admin; audit API exposes REVIEW_APPROVE event aud_e3268a8abe6a with extraction_id ext_d25e9c5d83e9/version=2. XML 0000102 is matched to btx_30151ff51ad1 for 11,000,000, score=1, non_cash_verified=true, Rule PASS; cash XML warning retained. Shadow image export precheck can_export=false and POST export HTTP 400 PRECHECK_FAILED. A repeat reconcile POST exceeded the client observation timeout; its outcome was checked by GET rather than assuming success or blindly retrying. |
+| 5 — P1–P2.3 | PARTIAL / blockers below | CoA rule/suggestion persisted; meals policy warns at 18M vs 10M with statutory_override_allowed=false. Two RFQ quotes have spread=25%; actual printer invoice 10.4M vs lowest quote 10M gives variance=4%, PASS at 5% tolerance. Period close/replay/reopen was exercised on the three XML documents, but mixed date formats exclude image documents. RAG content lookup has two correctly scoped citations; unrelated question abstains. SQL analytics ignores document scope. Dedicated approved-monthly spending is not independently live accepted through an exposed endpoint. |
+| 6 — MISA, authentication and isolation | PASS tested paths | Downloaded MISA exp_2a79544ccfad has 13 columns and correct 3M net/300k VAT. Outsider chief login succeeds, then seven workspace endpoints all return 403 (extraction, original file, MISA download, period checklist, policy check, quotes, Copilot). Anonymous policy/checklist/Copilot return 401. No corrupt image output was approved or exported. |
+
+### Final five-image batch on the same Worker revision
+
+All times UTC on 2026-12-08. Files are **AI-generated synthetic fixtures**, despite the legacy directory name `data/samples/real-invoices/`; not real customer invoices. No inference output was seeded from the manifest.
+
+| Fixture | Document | Job | Created → completed | Result |
+| --- | --- | --- | --- | --- |
+| 01 — stationery 3.3M | doc_a197e03d8955 | job_331493c1cb4d | 03:07:29 → 03:07:52 | done; v3; number 0000101; net 3M, VAT 300k, total 3.3M; no items |
+| 02 — printer 10.4M | doc_198f9a02c70f | job_36a61413c877 | 03:07:33 → 03:07:59 | done; v2; number 0000205; amounts match manifest; seller/buyer tax identity wrong; no items |
+| 03 — education KCT 8.5M | doc_1ed7c46a0acb | job_ccfd88a33910 | 03:07:35 → 03:08:05 | done; v2; number 0000312; total 8.5M; KCT misrepresented as rate 0.96; seller tax identity wrong; no items |
+| 05 — entertainment 18M | doc_e529ec4a8606 | job_05f4b99c289e | 03:07:37 → 03:08:11 | done; v3; number 0000518; VAT wrongly 0; arithmetic FAIL correctly retained; no items |
+| 06 — crease/shadow 6.6M | doc_ce987bff240f | job_55809905330a | 03:07:40 → 03:08:17 | done; v2; number 0000622; net 6M, VAT 600k, total 6.6M; vendor name needs correction; no items |
+
+All five invoice numbers now match the fixtures; this is not a claim of complete extraction accuracy or long-duration reliability. The final batch spans 48 seconds from first creation to last callback. The measured successful batch validates the Thread-object ownership fix after earlier failed attempts; it does not erase those attempts.
+
+### Remaining acceptance blockers and next bounded work
+
+1. **P1 — image accounting quality**: zero line items in 5/5; seller/buyer MST assignment and KCT/VAT errors above. Improve parser/table handling against actual OCR output and preserve evidence for manual correction before accepting image-to-MISA. Keep current needs_review/export block. No claim of real-document benchmark quality.
+2. **P1 — period completeness** (`src/services/period_close_service.py:79`): month filter uses invoice_date LIKE 'YYYY-MM%', while persisted OCR dates are DD/MM/YYYY. November checklist reports only three XML documents and can_close=true despite five unreviewed November images. Normalize dates on ingestion and cover existing date formats in the checklist; prove all eight documents are included and close is blocked before releasing period close for this mixed dataset. Period is left open.
+3. **P1 — document-scoped SQL analytics** (`src/rag/copilot_engine.py:137`): prompt "Tổng tiền thanh toán và thuế GTGT của hóa đơn này là bao nhiêu?", scope_type=document, scope_id=doc_efab23295974 returned workspace total 54.8M over six invoices with five other document citations, rather than the selected 3.3M invoice. CONTENT_VECTOR respects document scope; ANALYTICS_SQL does not pass a document filter. Add filter enforcement for every SQL intent or abstain for unsupported scope, then test both API entrypoints. This probe did not reveal cross-workspace disclosure.
+
+Additional P2 follow-ups: CoA suggestion still references the old extraction version after re-extraction; regenerate/version-pin suggestions. XML header VAT rate remains blank, so the VAT-report header-rate defect is still open even though MISA line rates and tax totals now match source. Native OCR batch success is a smoke test, not sustained-load or cold-start SLA proof. Live chief/accountant permission evidence earlier in this report predates this rollout; current mutation probes use admin and are not falsely labelled chief tests.
+
+Notebook completion: FP32, gradient clipping, nonfinite loss/logit/state checks, pre-save validation forward, opt-in secret-backed Model Hub publication, and six unit tests are implemented. No Kaggle training or clean checkpoint publication was performed here. Final source regression: **298 passed, 3 real-DB metadata tests deselected**, 23 Node passed, all three evaluators pass, app import and diff --check exit 0. Sliding-window corrupt local checkpoint tests remain excluded explicitly. DB/storage tests used isolated temporary paths; no real data/app.db was read or written. Tracked source is clean after commits; browser logs/screenshots/skills and model weights are excluded from main commits. A real source-image preview loaded in the live Inspector; screenshot retained locally under .playwright-mcp/, not published as evidence of correct OCR.
+
 ## Runtime follow-up — 2026-12-08 09:45–09:54 Bangkok
 
 Further retry on `bc7f64f3` completed KCT (`job_e206e5da7d4f`) and shadow/crease (`job_52491a949f91`), but printer failed again during a three-image batch (`job_f7811036b68a`), while stationery and entertainment completed. Numeric thread IDs in the initial ownership guard can be reused after a thread exits; the guard now retains the actual Thread object plus PID. A deterministic regression probe simulates the same numeric ID for two distinct Thread objects, fails before this change and passes afterward. Final rerun after this source edit: **298 passed, 3 deselected, 63.03s**, Node 23/23, app import + three evaluators all exit 0; diff --check 0. This is a cache-ownership correction, not yet a claim of stable live batch OCR.
