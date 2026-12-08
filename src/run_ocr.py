@@ -273,7 +273,9 @@ class OCRRunner:
             cpu_threads=2,
         )
         self._paddle_options = (lang, use_angle_cls)
-        self._paddle_owner = (os.getpid(), threading.get_ident())
+        # Numeric thread IDs can be recycled after a ZeroGPU task exits.
+        # Retain the Thread object so a new executor cannot inherit its cache.
+        self._paddle_owner = (os.getpid(), threading.current_thread())
         return predictor
 
     def _init_vietocr(self, model_name: str, beamsearch: bool, device: str) -> Any:
@@ -325,7 +327,7 @@ class OCRRunner:
         import threading
         # Native predictors cannot be reused across the ZeroGPU fork/thread
         # boundary. Rebuild from cached model files in the actual OCR executor.
-        if self._paddle_owner != (os.getpid(), threading.get_ident()):
+        if self._paddle_owner != (os.getpid(), threading.current_thread()):
             self._paddle = self._init_paddleocr(*self._paddle_options)
         h, w = img.shape[:2]
 

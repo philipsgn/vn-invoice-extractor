@@ -21,6 +21,13 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_paddle_predictor_is_owned_by_current_process_and_thread(monkeypatch):
+    # ZeroGPU executors can destroy a thread and reuse its numeric ID for a new
+    # task. Identity must follow the Thread object, not get_ident().
+    execution_thread = [object()]
+    fake_threading = types.ModuleType("threading")
+    fake_threading.get_ident = lambda: 42
+    fake_threading.current_thread = lambda: execution_thread[0]
+    monkeypatch.setitem(sys.modules, "threading", fake_threading)
     calls = []
     module = types.ModuleType("paddleocr")
     module.PaddleOCR = lambda **kwargs: calls.append(kwargs) or types.SimpleNamespace(ocr=lambda *a, **k: [])
@@ -31,7 +38,7 @@ def test_paddle_predictor_is_owned_by_current_process_and_thread(monkeypatch):
     predictor = init(owner, "en", False)
     assert calls[0]["enable_mkldnn"] is False
     assert calls[0]["cpu_threads"] == 2
-    assert owner._paddle_owner == (os.getpid(), threading.get_ident())
+    assert owner._paddle_owner == (os.getpid(), execution_thread[0])
     import numpy as np
     namespace = {"np": np, "List": list, "DetectedLine": object}
     detect = _load_function(ROOT / "src/run_ocr.py", "detect_text_paddleocr", namespace, "OCRRunner")
@@ -47,6 +54,9 @@ def test_paddle_predictor_is_owned_by_current_process_and_thread(monkeypatch):
     assert rebuilds == [("en", False)]
     assert detect(owner, np.zeros((10, 10, 3), dtype=np.uint8)) == []
     assert len(rebuilds) == 1
+    execution_thread[0] = object()
+    assert detect(owner, np.zeros((10, 10, 3), dtype=np.uint8)) == []
+    assert len(rebuilds) == 2
 
 
 def test_rule_anchors_ignore_form_number_and_read_percent_before_dash():

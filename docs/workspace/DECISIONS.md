@@ -664,6 +664,7 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
 ## ADR-041 — OCR/rules cho nghiệm thu live, tách retrain LayoutLMv3 khỏi hạ tầng (2026-12-08)
 
 - **Bổ sung từ probe live**: Predictor Paddle native phải thuộc đúng process/thread thực thi; không tái sử dụng instance qua biên ZeroGPU fork/thread. Khởi tạo lại từ cache khi owner đổi, tắt MKLDNN và giới hạn CPU hai luồng. Space-only `.gitignore` cho phép đúng trọng số VietOCR đã kiểm chứng; cần xác minh metadata tệp sau upload, không suy ra từ commit thành công.
+  - Owner giữ `(PID, Thread object)`; không dùng numeric thread ID có thể tái sử dụng sau khi executor thread kết thúc. Kiểm thử bắt buộc mô phỏng cùng numeric ID nhưng hai Thread object khác nhau.
 
 - **Bối cảnh**: Worker đã xử lý XML/callback thành công nhưng ảnh bị ZeroGPU abort. Log chứng minh VietOCR tải cấu hình từ máy chủ có chứng chỉ TLS hết hạn; lock suy luận còn bị giữ ở tiến trình cha khi vào ZeroGPU. Checkpoint LayoutLMv3 cục bộ có 4 NaN trong `classifier.out_proj.weight`; không có bản sạch để triển khai.
 - **Quyết định do người dùng chốt (Hướng A)**:
