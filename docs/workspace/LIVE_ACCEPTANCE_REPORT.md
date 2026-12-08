@@ -1,6 +1,25 @@
 # Live acceptance — VNExtract Cloud Split
 
-## P1 correction handoff — offline verified, live deployment pending (2026-12-08)
+## Latest — both code P1 blockers closed, offline + live verified (2026-12-08)
+
+**GO for these two code fixes.** This supersedes the period-completeness and document-scoped SQL blockers in the historical sections below. Overall image-to-accounting acceptance remains **CONDITIONAL**: the five images still need OCR/item/MST/tax quality improvement, a clean Kaggle-trained LayoutLMv3 checkpoint and subsequent evaluation. No production-ready or new model-quality claim.
+
+Implementation commit: **8c91c76a2d33bfffee6e7cb5ad9e39c7503af005**, pushed to main. [GitHub CI run 48011483005](https://github.com/philipsgn/vn-invoice-extractor/actions/runs/48011483005) completed successfully before probing. [Vercel deployment 9DokimMBJxwNaBNmhctsSF1zWGRs](https://vercel.com/tanphat260705-3771s-projects/vn-invoice-extractor/9DokimMBJxwNaBNmhctsSF1zWGRs) succeeded for that exact commit. Tests below ran on [Vercel Production](https://vn-invoice-extractor.vercel.app), using admin session and the retained workspace ws_9b3b816227. HF Worker/model configuration was not changed in this correction.
+
+### Direct production evidence after deployment
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| November checklist | PASS | 2026-12-08 07:34:04 UTC: HTTP 200, request c85e9b44, total_documents=8, can_close=false, blocking_count=6. All five image IDs are UNAPPROVED_DOCUMENT; the additional blocker is the retained failed arithmetic validation. |
+| Close refused; period remains open | PASS | POST /periods/2026-11/close with new key p1-8c91c76a-blocked-november: HTTP 400 PERIOD_BLOCKED, request ca242bc7. Subsequent GET: period_status=open, total_documents=8, can_close=false. |
+| Document-scoped SQL JSON | PASS | POST /copilot/query with the exact reported Vietnamese question, scope_type=document, scope_id=doc_efab23295974: HTTP 200, request c2c1eab3. Answer says one invoice, total 3,300,000, net 3,000,000, VAT 300,000; exactly one citation, document_id=doc_efab23295974 and workspace_id=ws_9b3b816227. |
+| Both SSE aliases | PASS | Browser stream reads for /rag/chat and /copilot/chat reached done=true, HTTP 200, intent ANALYTICS_SQL, abstained=false, same 3.3M/300k answer and exactly the same single document/workspace citation. Initial whole-response API-client reads timed out; final verification consumed the terminal SSE event instead of waiting for the connection to close. |
+| No document → no workspace fallback | PASS | /copilot/query missing scope_id: HTTP 200, request 8d68e8f1, abstained=true, INVALID_DOCUMENT_SCOPE, citations=[]. |
+| Unsupported document SQL | PASS | Document-scoped Top nhà cung cấp: HTTP 200, abstained=true, UNSUPPORTED_DOCUMENT_ANALYTICS, citations=[]. Other unsupported/unknown SQL subtypes are covered offline. |
+| Cross-workspace document scope | PASS | Authenticated request to ws_default with scope_id=doc_efab23295974 (which belongs to ws_9b3b816227), via /copilot/chat: HTTP 200 terminal event, abstained=true, DOCUMENT_NOT_FOUND_IN_WORKSPACE, citations=[]. |
+| Outsider rejected on every query alias | PASS | chief@vnextract.vn login HTTP 200; POSTs against ws_9b3b816227 via /copilot/query, /rag/chat and /copilot/chat each HTTP 403. Separate context; admin session retained. |
+
+The five legacy image dates were not rewritten or re-extracted to obtain the eight-document result. No image was approved/exported, no period was closed, no accounts/secrets were changed. New-save/manual-date-edit normalization and provenance retention are verified by isolated persistence/audit tests; no live field mutation was performed solely to demonstrate normalization.
 
 Scope: only the two code blockers identified below (period date coverage and document-scoped SQL analytics). Image OCR quality remains a separate unresolved blocker; a clean LayoutLMv3 checkpoint must still be retrained/evaluated on Kaggle before any new model-quality claim.
 
@@ -16,7 +35,7 @@ Implementation:
 
 Final offline checks after the last source/test edit: app import exit 0; XML n=10, isolated E2E 4/4 and synthetic digital-PDF n=30 all all_passed=true; **316 pytest passed, 3 real-DB metadata tests deselected**, 71.26s, one dependency deprecation warning; **23 Node passed**; git diff --check exit 0. Python 3.10, two CPU threads, cloud variables removed, HF/transformers offline, isolated temporary DB/storage; real data/app.db untouched. Rule Pack, Workslop Guard, migrations and dependencies unchanged. Only related source/tests and this report are authorized for commit; screenshots/browser logs/skills remain excluded.
 
-## Latest Direction A verdict — 2026-12-08 10:08 Bangkok
+## Direction A verdict before the P1 correction — 2026-12-08 10:08 Bangkok
 
 **CONDITIONAL GO for the OCR/rules infrastructure demonstration; NO-GO for full accounting-product live acceptance or unattended use with real SME data.** This section supersedes historical pending-approval and runtime-failure statements below. The requested live probes have been executed, including a final five-image batch. Passing job delivery does not establish OCR field/item accuracy.
 
