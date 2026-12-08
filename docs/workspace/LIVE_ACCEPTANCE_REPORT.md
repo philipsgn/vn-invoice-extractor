@@ -1,5 +1,21 @@
 # Live acceptance — VNExtract Cloud Split
 
+## P1 correction handoff — offline verified, live deployment pending (2026-12-08)
+
+Scope: only the two code blockers identified below (period date coverage and document-scoped SQL analytics). Image OCR quality remains a separate unresolved blocker; a clean LayoutLMv3 checkpoint must still be retrained/evaluated on Kaggle before any new model-quality claim.
+
+Before deployment, the existing production app was re-probed: November checklist HTTP 200, total_documents=3, can_close=true; document-scoped total-expense question returned **69,900,000 VND over eight documents**, with citations to other documents. This confirms the defects against current live data, not just old report text.
+
+TDD evidence: after correcting a fixture setup error (missing required file_size), the new regression file produced **12 failed, 2 passed** on the original source: period count 3 instead of 8, non-ISO persistence, all three API aliases returning workspace totals, missing scope falling back to workspace, unsupported SQL intents not abstaining, and citations ignoring aggregate filters. Fixes then passed the focused suite; additional negative API/date probes bring the new suite to **18 cases**.
+
+Implementation:
+
+- Shared stdlib date normalization runs before validation/persistence, and on manual invoice_date edits. Valid dates become YYYY-MM-DD; original raw_json evidence is retained, normalized source date is recorded in provenance, and manual date input is retained in the audit diff. Missing/invalid dates are not fabricated. No schema/backfill or live extraction mutation.
+- Period SQL accepts existing DD/MM/YYYY and ISO TEXT dates using portable parameterized LIKE predicates; created_at remains a TIMESTAMPTZ-compatible bounded range. Tests include eight in-period documents, an out-of-period document, another tenant and a soft-deleted document, with close blocked and no snapshot created.
+- TOTAL_EXPENSE applies workspace_id AND document_id to both totals and citations through the same filtered query source. Missing document scope abstains; deleted/foreign documents abstain. Every other document-scoped SQL subtype explicitly returns UNSUPPORTED_DOCUMENT_ANALYTICS instead of querying the workspace. Workspace-scoped behavior remains available. JSON /copilot/query and both SSE aliases /rag/chat and /copilot/chat are covered, including cross-workspace 403.
+
+Final offline checks after the last source/test edit: app import exit 0; XML n=10, isolated E2E 4/4 and synthetic digital-PDF n=30 all all_passed=true; **316 pytest passed, 3 real-DB metadata tests deselected**, 71.26s, one dependency deprecation warning; **23 Node passed**; git diff --check exit 0. Python 3.10, two CPU threads, cloud variables removed, HF/transformers offline, isolated temporary DB/storage; real data/app.db untouched. Rule Pack, Workslop Guard, migrations and dependencies unchanged. Only related source/tests and this report are authorized for commit; screenshots/browser logs/skills remain excluded.
+
 ## Latest Direction A verdict — 2026-12-08 10:08 Bangkok
 
 **CONDITIONAL GO for the OCR/rules infrastructure demonstration; NO-GO for full accounting-product live acceptance or unattended use with real SME data.** This section supersedes historical pending-approval and runtime-failure statements below. The requested live probes have been executed, including a final five-image batch. Passing job delivery does not establish OCR field/item accuracy.

@@ -40,16 +40,13 @@ class AnalyticsTools:
         month: Optional[int] = None,
         year: Optional[int] = None,
         folder_id: Optional[str] = None,
+        document_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Tính tổng chi tiêu (tiền trước thuế, tiền thuế VAT, tổng thanh toán).
         """
         with get_db_cursor(commit=False) as cur:
-            sql = """
-                SELECT COUNT(DISTINCT d.id) as doc_count,
-                       COALESCE(SUM(e.net_amount), 0) as total_net,
-                       COALESCE(SUM(e.vat_amount), 0) as total_vat,
-                       COALESCE(SUM(e.total_amount), 0) as total_amount
+            source_sql = """
                 FROM documents d
                 JOIN extractions e ON d.id = e.document_id AND e.is_current = 1
                 WHERE d.workspace_id = ? AND d.deleted_at IS NULL AND d.doc_type != 'bank_statement'
@@ -57,19 +54,28 @@ class AnalyticsTools:
             params: List[Any] = [workspace_id]
 
             if folder_id:
-                sql += " AND d.folder_id = ?"
+                source_sql += " AND d.folder_id = ?"
                 params.append(folder_id)
+
+            if document_id is not None:
+                source_sql += " AND d.id = ?"
+                params.append(document_id)
 
             if month and year:
                 m_str = f"{year:04d}-{month:02d}%"
-                sql += " AND e.invoice_date LIKE ?"
+                source_sql += " AND e.invoice_date LIKE ?"
                 params.append(m_str)
             elif year:
                 y_str = f"{year:04d}%"
-                sql += " AND e.invoice_date LIKE ?"
+                source_sql += " AND e.invoice_date LIKE ?"
                 params.append(y_str)
 
-            cur.execute(sql, tuple(params))
+            cur.execute("""
+                SELECT COUNT(DISTINCT d.id) as doc_count,
+                       COALESCE(SUM(e.net_amount), 0) as total_net,
+                       COALESCE(SUM(e.vat_amount), 0) as total_vat,
+                       COALESCE(SUM(e.total_amount), 0) as total_amount
+            """ + source_sql, tuple(params))
             row = cur.fetchone()
             doc_count = row["doc_count"]
             total_net = float(row["total_net"])
@@ -79,11 +85,7 @@ class AnalyticsTools:
             # Lấy danh sách tài liệu tham chiếu (citations)
             cur.execute("""
                 SELECT d.id as doc_id, e.invoice_number, e.invoice_date, e.vendor_name, e.total_amount
-                FROM documents d
-                JOIN extractions e ON d.id = e.document_id AND e.is_current = 1
-                WHERE d.workspace_id = ? AND d.deleted_at IS NULL AND d.doc_type != 'bank_statement'
-                ORDER BY e.total_amount DESC LIMIT 5
-            """, (workspace_id,))
+            """ + source_sql + " ORDER BY e.total_amount DESC LIMIT 5", tuple(params))
             top_docs = [dict(r) for r in cur.fetchall()]
 
         time_desc = f"tháng {month:02d}/{year}" if (month and year) else (f"năm {year}" if year else "toàn bộ kỳ kế toán")

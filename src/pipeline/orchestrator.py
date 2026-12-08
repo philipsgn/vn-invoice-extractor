@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Dict, Any, Callable, List, Optional
 
 from src.database import get_db_cursor
+from src.utils.invoice_dates import normalize_extraction_date
 from src.services.storage import StorageService
 from src.pipeline.classifier import DocumentClassifier
 from src.ingestion.docx_handler import DocxHandler
@@ -331,7 +332,7 @@ class PipelineOrchestrator:
                 (doc_type, int(page_count or 1), document_id, workspace_id),
             )
 
-        ext_copy = dict(extraction_result or {})
+        ext_copy = normalize_extraction_date(extraction_result or {})
         items_copy = list(line_items_list or [])
         is_knowledge_doc = (
             ext_copy.get("doc_category") in ("docx_knowledge", "pdf_knowledge")
@@ -676,6 +677,7 @@ class PipelineOrchestrator:
         confidence_summary: Optional[dict] = None
     ):
         """Saves extraction record, line items, validations, and semantic audit into SQLite."""
+        ext = normalize_extraction_date(ext)
         is_knowledge_doc = (
             ext.get("doc_category") in ("docx_knowledge", "pdf_knowledge")
             or ext.get("invoice_type") == "TAI_LIEU_NOI_BO"

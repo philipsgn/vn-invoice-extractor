@@ -12,6 +12,7 @@ import uuid
 from typing import Dict, Any, Optional
 from src.database import get_db_cursor
 from src.services.audit_service import AuditService
+from src.utils.invoice_dates import normalize_invoice_date
 
 class ReviewError(Exception):
     def __init__(self, message: str, status_code: int = 400):
@@ -64,6 +65,9 @@ class ReviewService:
             }
             if field_name not in allowed_cols:
                 raise ReviewError(f"Trường '{field_name}' không được phép chỉnh sửa trực tiếp.", 400)
+            submitted_value = new_value
+            if field_name == "invoice_date":
+                new_value = normalize_invoice_date(new_value)
             if field_name in {"total_amount", "net_amount", "vat_amount"}:
                 from src.pipeline.orchestrator import _safe_cast_to_numeric
                 new_value = _safe_cast_to_numeric(new_value, None)
@@ -130,6 +134,8 @@ class ReviewService:
 
             # Append to Audit Log
             diff = {"field": field_name, "old": old_value, "new": new_value, "version": new_ver, "extraction_id": ext_id}
+            if field_name == "invoice_date" and submitted_value != new_value:
+                diff["submitted_value"] = submitted_value
             AuditService.log_change(workspace_id, user_id, "UPDATE_FIELD", "document", document_id, diff)
 
             return {"success": True, "new_version": new_ver, "field": field_name, "value": new_value}

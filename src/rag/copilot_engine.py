@@ -109,29 +109,30 @@ class CopilotEngine:
         answer_text = ""
         citations: List[Dict[str, Any]] = []
 
-        if scope_type == "document" and scope_id:
+        def abstain_scope(reason: str, message: str) -> Dict[str, Any]:
+            if session_id:
+                self.__class__.add_message(session_id, "user", user_prompt)
+                self.__class__.add_message(session_id, "assistant", message, intent=primary_intent, citations=[])
+            return {
+                "answer": message, "citations": [], "citation_count": 0,
+                "abstained": True, "abstain_reason": reason, "evidence_verified": False,
+                "intent": primary_intent, "sub_type": sub_type, "session_id": session_id,
+            }
+
+        if scope_type == "document":
+            if not isinstance(scope_id, str) or not scope_id.strip():
+                return abstain_scope("INVALID_DOCUMENT_SCOPE", "Cần chọn một chứng từ hợp lệ để truy vấn trong phạm vi tài liệu.")
+            scope_id = scope_id.strip()
             with get_db_cursor(commit=False) as cur:
                 cur.execute(
                     "SELECT 1 FROM documents WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL",
                     (workspace_id, scope_id),
                 )
                 if cur.fetchone() is None:
-                    answer_text = "Không tìm thấy chứng từ trong workspace hoặc chứng từ đã bị xóa."
-                    if session_id:
-                        cls = self.__class__
-                        cls.add_message(session_id, "user", user_prompt)
-                        cls.add_message(session_id, "assistant", answer_text, intent=primary_intent, citations=[])
-                    return {
-                        "answer": answer_text,
-                        "citations": [],
-                        "citation_count": 0,
-                        "abstained": True,
-                        "abstain_reason": "DOCUMENT_NOT_FOUND_IN_WORKSPACE",
-                        "evidence_verified": False,
-                        "intent": primary_intent,
-                        "sub_type": sub_type,
-                        "session_id": session_id,
-                    }
+                    return abstain_scope("DOCUMENT_NOT_FOUND_IN_WORKSPACE", "Không tìm thấy chứng từ trong workspace hoặc chứng từ đã bị xóa.")
+
+            if primary_intent == "ANALYTICS_SQL" and sub_type != "TOTAL_EXPENSE":
+                return abstain_scope("UNSUPPORTED_DOCUMENT_ANALYTICS", "Truy vấn thống kê này chưa hỗ trợ phạm vi một chứng từ; không mở rộng sang toàn workspace.")
 
         # ── NHÁNH 1: SỐ LIỆU TÀI CHÍNH / TỔNG HỢP SQL ──
         if primary_intent == "ANALYTICS_SQL":
@@ -141,6 +142,7 @@ class CopilotEngine:
                     month=params.get("month"),
                     year=params.get("year"),
                     folder_id=scope_id if scope_type == "folder" else None,
+                    document_id=scope_id if scope_type == "document" else None,
                 )
                 answer_text = res["narrative"]
                 citations = res["citations"]

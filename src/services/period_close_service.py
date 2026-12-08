@@ -77,11 +77,14 @@ class PeriodCloseService:
               AND d.doc_type != 'bank_statement'
               AND (
                   e.invoice_date LIKE ?
+                  OR e.invoice_date LIKE ?
                   OR (e.invoice_date IS NULL AND d.created_at >= ? AND d.created_at < ?)
               )
             ORDER BY d.created_at ASC, d.id ASC
             """,
-            (workspace_id, f"{pk}%", start_ts, end_ts),
+            # invoice_date is TEXT on both backends. Keep legacy OCR dates
+            # visible without casting malformed values or rewriting evidence.
+            (workspace_id, f"{pk}%", f"%/{pk[5:7]}/{pk[:4]}", start_ts, end_ts),
         )
         docs = [dict(r) for r in cur.fetchall()]
 
