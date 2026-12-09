@@ -1,6 +1,55 @@
 # Live acceptance — VNExtract Cloud Split
 
-## Latest — approved correction deployed; original five images rerun (2026-12-09)
+## Final — stationery image → Review/Audit → live MISA13 verified (2026-12-09)
+
+**GO for the requested stationery-image workflow on the retained live workspace. Overall five-image accounting quality remains CONDITIONAL: the other four originals still require correction.** This acceptance is limited to one synthetic source-correct image and the generated/downloaded workbook; it is not a real-SME benchmark, a production SLA, or an import acceptance test inside installed MISA software.
+
+Application source remains main `59906213` / HF Worker `24e4e1b4`, with the verified FP32 artifact and `VNEXTRACT_EXTRACTION_BACKEND=layoutlmv3` unchanged. Main `1104b8d0` added only the earlier acceptance documentation; its Vercel deployment and GitHub CI run 48278508646 succeeded. This final closure changes documentation only. Post-source-edit QA remains **325 passed / 3 production-DB metadata tests deselected**, including both actual model runtime tests; Node 23/23, app import and all three evaluators PASS. No real local `data/app.db` access or new source edit was needed for this closure.
+
+### Authorized soft-delete and preserved source
+
+The operator explicitly authorized moving **only `doc_2e0b90d21ce6`** to Trash in `ws_9b3b816227`. DELETE returned HTTP 200/deleted=true. Subsequent active/trash lists confirmed the copy is in Trash, all five original image IDs remain active, and no other record was removed. This is a soft-delete, not a physical Storage deletion.
+
+Original stationery file download remained **302 → 200**, **156,813 bytes**, SHA-256 **`81762224168abbc85d03a245a6ce6c6479244be5bc4acb8c98d0316895e0d260`**, matching the local source file. The original five IDs and underlying Supabase object references were preserved. Four other earlier audit-created copies were left unchanged.
+
+### Fresh version, source review and audit
+
+Reconciliation after deletion returned `RULE_DUP_NEAR=WARNING` instead of exact duplicate FAIL. However, current v4 still contained its old `RULE_DUP_EXACT=FAIL`: `_save_reconciliation` replaces only IDs in the new result and does not retire an old rule ID when the duplicate category changes. This is a **remaining P1 stale-validation lifecycle issue** (`src/reconcile/bank_matcher.py`, reconciliation-rule replacement block), not a closed code fix.
+
+The normal re-extraction endpoint was used once on the **same original ID** after the underlying duplicate condition changed. No job was restarted because of an observation timeout. Job **`job_0aa4de449677`**, created 10:26:56 UTC, completed 10:27:18 UTC, attempts=1, done/100%, produced **`ext_456d55de6f51`, v5, `layoutlmv3_local`**. Prior v4 and its validation history were retained; no SQL edit, validation deletion, force export or hard-block override was used. A new reconciliation on v5 yielded no FAIL and retained the near-duplicate warning against the distinct synthetic XML control dated 2026-11-10.
+
+Every required source check passed before approval: GTGT invoice 0000101 dated 2026-11-15; seller MST 0312345678; buyer MST 0109876543; cash payment; net 3M, VAT 10%/300k, gross 3.3M. Its one item is `Giấy in Double A A4 80gsm & Bút bi Thiên Long`, unit Thùng, quantity 3, unit price 1M, net 3M, VAT 300k, bbox `[49,553,968,619]`. No field or item was manually seeded from the manifest. Before review, precheck showed zero validation failures and one unapproved document, so export remained blocked by review status.
+
+POST review returned **HTTP 200/approved** under the authenticated **admin** account (not falsely labelled a chief test). Audit GET returned **`aud_cfd82d552f66`**, `REVIEW_APPROVE`, actor `admin@vnextract.vn`, timestamp **10:29:28 UTC** (17:29:28 Bangkok), extraction **`ext_456d55de6f51` / version 5**. The approval comment explicitly records the source values and acknowledges the near-duplicate XML warning, different source dates/buyer identities, and synthetic-test-only scope. After review: precheck **can_export=true, approved_count=1, unapproved_count=0, failed_validation_count=0**.
+
+### Actual live export and workbook checks
+
+POST exports returned **HTTP 201**, batch **`exp_4fddc5706367`**, document_count=1, type `misa_sme_2024`. The downloaded object came from that new **image** batch, not the earlier XML control: authenticated download **302**, Cache-Control **no-store**, Supabase response **200**, **5,866 bytes**, SHA-256 **`d9dcd5296ae27b25cb865f207c3fb5db332465bb4e486b1d647519178d49bfd8`**, matching server metadata.
+
+Read-only inspection of the unchanged downloaded bytes passed all assertions:
+
+| Workbook evidence | Actual value |
+| --- | --- |
+| Sheet / structure | `MISA_SME_2024`; exactly **13 columns**; header + one item + total row |
+| Header columns | Ngày chứng từ; Số chứng từ; Mã đối tượng; Tên đối tượng; Mã hàng; Tên hàng; ĐVT; Số lượng; Đơn giá; Thành tiền; Thuế suất (%); Tiền thuế; Tài khoản hạch toán |
+| Date / supplier / item | 2026-11-15; CÔNG TY TNHH VĂN PHÒNG PHẨM SÀI GÒN; source stationery description unchanged |
+| Unit / quantity / price | Thùng / **3** / **1,000,000** |
+| Net / VAT rate / VAT | **3,000,000 / 10 / 300,000**; net+VAT=3,300,000 matches source |
+| Accounting | **6422; 111** |
+| Total row | Quantity 3, net 3M, VAT 300k; no double-counted item |
+| Excel errors | No error-type cells detected |
+
+The workbook and machine-readable checks remain local under `.playwright-mcp/fp32-local-correction/`, excluded from Git. No workbook was rewritten to pass these checks.
+
+### Final state and remaining limits
+
+- `doc_a197e03d8955` is **exported** at v5; the other four original images remain **needs_review** at their existing post-fix versions. All five original IDs are preserved; only the specifically authorized copy is soft-deleted.
+- November checklist: **HTTP 200**, request `32ce80ef`, **12 documents**, **10 blockers**, can_close=false, period open. The one-document reduction is the authorized duplicate removal; the four remaining earlier copies still count. No period was closed to obtain a green result.
+- Final health again returned HTTP 200/healthy, PostgreSQL **37 tables**, storage_backend=supabase and remote_worker_enabled=true. An authenticated outsider chief received **403** on this new image MISA batch's download. Final document-scoped SQL on the **image original** returned HTTP 200, request `d7540bd6`, one citation to `doc_a197e03d8955`, total 3.3M/VAT 300k, abstained=false; no workspace-total fallback. The prior five-original-ID run, policy WARNING without statutory override and quotes 4%/PASS with spread 25% remain documented below.
+- Remaining P1 quality issues include missing seller MST on printer/education, truncated/placeholder item fields, entertainment VAT and implausible line amount, and fragmented shadow-image rows. Nonempty tables are not treated as correct tables; none of those four images was approved/exported.
+- Retire superseded reconciliation rule-family findings atomically in a future code fix and cover FAIL→WARNING/PASS with a temp-DB regression; the v5 regeneration here is an operational recovery, not proof that the stale-rule defect is repaired. Fine-tuning/data work must still use supplier/layout-held-out and de-identified real documents; 11 training layouts and this synthetic acceptance do not establish unseen-provider accuracy or a financial SLA.
+
+## Historical — deployed rerun before authorized duplicate resolution (2026-12-09)
 
 **Deployment/runtime GO; complete image-to-MISA acceptance is still CONDITIONAL.** The original stationery image now matches its source, but exact-duplicate protection correctly blocks it against an audit-created copy. No image has yet been approved/exported after this deployment. The remaining four raw images still require corrections. This section supersedes the pre-deployment state below without erasing its evidence.
 

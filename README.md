@@ -1,6 +1,6 @@
 # VNExtract
 
-> **Nghiệm thu FP32 — 09/12/2026:** bản vá `59906213` đã lên Vercel và HF Worker `24e4e1b4`, giữ checkpoint sạch `e2234d46…f400` / backend `layoutlmv3`. Cả 5 document ID ảnh gốc chạy thành công; ảnh văn phòng phẩm khớp header/dòng hàng, 4 ảnh còn cần sửa. **Ảnh → Review/MISA chưa được nghiệm thu**, do cổng chống trùng đang chặn ảnh đạt chuẩn với một bản sao thử nghiệm; đang chờ quyết định về bản sao. Không dùng XML đối chứng để thay thế nghiệm thu ảnh. [Bằng chứng và giới hạn](docs/workspace/LIVE_ACCEPTANCE_REPORT.md).
+> **Nghiệm thu FP32 — 09/12/2026:** bản vá `59906213` đã lên Vercel và HF Worker `24e4e1b4`, giữ checkpoint sạch `e2234d46…f400` / backend `layoutlmv3`. **Luồng ảnh mẫu văn phòng phẩm → Review/Audit → tải và kiểm tra MISA 13 cột đã PASS trên live** (ảnh gốc, extraction v5; 3M tiền hàng + 300k VAT). Chỉ bản sao được operator chỉ định đã vào Thùng rác; giữ nguyên 5 ID gốc và tệp Supabase. **Toàn bộ chất lượng 5 ảnh vẫn CONDITIONAL**: 4 ảnh còn lỗi, chưa được duyệt/xuất; còn lỗi validation cũ khi đổi loại đối soát. Đây là nghiệm thu một ảnh tổng hợp, không phải SLA dữ liệu SME thật hay kiểm thử import trong phần mềm MISA. [Bằng chứng và giới hạn](docs/workspace/LIVE_ACCEPTANCE_REPORT.md).
 
 > **Định vị sản phẩm**: Nền tảng hỗ trợ kế toán SME và công ty dịch vụ kế toán xử lý hóa đơn đầu vào, kiểm tra nghiệp vụ (**Rule Pack 2026**), đối soát sao kê ngân hàng và xuất dữ liệu **MISA SME.NET 2024** / **Bảng kê mua vào nội bộ**. Các nhóm chứng từ mở rộng khác trong lịch sử v2 (Hợp đồng, BCTC, Lương TNCN, Tài liệu nội bộ) được đánh dấu *legacy / ngoài phạm vi MVP*.
 > **Trạng thái hệ thống**: `v2.0.1` local baseline · `v3.0` Cloud Split (`implemented` & `offline/mock verified`; `deployed` lên Vercel + Supabase + HF AI Worker; **`live accepted` đang theo dõi tách biệt**).
@@ -229,7 +229,7 @@ python scripts/eval_golden_e2e.py
 python -m pytest tests/ -q
 node --test tests/e2e_mvp2b/js_e2e_nav.test.mjs tests/e2e_mvp2b/js_direct_upload.test.mjs
 ```
-*(Kết quả kiểm chứng offline trên Python 3.10.11, 2 luồng CPU: **245 pytest passed** [2 test suy luận LayoutLMv3 cục bộ trong `test_all_in_one_sliding_window.py` tự động skip trên CI khi thiếu trọng số untracked trong `models/`, và sẽ fail trung thực nếu checkpoint cục bộ chứa `NaN`] + **23 Node JS tests passed** — 0 failures trên cấu hình CI sạch.)*
+*(Kết quả local sau bản vá FP32 trên Python 3.10.11, 2 luồng CPU: **325 pytest passed, 3 test đọc metadata DB thật deselected**, gồm cả 2 test suy luận/sliding-window thực sự PASS với checkpoint sạch; **23 Node JS tests passed**, 0 failed. CI không có trọng số untracked có thể skip hai test checkpoint; số đo local này không được gán thành số test trên GitHub CI. Checkpoint hỏng/NaN vẫn phải fail trung thực.)*
 
 ### 6. Sao lưu và Kiểm tra khôi phục dữ liệu
 ```bash
@@ -262,7 +262,7 @@ Phần này được biên soạn sẵn theo chuẩn **STAR (Situation – Task 
   - **High-Integrity Backend & CI Quality Gate:** Built a Dual-Backend modular monolith (`Flask`, SQLite WAL / Supabase PostgreSQL across 29 tables) with Optimistic Locking (HTTP 409), strict `workspace_id` tenant isolation, SP27AI28 Workslop Guard, 3-Way Match allocation guard, 13-column MISA SME.NET 2024 export, and GitHub Actions CI gating.
 - **Result:**
   - Delivered offline local-first rule/parser execution and historical v2.0.1 CPU inference within <1GB available RAM under 50-consecutive-document v2.0.1 load testing.
-  - Achieved **245 pytest passed** (2 local-checkpoint tests skip in CI when untracked `models/` weights are absent, and fail honestly if local weights are corrupt/NaN) and **23/23 Node JS E2E tests** passing, plus deterministic `n=10` XML and isolated E2E golden evaluators.
+  - Verified **325 local pytest passes with 3 production-DB metadata tests deselected**, including both real clean-checkpoint inference tests, and **23/23 Node JS tests**; deterministic `n=10` XML and isolated E2E evaluators also pass. CI may skip checkpoint tests when untracked weights are absent; corrupt/NaN checkpoints fail rather than skip. These counts do not establish real-invoice accuracy or live service reliability.
   - Eliminated unapproved accounting exports via atomic database precheck (`PRECHECK_FAILED`) and chief-only audit logging (`REVIEW_APPROVE`).
 
 ---
@@ -282,7 +282,7 @@ Phần này được biên soạn sẵn theo chuẩn **STAR (Situation – Task 
   - **Kỹ thuật Backend & CI Quality Gate:** Thiết kế kiến trúc Modular Monolith Dual-Backend (SQLite WAL / Supabase PostgreSQL 29 bảng), áp dụng Khóa lạc quan (Optimistic Locking), xuất khẩu tệp Excel MISA 13 cột nghiệp vụ nguyên bản và cổng kiểm tra tự động GitHub Actions CI.
 - **Kết quả (Result):**
   - Vận hành ổn định trên môi trường CPU hạn chế với bộ nhớ khả dụng <1GB (theo benchmark lịch sử v2.0.1 chịu tải 50 tài liệu liên tiếp).
-  - Đạt **245 pytest passed** (2 test checkpoint cục bộ tự động skip trên CI khi thiếu trọng số untracked và fail trung thực nếu checkpoint cục bộ chứa `NaN`) + **23/23 Node JS tests passed**, cùng evaluator tái lập `n=10` XML và Golden E2E pass.
+  - Kiểm chứng **325 pytest passed trên local, 3 test metadata DB thật deselected**, gồm hai test suy luận với checkpoint sạch; **23/23 Node JS tests passed**, evaluator `n=10` XML và Golden E2E PASS. CI có thể skip test checkpoint khi không có trọng số untracked; trọng số hỏng/NaN phải fail. Không suy diễn số test thành độ chính xác hóa đơn thật hay độ tin cậy vận hành live.
   - Ngăn chặn xuất nhầm chứng từ chưa duyệt nhờ khóa kiểm toán nguyên tử (`PRECHECK_FAILED`) và nhật ký `REVIEW_APPROVE`.
 
 ---
