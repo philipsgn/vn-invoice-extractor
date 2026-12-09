@@ -2,6 +2,19 @@
 
 Tài liệu này xác định các cột mốc chiến lược, danh mục công việc đã nghiệm thu, kết quả đo lường KPI thực tế và các phase hành động tiếp theo.
 
+### Cập nhật nghiệm thu checkpoint FP32 — 09/12/2026
+
+- [x] Chuẩn bị bản vá local cho KCT/confidence, bbox, vùng bảng/header nhiều dòng và phân biệt MST người mua/người bán; replay FP32 thật + OCR capture cho ảnh văn phòng phẩm đã đủ header và dòng hàng. QA sau sửa cuối: 325 passed, 3 deselected; Node 23/23; app import + ba evaluator PASS.
+- [ ] Operator duyệt push bản vá code → triển khai ba tệp source lên Worker → chạy lại ảnh và duyệt/xuất MISA ảnh đạt chuẩn. Kết quả local chưa được coi là live accepted.
+- [x] Checkpoint SHA-256 `e2234d46…f400`: 216 parameter tensors + 1 buffer hữu hạn, tương thích transformers 4.36.2; 2 test suy luận/sliding-window PASS. Regression gồm model: 318 passed, 3 test metadata DB thật deselected; Node 23/23; ba evaluator PASS. Python 3.10.11, CPU 2 luồng, DB tạm.
+- [x] Triển khai model-only từ gói PowerShell lên HF Worker revision `e7ee6443`; bật `layoutlmv3`, health 200/image_ready=true. Không đưa models lên GitHub main, không đổi code Worker hay secret.
+- [x] Năm ảnh tổng hợp qua upload-complete (storage dedup) → ZeroGPU → callback → PostgreSQL: 5/5 job done, engine `layoutlmv3_local`; đối chiếu manifest thực tế. Giữ năm bản ghi cũ và năm lượt mới, tháng 11 đủ 13 chứng từ, can_close=false.
+- [x] Kiểm tra cổng xuất ảnh: can_export=false; POST 400 PRECHECK_FAILED. XML đối chứng được duyệt có audit và xuất/download MISA 13 cột đúng số liệu; không coi đây là nghiệm thu ảnh.
+- [ ] Luồng ảnh đạt chuẩn → kế toán duyệt → MISA: còn thiếu dòng hàng (3/5), sai MST người bán/người mua, KCT/VAT, phương thức thanh toán và phân loại hóa đơn. Không thăng trạng thái live accepted toàn Golden Flow.
+- [ ] Vòng cải tiến kế tiếp: phân tích OCR/bbox/label, bổ sung vendor/layout holdout và bảng nhiều dòng/KCT/ảnh chụp; fine-tune trên Kaggle khi cần, đánh giá riêng trên dữ liệu thật khử định danh. Checkpoint sạch không chứng minh tổng quát hóa ngoài 11 layout đã học.
+
+Chi tiết job/extraction IDs, số đo và giới hạn: [LIVE_ACCEPTANCE_REPORT.md](docs/workspace/LIVE_ACCEPTANCE_REPORT.md).
+
 > **Trạng thái 1 nguồn duy nhất (v3.0 Focused Scope)**: `v2.0.1` local baseline · `v3.0` Cloud Split (`implemented` & `offline/mock verified`; `deployed` lên Vercel + Supabase + HF AI Worker; `live accepted` chờ hoàn tất nghiệm thu vận hành thực tế). Phạm vi sản phẩm khóa chặt vào **Golden Flow** (*Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → trích xuất → Rule Pack 2026 → kế toán duyệt → đối soát → xuất MISA SME.NET 2024 / bảng kê mua vào*); các nhóm chứng từ mở rộng v2 là *legacy / ngoài MVP*. Bộ smoke-test tổng hợp tái lập (`n=10` XML + isolated E2E): [`data/samples/golden_test_set/`](data/samples/golden_test_set/README.md) (`python scripts/eval_golden_xml.py`, `python scripts/eval_golden_e2e.py`). Lộ trình mở rộng AI Automation (`planned`) xem tại [Master Plan mục 8](docs/workspace/MASTER_PLAN_2026_2027.md#8-product--ai-engineering-roadmap-2027-accounting-firm-multi-workspace--planned).
 
 ---

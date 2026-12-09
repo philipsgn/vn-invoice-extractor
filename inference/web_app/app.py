@@ -2894,6 +2894,10 @@ def stage4_postprocess(
         else:
             result[sec][key] = make_field(val, conf)
 
+    for h_key, inv_key in (("invoice_type", "type"), ("payment_method", "payment_method")):
+        if heuristics.get(h_key):
+            _set_coupled("invoice", inv_key, heuristics[h_key], 0.96)
+
     # 1. Seller Name: Single-Source-of-Truth
     if heuristics.get("seller_name"):
         _set_coupled("seller", "name", heuristics["seller_name"], 0.96)
@@ -2905,6 +2909,10 @@ def stage4_postprocess(
     if heuristics.get("seller_tax_id"):
         _set_coupled("seller", "tax_code", heuristics["seller_tax_id"], 0.98)
         vendor_tax_bbox = heuristics.get("seller_tax_id_bbox")
+    elif heuristics.get("buyer_tax_id") and extract_field_value(result.get("seller", {}).get("tax_code")) == heuristics["buyer_tax_id"]:
+        # An identified buyer code cannot stand in for missing seller evidence.
+        _set_coupled("seller", "tax_code", "", 0.0)
+        vendor_tax_bbox = None
     else:
         vendor_tax_bbox = ai_bboxes.get("vendor_tax_id")
 
@@ -2978,6 +2986,8 @@ def stage4_postprocess(
         item_bboxes = (table_raw.get("entities_bbox") or {}).get("items", [])
 
     result["entities_bbox"] = {
+        "invoice_type": heuristics.get("invoice_type_bbox"),
+        "payment_method": heuristics.get("payment_method_bbox"),
         "vendor_name": vendor_name_bbox,
         "vendor_tax_id": vendor_tax_bbox,
         "buyer_name": buyer_name_bbox,
@@ -3090,6 +3100,9 @@ def _normalize_tax_code(value: Any) -> Optional[str]:
     return s if s else None
 
 def _normalize_vat_rate(value: Any) -> Optional[str]:
+    # A confidence wrapper is not rate text: parsing its repr can turn KCT or
+    # missing data into the numeric confidence (for example, 0.96).
+    value = extract_field_value(value)
     if value is None:
         return None
     s = str(value).strip()
@@ -3234,7 +3247,7 @@ def stage5_format(serialized: Dict, filename: str, elapsed_ms: float, validation
             final[section] = {k: extract_field_value(v) for k, v in final[section].items()}
     if "items" in final and isinstance(final["items"], list):
         final["items"] = [
-            {k: extract_field_value(v) for k, v in it.items()} if isinstance(it, dict) else it
+            {k: v if k == "bbox" else extract_field_value(v) for k, v in it.items()} if isinstance(it, dict) else it
             for it in final["items"]
         ]
 
@@ -4700,7 +4713,8 @@ def _flatten_result(pipeline_result: dict, filename: str) -> dict:
             continue
         parsed_item = {}
         for k, v in item.items():
-            raw_v = extract_field_value(v)
+            # Coordinates are a structural list, not a [value, confidence] pair.
+            raw_v = v if k == "bbox" else extract_field_value(v)
             if k in ("unit_price", "quantity", "total", "amount", "total_amount", "discount", "line_tax", "row_total"):
                 parsed_item[k] = _safe_cast_to_numeric_v2(raw_v)
             else:

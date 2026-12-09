@@ -190,6 +190,11 @@ class HeuristicAnchorRefiner:
         for line in lines:
             if line.y_center <= search_start:
                 continue
+            # Tax/gross column labels are not the financial footer. Multi-line
+            # headers can contain "Tiền thuế" and "Tổng cộng" on their first row.
+            header_hits = sum(1 for pat in TABLE_HEADER_KEYWORDS if re.search(pat, line.text, re.IGNORECASE))
+            if header_hits >= 2:
+                continue
             if FOOTER_START_PATTERN.search(line.text):
                 y_table_bottom = float(line.bbox[1])
                 break
@@ -223,11 +228,21 @@ class HeuristicAnchorRefiner:
             "invoice_date": None, "invoice_date_bbox": None,
             "subtotal": None, "subtotal_bbox": None,
             "vat_rate": None, "vat_rate_bbox": None,
+            "invoice_type": None, "invoice_type_bbox": None,
+            "payment_method": None, "payment_method_bbox": None,
             "vat_amount": None, "vat_amount_bbox": None,
             "total_amount": None, "total_amount_bbox": None,
         }
 
         header_lines = [l for l in lines if l.y_center < y_table_top]
+        for line in header_lines:
+            if re.search(r"HÓA\s*ĐƠN\s*(?:GIÁ\s*TR[ỊI]\s*GIA\s*TĂNG|GTGT)|VAT\s*INVOICE", line.text, re.IGNORECASE):
+                res["invoice_type"] = "HOA_DON_GTGT"
+                res["invoice_type_bbox"] = line.bbox
+            payment = re.search(r"(?:Hình\s*thức\s*thanh\s*toán|Phương\s*thức\s*thanh\s*toán|Payment\s*method)\s*[:.]\s*(.+)$", line.text, re.IGNORECASE)
+            if payment:
+                res["payment_method"] = payment.group(1).strip()
+                res["payment_method_bbox"] = line.bbox
         footer_lines = [l for l in lines if l.y_center >= y_table_bottom - 4.0]
         # Fallback if y_table_bottom wasn't found (e.g. POS receipt)
         if not footer_lines:
@@ -242,7 +257,8 @@ class HeuristicAnchorRefiner:
             res["buyer_name"] = buyer_entry["name"]
             res["buyer_name_bbox"] = buyer_entry["bbox"]
 
-        buyer_y = float(buyer_entry["bbox"][1]) if buyer_entry else y_table_top * 0.65
+        # Only an observed buyer block establishes a seller/buyer boundary.
+        buyer_y = float(buyer_entry["bbox"][1]) if buyer_entry else y_table_top
 
         # 2. Tax Codes in Header Zone
         seller_tax, buyer_tax = cls._extract_tax_codes_spatially(header_lines, buyer_y)
@@ -328,10 +344,6 @@ class HeuristicAnchorRefiner:
                 elif line.y_center >= buyer_y and not buyer_mst:
                     buyer_mst = entry
 
-        if not seller_mst and buyer_mst:
-            seller_mst = buyer_mst
-            buyer_mst = None
-
         return seller_mst, buyer_mst
 
     @classmethod
@@ -349,7 +361,7 @@ class HeuristicAnchorRefiner:
             re.IGNORECASE
         )
         buyer_anchors = re.compile(
-            r"^(?:Họ\s*tên\s*người\s*mua(?:\s*hàng)?|Người\s*mua(?:\s*hàng)?|Tên\s*người\s*mua|Tên\s*đơn\s*v[ịi]|Company\s*name|Buyer|Đơn\s*v[ịi]\s*mua|Khách\s*hàng|Bên\s*mua)(?:\s*\([^\)]*\))?\s*[:.]?\s*",
+            r"^(?:Họ\s*tên\s*người\s*mua(?:\s*hàng)?|Người\s*mua(?:\s*hàng)?|Tên\s*người\s*mua|Tên\s*đơn\s*v[ịi](?:\s*mua(?:\s*hàng)?)?|Company\s*name|Buyer|Đơn\s*v[ịi]\s*mua(?:\s*hàng)?|Khách\s*hàng|Bên\s*mua)(?:\s*\([^\)]*\))?\s*[:.]?\s*",
             re.IGNORECASE
         )
 
@@ -427,7 +439,7 @@ class HeuristicAnchorRefiner:
         s = name.strip()
         prefixes = [
             r"^(?:Đơn\s*v[ịi]\s*bán(?:\s*hàng)?|Người\s*bán|Seller|Issuer|Tên\s*đơn\s*v[ịi]\s*bán|Bên\s*bán)(?:\s*\([^\)]*\))?\s*[:.]?\s*",
-            r"^(?:Họ\s*tên\s*người\s*mua(?:\s*hàng)?|Người\s*mua(?:\s*hàng)?|Nguoi\s*mua|Tên\s*người\s*mua|Tên\s*đơn\s*v[ịi]|Company\s*name|Buyer|Đơn\s*v[ịi]\s*mua|Khách\s*hàng|Bên\s*mua)(?:\s*\([^\)]*\))?\s*[:.]?\s*",
+            r"^(?:Họ\s*tên\s*người\s*mua(?:\s*hàng)?|Người\s*mua(?:\s*hàng)?|Nguoi\s*mua|Tên\s*người\s*mua|Tên\s*đơn\s*v[ịi](?:\s*mua(?:\s*hàng)?)?|Company\s*name|Buyer|Đơn\s*v[ịi]\s*mua(?:\s*hàng)?|Khách\s*hàng|Bên\s*mua)(?:\s*\([^\)]*\))?\s*[:.]?\s*",
             r"^\(?Seller\)?\s*[:.]?\s*",
             r"^\(?Issuer\)?\s*[:.]?\s*",
             r"^\(?Buyer\)?\s*[:.]?\s*",

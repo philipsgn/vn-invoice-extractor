@@ -15,12 +15,13 @@ COLUMN_PATTERNS: List[Tuple[str, str]] = [
     ("stt",        r"^(?:STT|Stt|TT|No\.?)$"),
     ("item_code",  r"(?:Mã\s*hàng|Mã\s*HH|Code)"),
     ("name",       r"(?:Tên\s*hàng|Hàng\s*hóa|Diễn\s*giải|Mặt\s*hàng|Description)"),
-    ("unit",       r"^(?:ĐVT|Đơn\s*vị\s*tính|Unit)$"),
-    ("quantity",   r"(?:Số\s*lượng|^SL$|Qty|Quantity)"),
+    ("unit",       r"^(?:ĐVT|Đơn\s*vị(?:\s*tính)?|Unit)(?:\s*\([^)]*\))?$"),
+    ("quantity",   r"(?:Số\s*lượng|^lượng$|^SL$|Qty|Quantity)"),
     ("unit_price", r"(?:Đơn\s*giá|Unit\s*price)"),
     ("discount",   r"(?:Chiết\s*khấu|^CK$|Discount)"),
     ("vat_rate",   r"(?:Thuế\s*suất|^TS$|VAT\s*rate)"),
     ("line_tax",   r"(?:Tiền\s*thuế)"),
+    ("row_total",  r"(?:Tổng\s*cộng|Tổng\s*thanh\s*toán|Total\s*payment)"),
     ("total",      r"(?:Thành\s*tiền|Tổng\s*tiền|Amount)"),
 ]
 
@@ -52,16 +53,25 @@ class ColumnTableExtractor:
         if not header_tokens:
             return []
 
-        # Group nearby header tokens horizontally by small X gap to form column labels
-        sorted_toks = sorted(header_tokens, key=lambda t: t["bbox"][0])
+        # Stack vertically overlapping label fragments, without joining adjacent
+        # columns merely because their horizontal gap is small.
+        sorted_toks = sorted(header_tokens, key=lambda t: (t["bbox"][1], t["bbox"][0]))
         col_groups: List[Dict[str, Any]] = []
         for t in sorted_toks:
             txt = t["text"].strip()
             if not txt:
                 continue
-            if col_groups and (t["bbox"][0] - col_groups[-1]["bbox"][2]) <= 18:
-                col_groups[-1]["text"] += " " + txt
-                col_groups[-1]["bbox"] = _union_bbox(col_groups[-1]["bbox"], t["bbox"])
+            matching = []
+            for grp in col_groups:
+                a, b = grp["bbox"], t["bbox"]
+                overlap = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+                ratio = overlap / max(1, min(a[2] - a[0], b[2] - b[0]))
+                if ratio >= 0.5:
+                    matching.append((ratio, grp))
+            if matching:
+                grp = max(matching, key=lambda pair: pair[0])[1]
+                grp["text"] += " " + txt
+                grp["bbox"] = _union_bbox(grp["bbox"], t["bbox"])
             else:
                 col_groups.append({"text": txt, "bbox": list(t["bbox"])})
 
@@ -126,12 +136,16 @@ class ColumnTableExtractor:
         header_tokens: List[Dict[str, Any]] = []
         header_end_y = y_table_top
         for line in lines:
-            if y_table_top - 6.0 <= line.y_center <= y_table_top + 38.0:
+            if y_table_top - 6.0 <= line.y_center <= y_table_top + 80.0:
                 txt_l = line.text.strip()
-                is_bilingual_subhdr = bool(re.search(r"\((?:No|Description|Unit|Quantity|Unit\s*price|Amount)", txt_l, re.IGNORECASE))
-                if line.y_center > y_table_top + 22.0 and not is_bilingual_subhdr:
+                if cls._is_column_number_guide(line.tokens):
                     break
+                is_bilingual_subhdr = bool(re.search(r"\((?:No|Description|Unit|Quantity|Unit\s*price|Amount)", txt_l, re.IGNORECASE))
                 if header_tokens and not is_bilingual_subhdr and re.match(r"^\d{1,2}\s+", txt_l):
+                    break
+                has_label = any(re.search(pat, txt_l, re.IGNORECASE) for _, pat in COLUMN_PATTERNS)
+                is_label_fragment = all(re.fullmatch(r"(?:GTGT|tính|lượng|suất|thanh\s*toán|\(?đồng\)?|\(?VND\)?)", t["text"], re.IGNORECASE) for t in line.tokens)
+                if header_tokens and not (has_label or is_bilingual_subhdr or is_label_fragment):
                     break
                 header_tokens.extend(line.tokens)
                 header_end_y = max(header_end_y, float(line.bbox[3]))
@@ -163,7 +177,7 @@ class ColumnTableExtractor:
             row_dict: Dict[str, Any] = {
                 "stt": "", "name": "", "unit": "",
                 "quantity": "", "unit_price": "", "discount": "",
-                "vat_rate": "", "line_tax": "", "total": "",
+                "vat_rate": "", "line_tax": "", "total": "", "row_total": "",
                 "bbox": None,
             }
 
@@ -193,6 +207,17 @@ class ColumnTableExtractor:
             if not row_dict["name"] and not has_num:
                 continue
 
+            # A wrapped description may begin above its numeric/STT row.
+            if has_num and parsed_rows:
+                prev = parsed_rows[-1]
+                prev_has_num = any(cls._parse_num(prev[k]) > 0 for k in ("quantity", "unit_price", "total"))
+                if not prev_has_num and not prev["stt"] and prev["name"]:
+                    a, b = prev["bbox"], row_dict["bbox"]
+                    if a and b and b[1] - a[3] <= 1.5 * max(a[3] - a[1], b[3] - b[1]):
+                        parsed_rows.pop()
+                        row_dict["name"] = f"{prev['name']} {row_dict['name']}".strip()
+                        row_dict["bbox"] = _union_bbox(a, b)
+
             parsed_rows.append(row_dict)
 
         # Convert to pipeline item format
@@ -217,7 +242,7 @@ class ColumnTableExtractor:
                 "total":      {"value": tot, "confidence": 0.95},
                 "discount":   {"value": disc, "confidence": 0.90},
                 "line_tax":   {"value": cls._parse_num(r["line_tax"]), "confidence": 0.90},
-                "row_total":  {"value": tot, "confidence": 0.95},
+                "row_total":  {"value": cls._parse_num(r["row_total"]), "confidence": 0.95},
                 "vat_rate":   {"value": r["vat_rate"].strip(), "confidence": 0.90},
                 "bbox":       r["bbox"],
             })

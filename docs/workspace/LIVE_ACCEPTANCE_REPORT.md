@@ -1,5 +1,94 @@
 # Live acceptance — VNExtract Cloud Split
 
+## Pending local correction — not yet pushed/deployed (2026-12-09)
+
+The live results in the next section remain authoritative for deployed revision `e7ee6443`. A bounded correction is prepared locally; **no post-fix live image approval/export is claimed**.
+
+Root causes reproduced independently:
+
+- `_normalize_vat_rate` parsed a confidence-wrapped KCT/missing value's dict representation and returned `0.96` as a rate. Item bbox lists were also unwrapped as `[value, confidence]` and collapsed to their first coordinate. New tests before correction: **4 failed / 1 passed**.
+- Actual local PaddleOCR + VietOCR on the stationery/printer images produced 80/86 tokens. Structural zones were **449/449** and **515/515** respectively: tax/gross column labels were mistaken for the footer. Captured-OCR tests added before correcting the table path: **2 failed / 5 passed**. The test-only OCR fixture is explicitly synthetic and never consulted by production code.
+- Header grouping joined neighbouring columns across small horizontal gaps; stacked headers and leading/trailing description wraps were not reconstructed. Seller/buyer fallback promoted the buyer MST when OCR dropped a seller digit. The correction keeps missing seller identity absent instead of inventing its digit.
+
+Local implementation scope: `inference/web_app/app.py`, `src/rules/heuristic_anchor_refiner.py`, `src/rules/column_table_extractor.py`, `tests/test_fp32_image_quality_regressions.py`, `tests/fixtures/fp32_ocr_tokens.json`. Caption/payment anchors retain source bboxes; KCT is kept distinct from zero rate; net/line-tax/gross columns are separate. No Rule Pack/verification/schema/auth/storage change.
+
+Focused regression: **23 passed** (new cases plus nationwide-layout/hybrid tests). Real clean-FP32 replay on the same two captured OCR inputs and actual normalized images (not mocked model predictions): stationery now has the correct source name, unit Thùng, quantity 3, net unit price 1M, net 3M, VAT 300k, gross 3.3M, both tax identities, GTGT classification and cash payment text; printer has correct unit Cái and monetary cells while seller MST remains empty because actual OCR reads only nine digits. These are local probes, not new live results or a claim that every image is fixed.
+
+**Post-final-source-edit QA:** Python 3.10.11, CPU two threads, isolated SQLite/storage, cloud env removed and model caches offline. App import exit 0; XML n=10, Golden E2E 4/4, digital-PDF n=30 all exit 0/all_passed=true; **325 pytest passed, 3 real-DB metadata tests deselected, 3 deprecation warnings, 224.82s**, exit 0. Both actual LayoutLMv3 short/sliding-window tests are included and pass; no checkpoint test was ignored. Node **23 passed / 0 failed / 0 skipped**, exit 0. `git diff --check` exit 0 (only an LF→CRLF advisory for the report, no whitespace errors). Test and replay evidence retained locally under `.playwright-mcp/fp32-local-correction/`, excluded from publication.
+
+Publication requires the operator confirmation specified in the active goal before pushing changed code to GitHub/Space. Proposed GitHub scope is exactly the five implementation/test files above plus this report, README and PLAN; the independent KIE research report, screenshots, browser artifacts and model weights are excluded. HF needs only the three source files, retaining its verified model artifact and backend variable. Re-run the five existing original image document IDs after deployment rather than creating more document duplicates; retain the workspace and history. Complete a source-correct image review/audit/MISA13 test before promoting that gate.
+
+## Latest — FP32 checkpoint deployed and five-image live rerun (2026-12-09)
+
+**GO for checkpoint integrity and the tested remote execution path; NO-GO for uncorrected image-to-accounting acceptance.** The clean model runs on ZeroGPU and returns through authenticated callbacks, but none of these five images is fully accounting-ready. Overall Golden Flow acceptance remains CONDITIONAL. This section supersedes statements below that a clean checkpoint is still unavailable; historical runs remain intact.
+
+### Artifact and offline gates
+
+- Main inspected: `2800f101ccd61fa1b76f65e8c36d309df0020368`. No application source, schema, Rule Pack, production DB, GitHub branch or secret was modified in this rollout.
+- Local safetensors: **503,847,324 bytes**, SHA-256 **`e2234d46649643e88fc1844e242d45f776346dc2d2ef4f02856f96dda1e1f400`**. Independent serialized scan: 216 F32 tensors, zero NaN/Inf. Independent loaded-model scan: 216 parameter tensors + one nonpersistent `position_ids` buffer, all finite, using transformers 4.36.2 / Python 3.10.11. Finite weights do not establish extraction accuracy.
+- Runtime tests: `tests/test_all_in_one_sliding_window.py -v`: **2 passed**, 31.51s, no skips. Full pytest **318 passed, 3 deselected**, 163.50s, exit 0, including both model tests; the three real-DB metadata/hash tests were excluded. CPU threads clamped to two; DB/storage isolated. Node DOM/direct-upload **23 passed**, exit 0. App import, XML n=10, Golden E2E 4/4, digital-PDF smoke n=30 and diff-check all exit 0 / evaluators all_passed. These source/runtime gates preceded documentation-only updates.
+- Required PowerShell packaging ran successfully in an isolated clean clone: deployment root commit `f7f286ea28d8d314f67c8ee7a0d653b2fc80a94d`; LFS object and pointer checks passed. Git transport to HF failed during fetch, so only the 12 exact model artifacts from that prepared branch were published using HF API. Existing Worker code, SDK, requirements and `.gitignore` were retained. The Hub automatically appended the model's LFS tracking line to Space `.gitattributes`; verification initially flagged this change, then confirmed it was the sole pre-existing file changed.
+- HF Worker artifact revision: **[`e7ee64439828901bbbe8741b1fe31c113bc73d48`](https://huggingface.co/spaces/phatphan2005/vnextract-worker/tree/e7ee64439828901bbbe8741b1fe31c113bc73d48)**. Remote metadata confirms all 12 files, model byte size and LFS SHA-256. Weights remain untracked on GitHub main. Public Space variable `VNEXTRACT_EXTRACTION_BACKEND=layoutlmv3` was set after upload; no secret changed.
+- Startup log: 03:23:13 UTC start; OCR ready 03:25:04, All-in-One prewarm at 03:25:04–05, application ready 03:25:06. Health subsequently HTTP 200, `status=ok`, `image_ready=true`, `image_error=null`, `layoutlmv3_enabled=true`, `extraction_backend=layoutlmv3`. No restart was performed merely because a probe timed out.
+
+### Direct-upload admission, jobs and persisted model provenance
+
+Retained workspace: **`ws_9b3b816227`**. Inputs are the five **AI-generated synthetic images**, not customer invoices, listed in `data/samples/real-invoices/manifest.json`. Hashes were computed from the local files. Upload config was `direct_signed`; all five upload-url calls returned HTTP 200 `dedup_hit`, so no new signed PUT was necessary. Each upload-complete call downloaded/revalidated the existing Supabase object and returned HTTP 201, then dispatched a new job. This proves the deduplicated direct-upload completion path, not a fresh signed-PUT transfer in this run.
+
+Storage deduplication does **not** deduplicate document rows: `register_preuploaded_document` currently inserts a new document while returning `is_duplicate=true`. Five new records were created; original five image records and three XML records were retained. No cleanup/deletion was performed to conceal duplicates or lower the period count.
+
+| Fixture | New document / extraction | Job | Created → callback complete (UTC) | Persisted engine / items |
+| --- | --- | --- | --- | --- |
+| 01 stationery | `doc_2e0b90d21ce6` / `ext_32142a96e8a7` | `job_762fe6988662` | 03:26:42 → 03:27:06 (24s) | `layoutlmv3_local` / 0 |
+| 02 printer | `doc_672e43ee66ae` / `ext_aeed6d38dd7b` | `job_17e1ccb70e49` | 03:27:21 → 03:27:45 (24s) | `layoutlmv3_local` / 1 |
+| 03 education | `doc_e6e572ce1acc` / `ext_afc188df973a` | `job_aedff72e1a88` | 03:27:31 → 03:27:53 (22s) | `layoutlmv3_local` / 1 |
+| 05 entertainment | `doc_61bfa9d644d4` / `ext_106954eb34a8` | `job_b31e2c172bc6` | 03:28:10 → 03:28:31 (21s) | `layoutlmv3_local` / 0 |
+| 06 crease/shadow | `doc_f97acfe84602` / `ext_5480368650d4` | `job_6770d653b985` | 03:28:20 → 03:28:41 (21s) | `layoutlmv3_local` / 0 |
+
+All five jobs: HTTP 200 on polling, `done`, progress 100, attempts 1, no error message. Extraction API confirms engine both in the persisted `engine` column and `raw_json.extraction_engine`; callback admission is HMAC-protected by the existing protocol. This is one warm smoke run, not a sustained-load/cold-start SLA or independently captured wire-level signature audit. An initial concurrent extraction read timed out; the same completed jobs were re-read successfully, without re-dispatch.
+
+### Every manifest field compared (raw extraction, no manual correction)
+
+Fixture order below is 01 / 02 / 03 / 05 / 06. Match counts are confined to these five synthetic samples and do not represent a model benchmark.
+
+| Manifest field | Expected values | Persisted values / result |
+| --- | --- | --- |
+| invoice_number | `0000101 / 0000205 / 0000312 / 0000518 / 0000622` | All five match, preserving leading zeroes. |
+| invoice_date | `2026-11-15 / 18 / 20 / 22 / 24` (all November 2026) | All five match as ISO dates. |
+| net_amount | `3,000,000 / 9,454,545 / 8,500,000 / 16,363,636 / 6,000,000` | All five match numerically. |
+| total_amount | `3,300,000 / 10,400,000 / 8,500,000 / 18,000,000 / 6,600,000` | All five match numerically. |
+| vat_amount | `300,000 / 945,455 / 0 / 1,636,364 / 600,000` | `300,000 / 945,455 / 0 / 0 / 600,000`; entertainment fails. |
+| vat_rate | `10% / 10% / KCT / 10% / 10%` | `10 / 10 / 0.96 / 10 / 10`; four numerically equivalent rates, KCT fails categorically. |
+| vendor_tax_id | `0312345678 / 0314444444 / 0315555555 / 0311111111 / 0318888888` | `0312345678 / 0109876543 / 0109876543 / 0311111111 / 0318888888`; printer/education incorrectly use buyer MST. |
+| buyer_tax_id | `0109876543` for all five | Correct on 01/05/06; empty on 02/03. |
+| vendor_name | Names in manifest, respectively stationery / Alpha / education academy / VIP restaurant / digital-infrastructure company | 01 and 05 exact; 02/03 match after case folding only; 06 is placeholder `Đơn vị phát hành (Cần đối chiếu)`, fails. Not claimed as five exact matches. |
+| payment_method | `Tiền mặt / TM`; `Chuyển khoản ngân hàng (TM/CK)`; `Chuyển khoản`; `Chuyển khoản`; `Chuyển khoản` | Empty on all five; fails. |
+
+Additional source-image checks: all five are labelled `HOA_DON_BAN_HANG` although they depict GTGT invoices; buyer names retain label fragments and addresses are missing. Printer has the correct item description/quantity 1/net price 9,454,545/VAT 945,455 but unit `ĐVT` instead of source `Cái`. Education has truncated description `1 kế toán thuế doanh nghiệp 2026`, unit `ĐVT` instead of `Khóa`, and item rate `0` instead of KCT. Source 01 contains one combined stationery row (quantity 3, price 1M), but no item was persisted. None of the five raw outputs meets full source/header/table fidelity. Two nonempty item lists are an improvement over the historical zero-item run, not proof of correct table extraction or attribution of the gain solely to the model rather than the hybrid parser.
+
+### Gates 1 and 4–6, export safety and positive control
+
+| Check | Result / measured evidence |
+| --- | --- |
+| Gate 1 | Vercel health HTTP 200, healthy, PostgreSQL **37 tables**, remote_worker_enabled=true, storage_backend=supabase; upload config `direct_signed`. Web App correctly has no local model weights. |
+| Image export precheck | HTTP 200, five candidates, five unapproved, one failed validation, `can_export=false`. All five remain `needs_review`. |
+| Hard-block actual export | POST exports with new entertainment image: HTTP **400 `PRECHECK_FAILED`**, one unapproved + one arithmetic FAIL. No image batch was created and no force bypass was attempted. |
+| November close completeness | HTTP 200, request `ccbde3f9`, **13 documents**, 10 unapproved image records, 12 blockers, `can_close=false`, period open. All five new document IDs are included. |
+| Policy / quotes | New entertainment image: HTTP 200 WARNING, request `bb9d3e37`, 18M vs 10M, statutory_override_allowed=false. New printer image: HTTP 200, request `e8c90be8`, spread=25%, 10.4M vs 10M gives 4% variance/PASS. Existing policy/quote records retained. |
+| Bank reconciliation regression | GET reconcile HTTP 200; XML `doc_2126f132ed45` remains matched to `btx_30151ff51ad1`, amount 11M, score=1, non_cash_verified=true, rule_status=PASS. No new bank import/match was fabricated for the incorrect image identities. |
+| Document-scoped SQL | HTTP 200, request `61b4db9b`, one invoice / 3.3M total / 300k VAT, exactly one citation to `doc_efab23295974` in the retained workspace, abstained=false. No workspace-wide fallback. |
+| Tenant isolation | Separate outsider chief login HTTP 200; new-image extraction, original file, November checklist, new-image policy and RFQ compare each HTTP **403**. Admin session retained. |
+| Review/export positive control | Source XML `01_hd_gtgt_hop_le_duoi_5tr.xml` compared with current extraction v2 and its two items; explicit admin review HTTP 200. Audit API HTTP 200 exposes `aud_129266a860d8`, REVIEW_APPROVE at 03:33:52 UTC, admin, extraction `ext_d25e9c5d83e9` v2. Comment acknowledges the synthetic near-duplicate warning and explicitly excludes the five new image outputs from acceptance. Export POST HTTP 201, batch `exp_61339ec25e0c`. This is an XML control, **not** a successful image-to-MISA test. |
+| Actual downloaded MISA | Authenticated download **302**, Cache-Control `no-store`, signed object **200**, 6,013 bytes, SHA-256 `62132770a62799ff2d48096cee9b04554ed888302645fc8ec7cb6cbc41168074`. Read-only workbook inspection: `MISA_SME_2024`, **13 columns**, two item rows + total row; quantities 5/1, prices 400k/1M, net 2M+1M=3M, VAT 200k+100k=300k, rates 10/10, account `6422; 111`. This checks generated-file structure/content, not import into installed MISA software. XML header VAT rate/payment method remain absent, so this does not close every VAT-report/header-field limitation. |
+
+### Remaining quality gate and bounded next work
+
+1. **P1 — raw image quality remains NO-GO:** seller/buyer confusion, missing/incorrect line-item cells, KCT vs 0%, missing payment method and invoice-type errors. No image was approved to make acceptance appear green. A source-correct image approval → MISA13 demonstration remains outstanding; XML positive control must not substitute for that requirement.
+2. **P1 — confidence semantics:** printer/education seller MST is marked GREEN because it has 10 digits despite belonging to the buyer; printer confidence_score=1 and arithmetic PASS do not establish identity correctness. The stationery analyst summary also overstates readiness despite missing items. Keep human review mandatory; measure false-green on semantic truth rather than format/math checks alone.
+3. **Next model/data iteration:** preserve the clean FP32 artifact and frozen evaluation split. Diagnose actual OCR tokens/bboxes against labels, then add supplier-held-out layouts, multi-line item rows, seller/buyer identity, KCT/0%/multi-rate, and photographed skew/shadow/crease examples. Train only on Kaggle/Colab, not the i3. Re-evaluate field exact-match, row/cell fidelity, correction burden, false-green and p50/p95 separately for XML, digital PDF and scanned images; use >=30 de-identified real documents as an initial pilot gate, not an SLA claim. The 11-template training history does not demonstrate unseen MISA/VNPT/Viettel/BKAV generalization.
+
+No application code was changed or pushed in this rollout. README/PLAN record deployed checkpoint/runtime evidence without promoting overall image Golden Flow to `live accepted`. No real `data/app.db` access occurred; no DB seeding, credentials reset or model weights committed to GitHub main.
+
 ## Latest — both code P1 blockers closed, offline + live verified (2026-12-08)
 
 **GO for these two code fixes.** This supersedes the period-completeness and document-scoped SQL blockers in the historical sections below. Overall image-to-accounting acceptance remains **CONDITIONAL**: the five images still need OCR/item/MST/tax quality improvement, a clean Kaggle-trained LayoutLMv3 checkpoint and subsequent evaluation. No production-ready or new model-quality claim.
