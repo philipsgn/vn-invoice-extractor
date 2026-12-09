@@ -1,6 +1,6 @@
 # VNExtract
 
-> **Nghiệm thu FP32 — 09/12/2026:** checkpoint `e2234d46…f400` đã qua kiểm tra finite và triển khai HF Worker (`e7ee6443`, backend `layoutlmv3`). Năm ảnh tổng hợp chạy thành công qua callback, nhưng chỉ 2/5 có dòng hàng và còn sai MST/KCT/VAT; **chưa nghiệm thu đầy đủ luồng ảnh → MISA**. Cổng xuất vẫn chặn cả năm ảnh chưa duyệt. MISA 13 cột đã kiểm tra lại bằng XML đối chứng riêng. [Bằng chứng và giới hạn](docs/workspace/LIVE_ACCEPTANCE_REPORT.md).
+> **Nghiệm thu FP32 — 09/12/2026:** bản vá `59906213` đã lên Vercel và HF Worker `24e4e1b4`, giữ checkpoint sạch `e2234d46…f400` / backend `layoutlmv3`. Cả 5 document ID ảnh gốc chạy thành công; ảnh văn phòng phẩm khớp header/dòng hàng, 4 ảnh còn cần sửa. **Ảnh → Review/MISA chưa được nghiệm thu**, do cổng chống trùng đang chặn ảnh đạt chuẩn với một bản sao thử nghiệm; đang chờ quyết định về bản sao. Không dùng XML đối chứng để thay thế nghiệm thu ảnh. [Bằng chứng và giới hạn](docs/workspace/LIVE_ACCEPTANCE_REPORT.md).
 
 > **Định vị sản phẩm**: Nền tảng hỗ trợ kế toán SME và công ty dịch vụ kế toán xử lý hóa đơn đầu vào, kiểm tra nghiệp vụ (**Rule Pack 2026**), đối soát sao kê ngân hàng và xuất dữ liệu **MISA SME.NET 2024** / **Bảng kê mua vào nội bộ**. Các nhóm chứng từ mở rộng khác trong lịch sử v2 (Hợp đồng, BCTC, Lương TNCN, Tài liệu nội bộ) được đánh dấu *legacy / ngoài phạm vi MVP*.
 > **Trạng thái hệ thống**: `v2.0.1` local baseline · `v3.0` Cloud Split (`implemented` & `offline/mock verified`; `deployed` lên Vercel + Supabase + HF AI Worker; **`live accepted` đang theo dõi tách biệt**).

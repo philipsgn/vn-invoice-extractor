@@ -1,8 +1,57 @@
 # Live acceptance — VNExtract Cloud Split
 
-## Pending local correction — not yet pushed/deployed (2026-12-09)
+## Latest — approved correction deployed; original five images rerun (2026-12-09)
 
-The live results in the next section remain authoritative for deployed revision `e7ee6443`. A bounded correction is prepared locally; **no post-fix live image approval/export is claimed**.
+**Deployment/runtime GO; complete image-to-MISA acceptance is still CONDITIONAL.** The original stationery image now matches its source, but exact-duplicate protection correctly blocks it against an audit-created copy. No image has yet been approved/exported after this deployment. The remaining four raw images still require corrections. This section supersedes the pre-deployment state below without erasing its evidence.
+
+### Deployment and QA continuity
+
+User-approved main commit **[`599062136d6a1987af93c95498fc497edc74b42c`](https://github.com/philipsgn/vn-invoice-extractor/commit/599062136d6a1987af93c95498fc497edc74b42c)** contains exactly the eight approved files. No models, screenshots, browser artifacts, skills or independent KIE report were committed. Vercel reported success for this exact SHA: [deployment G6BWTy9aJoheyakgimr5MZTv8Lv1](https://vercel.com/tanphat260705-3771s-projects/vn-invoice-extractor/G6BWTy9aJoheyakgimr5MZTv8Lv1). [GitHub CI run 48276263063](https://github.com/philipsgn/vn-invoice-extractor/actions/runs/48276263063) completed successfully. The reviewed local post-edit QA remains 325 passed / 3 real-DB metadata tests deselected, Node 23/23 and three evaluators PASS; no further source edit followed those tests.
+
+HF revision **[`24e4e1b482a7e81012dd98c5234c63ea78b15ee5`](https://huggingface.co/spaces/phatphan2005/vnextract-worker/tree/24e4e1b482a7e81012dd98c5234c63ea78b15ee5)** changes exactly `inference/web_app/app.py`, `src/rules/column_table_extractor.py`, `src/rules/heuristic_anchor_refiner.py`. Remote metadata verified the inherited FP32 file remains 503,847,324 bytes / SHA-256 `e2234d46649643e88fc1844e242d45f776346dc2d2ef4f02856f96dda1e1f400`, and `VNEXTRACT_EXTRACTION_BACKEND=layoutlmv3` is unchanged. Jobs were dispatched only after HF runtime was RUNNING with `runtime.sha=24e4e1b4…`, and health HTTP 200/image_ready=true/layoutlmv3_enabled=true. No secret/SDK/requirements change.
+
+### Exact original IDs, jobs and persisted results
+
+No upload-complete or new document creation occurred in this rerun. The existing five original IDs were passed once to batch-extract. All jobs finished `done`, progress=100, attempts=1, error_message=null. Dates/times below are UTC on 09/12/2026 (Bangkok = UTC+7).
+
+| Original fixture / document | Job | Created → completed | Current extraction / version / engine | Table result |
+| --- | --- | --- | --- | --- |
+| 01 / `doc_a197e03d8955` | `job_f89c744a2428` | 10:02:03 → 10:02:25 | `ext_a0ba669a9141` / v4 / `layoutlmv3_local` | 1 complete source-correct row |
+| 02 / `doc_198f9a02c70f` | `job_5b6a51452de5` | 10:02:06 → 10:02:32 | `ext_ffd6dbd8dc34` / v3 / `layoutlmv3_local` | 1 row; unit Cái and amounts correct; seller MST absent |
+| 03 / `doc_1ed7c46a0acb` | `job_a7a117e39ab4` | 10:02:08 → 10:02:39 | `ext_5e6ae01ea5c9` / v3 / `layoutlmv3_local` | 1 row; truncated description, placeholder unit, missing item rate |
+| 05 / `doc_e529ec4a8606` | `job_7652752ee63f` | 10:02:11 → 10:02:45 | `ext_296a8c95e710` / v4 / `layoutlmv3_local` | 1 invalid row; unit_price=0 and line total=1,636,363,616,363,640; header VAT still 0 |
+| 06 / `doc_ce987bff240f` | `job_da1dd999acc5` | 10:02:13 → 10:02:51 | `ext_824d0356199b` / v3 / `layoutlmv3_local` | Description split into 2 rows, one zero-amount row; seller-name placeholder |
+
+**Manifest comparison:** invoice number/date/net/total match all five; buyer MST and payment method now match all five; all five are classified GTGT. Header VAT rate is 10/10/KCT/10/10, so KCT is no longer 0.96. VAT amount matches four, with entertainment still 0 instead of 1,636,364. Seller MST is correct on 01/05/06 and deliberately empty on 02/03 instead of using buyer MST. Seller names match four after case folding; shadow image remains a placeholder. Nonempty table counts do not establish table accuracy: only 01 meets complete source/header/table review in this run. These are five synthetic fixtures, not a real-data benchmark or unseen-vendor SLA.
+
+### Review/export safety and the exact-duplicate blocker
+
+Stationery v4 matches the source image and manifest: seller 0312345678, buyer 0109876543, invoice 0000101, date 2026-11-15, GTGT 10%, cash payment; item `Giấy in Double A A4 80gsm & Bút bi Thiên Long`, Thùng, quantity 3 × 1M, net 3M, VAT 300k, total 3.3M, bbox `[49,553,968,619]`. No financial field or item was manually filled from the manifest.
+
+An explicit reconciliation POST on the original stationery ID returned HTTP 200 and persisted `RULE_DUP_EXACT=FAIL`, matching **`doc_2e0b90d21ce6`** (the duplicate registered during the earlier upload-complete test). Header math/MST/VAT checks PASS; accounting is 6422/111 and the workspace-approved CoA suggestion is `asug_391845e614ee`. This duplicate is not evidence of an OCR defect and was not bypassed by force or approval.
+
+An attempted cleanup was **rejected by automatic approval review** before execution because soft-deleting this live record was not explicitly authorized. The operator was asked separately whether to move only that audit-created copy to Trash (reversible; retain the five originals and Supabase file). Pending that answer, no delete, image approval or image MISA batch was executed. The previous XML MISA positive control remains a separate historical control, not proof of this image path.
+
+Four erroneous originals remain `needs_review`. Actual POST exports for original entertainment returns HTTP **400 PRECHECK_FAILED**. Combined original-image precheck: five unapproved, two validation failures (duplicate stationery + entertainment math), `can_export=false`. In particular, the implausible entertainment line amount is a **remaining P1 parser-quality issue**, not a successful table recovery. A follow-up must diagnose column/numeric association and reconcile line sums; do not infer safe financial output from header math or a nonempty item array.
+
+### Quick non-regression gates on the deployed build
+
+| Gate | Actual result |
+| --- | --- |
+| 1 — health/storage | HTTP 200 healthy; PostgreSQL 37 tables; storage_backend=supabase; remote worker enabled. |
+| 3 — runtime/callback | 5/5 original-ID jobs done in the 48-second batch span; current model engine and new extraction versions persisted. No observed ZeroGPU abort in this batch. |
+| 4 — review/accounting | Source-correct stationery verified; duplicate FAIL retained; image approval/audit/MISA remains pending duplicate resolution. |
+| 5 — period close | HTTP 200, request `e3ee83c7`, total_documents=13, can_close=false, blocking_count=13, period open. All five originals and five earlier copies are counted, plus three XML documents. |
+| 5 — policy | HTTP 200, request `733ec477`; original entertainment 18M vs cap 10M → WARNING; statutory_override_allowed=false. |
+| 5 — quotes | HTTP 200, request `a6da474b`; original printer total 10.4M vs baseline 10M → 4% variance/PASS; quote spread 25%. This does not verify its missing seller MST. |
+| 5 — document SQL | HTTP 200, request `b9194df5`; selected XML document only, one citation, total 3.3M / VAT 300k; no workspace-total fallback. |
+| 6 — tenant isolation | Separate outsider chief login 200, then extraction/file/period/policy/quotes/existing MISA download/Copilot all **403**. Admin session retained. |
+
+No source edits were made after publishing the tested correction. Remaining accuracy and operational limits are unchanged in scope: 11 training-layout history is not unseen-supplier proof; scan/shadow/crease, seller identity, multiline association and KCT line semantics still need measured improvement and de-identified real documents before broad production/pilot quality claims.
+
+## Historical — local correction verified before approved deployment (2026-12-09)
+
+The following records local validation before the operator approved publication as `59906213` / HF `24e4e1b4`. The deployment and current live results are documented above; no image-to-MISA success is implied by the local replay alone.
 
 Root causes reproduced independently:
 

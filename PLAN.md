@@ -5,7 +5,8 @@ Tài liệu này xác định các cột mốc chiến lược, danh mục công
 ### Cập nhật nghiệm thu checkpoint FP32 — 09/12/2026
 
 - [x] Chuẩn bị bản vá local cho KCT/confidence, bbox, vùng bảng/header nhiều dòng và phân biệt MST người mua/người bán; replay FP32 thật + OCR capture cho ảnh văn phòng phẩm đã đủ header và dòng hàng. QA sau sửa cuối: 325 passed, 3 deselected; Node 23/23; app import + ba evaluator PASS.
-- [ ] Operator duyệt push bản vá code → triển khai ba tệp source lên Worker → chạy lại ảnh và duyệt/xuất MISA ảnh đạt chuẩn. Kết quả local chưa được coi là live accepted.
+- [x] Operator đã duyệt và push đúng 8 tệp: main `59906213`, Vercel deploy thành công, CI PASS. HF `24e4e1b4` thay đúng ba source, giữ model/config; chạy lại đúng 5 ID gốc, 5/5 job done, không tạo thêm document.
+- [ ] Review/Audit → MISA13 cho ảnh đạt chuẩn: ảnh văn phòng phẩm v4 đã khớp source, nhưng RULE_DUP_EXACT chặn với bản sao thử nghiệm `doc_2e0b90d21ce6`. Automatic approval review từ chối soft-delete vì chưa có phép xóa; đang chờ operator quyết định, chưa bypass hay duyệt ảnh.
 - [x] Checkpoint SHA-256 `e2234d46…f400`: 216 parameter tensors + 1 buffer hữu hạn, tương thích transformers 4.36.2; 2 test suy luận/sliding-window PASS. Regression gồm model: 318 passed, 3 test metadata DB thật deselected; Node 23/23; ba evaluator PASS. Python 3.10.11, CPU 2 luồng, DB tạm.
 - [x] Triển khai model-only từ gói PowerShell lên HF Worker revision `e7ee6443`; bật `layoutlmv3`, health 200/image_ready=true. Không đưa models lên GitHub main, không đổi code Worker hay secret.
 - [x] Năm ảnh tổng hợp qua upload-complete (storage dedup) → ZeroGPU → callback → PostgreSQL: 5/5 job done, engine `layoutlmv3_local`; đối chiếu manifest thực tế. Giữ năm bản ghi cũ và năm lượt mới, tháng 11 đủ 13 chứng từ, can_close=false.
