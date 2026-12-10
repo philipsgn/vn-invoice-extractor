@@ -673,3 +673,28 @@ Kiểm toán Ngày 7 giữ dung sai ở bước gợi ý. Bước ghi chặn m�
   - Dữ liệu phải ghi nguồn `ocr_rules`; điểm heuristic không được coi là xác suất đã calibration. Kế toán vẫn duyệt trước xuất. Không thay đổi Rule Pack 2026, Workslop Guard, schema hay tenant isolation.
   - Notebook Kaggle chuyển FP32, clip gradient 1.0 và fail-fast nonfinite; mọi lần lưu kiểm tra parameters, buffers và logits trên một validation forward. Upload Model Hub là opt-in qua Kaggle Secrets, kiểm lại artifact và ghi revision cụ thể. Không train trên máy local.
 - **Trạng thái & ranh giới**: Backend/notebook được triển khai và kiểm thử offline trước khi deploy; nghiệm thu live Gate 3–6 theo dõi tại `LIVE_ACCEPTANCE_REPORT.md`. Chưa được gọi `live accepted` hoặc tuyên bố chất lượng LayoutLMv3 mới trước khi retrain/đánh giá trên Kaggle và deploy checkpoint sạch. Các ảnh đang dùng là dữ liệu tổng hợp, không thay thế bộ chứng từ SME thật đã khử định danh.
+
+---
+
+## ADR-042 (2026-12-09) — Triển khai LayoutLMv3 FP32 sạch, Thẩm định KIE GCN & Đóng chặn P1 Live
+
+- **Bối cảnh**: Sau đợt kiểm thử ban đầu bằng `ocr_rules` trên HF Worker (`c1937c64`), dự án hoàn tất retrain LayoutLMv3 FP32 trên Kaggle với cơ chế chống NaN/Inf, thực hiện thẩm định kiến trúc so sánh với `KIE_invoice_minimal` (Residual Gated GCN 5 lớp + bài viết Viblo), vá hai blocker P1 về kỳ kế toán và phạm vi RAG, đồng thời vá tái dựng bảng/VAT ảnh chụp trước khi chạy lại nghiệm thu cloud live.
+- **Quyết định**:
+  - **Giữ LayoutLMv3 49 nhãn BIO + nâng cấp dữ liệu thay vì đổi sang GCN 5 lớp (`bf7ae0dd`, `docs/workspace/KIE_BENCHMARK_EVALUATION.md`)**: Thẩm định mã nguồn cho thấy GCN 5 lớp tham khảo không có decoder `line_items`, `buyer`, MST hay VAT và không phù hợp với schema hóa đơn GTGT B2B. Trọng số LayoutLMv3 FP32 mới (503.847.324 bytes, SHA-256 `e2234d46649643e88fc1844e242d46dc2d2ef4f02856f96dda1e1f400`, 216 tensor, 0 NaN/Inf) được triển khai lên HF ZeroGPU Worker (`24e4e1b4`) với `VNEXTRACT_EXTRACTION_BACKEND=layoutlmv3`.
+  - **Đóng chặn P1 ngày lập kỳ & phạm vi RAG (`8c91c76a`, `2800f101`)**: Chuẩn hóa định dạng ngày `DD/MM/YYYY` trong `period_close_service` và khóa chặt truy vấn RAG `scope_type='document'` theo `document_id` + `workspace_id`, không fallback về tổng toàn workspace.
+  - **Nghiệm thu có điều kiện luồng Ảnh → MISA 13 cột (`59906213`, `a07363c3`, `docs/workspace/LIVE_ACCEPTANCE_REPORT.md`)**: Sau khi xóa mềm duy nhất bản sao thử nghiệm được phê duyệt (`doc_2e0b90d21ce6`), hóa đơn ảnh văn phòng phẩm (`doc_a197e03d8955` v5 `layoutlmv3_local`) đã hoàn tất Review/Audit (`aud_cfd82d552f66`) và xuất MISA SME.NET 2024 đủ 13 cột (3.000.000đ tiền hàng + 300.000đ VAT 10%, SHA-256 `d9dcd529...`).
+- **Hệ quả & ranh giới**:
+  - Luồng văn phòng phẩm đạt GO trong phạm vi fixture tổng hợp; **kết luận chung toàn bộ 5 ảnh mẫu vẫn là `CONDITIONAL GO`** vì 4 ảnh còn lại vẫn giữ `needs_review` do còn thiếu MST người bán, cắt mô tả hàng hoặc lệch dòng/VAT (cùng tồn đọng P1 về cập nhật vòng đời rule trùng lặp trong `src/reconcile/bank_matcher.py`).
+
+---
+
+## ADR-043 (2026-12-10) — Agentic Audit Copilot chỉ đọc (`StateGraph` + HITL) phục vụ rà soát đa bước
+
+- **Bối cảnh**: RAG Copilot hiện hữu (`intent_router` + `SQL Analytics` + `LocalInvoiceVectorStore`) mới xử lý tốt từng câu hỏi đơn lẻ (tổng chi, tra cứu văn bản) nhưng chưa tổng hợp tự động nhiều góc kiểm toán cùng lúc (chi tiêu kỳ + chứng từ ≥5 triệu thiếu chuyển khoản + sao kê chưa khớp + vi phạm hạn mức nội bộ + checklist khóa kỳ + văn bản pháp lý). Tuy nhiên, đưa chatbot tự do hoặc autonomous agent có quyền tự ghi/tự duyệt/tự khóa kỳ vào phần mềm kế toán vi phạm Zero-Trust Data & RBAC, đồng thời gói `langgraph` nặng không phù hợp ràng buộc bundle `< 250 MB` của Vercel Serverless và chạy CPU offline.
+- **Quyết định**:
+  - **Triển khai `AuditInvestigationAgent` chỉ đọc tại `src/rag/audit_agent.py`**: Vận hành theo đồ thị trạng thái 5 bước `plan -> gather_evidence -> critic_verify -> propose_actions -> synthesize_brief`.
+  - **Dual Graph Runtime nhẹ & bất biến gói Vercel**: Ưu tiên nạp adapter `langgraph.graph.StateGraph` khi thư viện tồn tại trong môi trường runtime; mặc định fallback sang bộ chạy đồ thị thuần Python `"deterministic_state_graph"` (0 dependency mới trong `requirements-vercel.txt`, chạy 100% offline không cần LLM).
+  - **Zero-Mutation & Human-in-the-Loop (HITL)**: Toàn bộ công cụ truy vấn mở kết nối `get_db_cursor(commit=False)` và **tuyệt đối không** tự phê duyệt hóa đơn hay đóng kỳ; mọi kết quả trả kèm `action_items` điều hướng trực tiếp tới Inspector / Đối soát / Khóa kỳ cùng `tool_trace` minh bạch để kế toán trưởng quyết định.
+  - **Tích hợp & cô lập đa tenant**: Bổ sung intent `AGENTIC_AUDIT` / `MULTI_STEP_AUDIT_GRAPH` trong `src/rag/router.py`, ủy quyền từ `CopilotEngine` (`src/rag/copilot_engine.py`), endpoint `POST /api/v1/workspaces/<workspace_id>/copilot/audit-investigate` (`inference/web_app/blueprints/rag.py`), giao diện `inference/web_app/templates/rag.html`. Tuân thủ nghiêm `401 UNAUTHENTICATED`, `403` cross-tenant, `scope_type='document'`, `INSUFFICIENT_SOURCE_EVIDENCE` abstention và `redact_payload` che PII/MST/token trước khi trả ra.
+- **Hệ quả**:
+  - Phân tách rạch ròi ba lớp trên giao diện Copilot: **Chatbot** (chat trơn, không khuyến khích dùng độc lập), **RAG có trích dẫn** (tra cứu dữ liệu/luật có kiểm chứng), và **Read-Only Agentic Audit Copilot** (lập kế hoạch nhiều bước đa công cụ phục vụ kiểm toán có con người phê duyệt cuối).

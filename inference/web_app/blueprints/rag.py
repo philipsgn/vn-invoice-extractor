@@ -154,6 +154,54 @@ def copilot_query(workspace_id):
         return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": str(e)}, "request_id": req_id}), 500
 
 
+@rag_bp.route("/api/v1/workspaces/<workspace_id>/copilot/audit-investigate", methods=["POST"])
+def copilot_audit_investigate(workspace_id):
+    """Chạy Agentic Audit Investigation (Read-Only StateGraph + Human-in-the-Loop)."""
+    req_id = _req_id()
+    try:
+        from src.rag.audit_agent import AuditInvestigationAgent
+
+        user_id = _current_user_id()
+        WorkspaceService.enforce_access(workspace_id, user_id, "viewer")
+        data = request.get_json(silent=True) or {}
+        if not isinstance(data, dict):
+            return jsonify({"success": False, "data": None, "error": {"code": "BAD_REQUEST", "message": "Payload JSON không hợp lệ."}, "request_id": req_id}), 400
+
+        period_key = data.get("period_key")
+        default_prompt = (
+            f"Rà soát rủi ro thuế, hạn mức và điều kiện khóa kỳ {period_key}".strip()
+            if period_key
+            else "Rà soát rủi ro thuế, đối soát ngân hàng, hạn mức nội bộ và điều kiện khóa kỳ"
+        )
+        prompt = str(data.get("prompt") or default_prompt).strip()
+        scope_type = str(data.get("scope_type") or "workspace").strip()
+        scope_id = data.get("scope_id")
+        session_id = data.get("session_id")
+
+        if session_id and not CopilotEngine.session_belongs_to(workspace_id, user_id, session_id):
+            return jsonify({"success": False, "error": {"code": "SESSION_NOT_FOUND"}, "request_id": req_id}), 404
+
+        res = AuditInvestigationAgent.run(
+            workspace_id=workspace_id,
+            user_prompt=prompt,
+            scope_type=scope_type,
+            scope_id=scope_id,
+            period_key=period_key,
+        )
+        if session_id:
+            CopilotEngine.add_message(session_id, "user", prompt)
+            CopilotEngine.add_message(session_id, "assistant", res.get("answer") or "", intent="AGENTIC_AUDIT", citations=res.get("citations") or [])
+            res["session_id"] = session_id
+
+        return jsonify({"success": True, "data": res, "error": None, "request_id": req_id})
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": str(pe)}, "request_id": req_id}), 401
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": req_id}), 403
+    except Exception as e:
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": str(e)}, "request_id": req_id}), 500
+
+
 @rag_bp.route("/api/v1/workspaces/<workspace_id>/rag/chat", methods=["POST"])
 @rag_bp.route("/api/v1/workspaces/<workspace_id>/copilot/chat", methods=["POST"])
 def copilot_stream_chat(workspace_id):

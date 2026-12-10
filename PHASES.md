@@ -96,24 +96,26 @@ graph TD
 
 ---
 
-### Phase 8: RAG Copilot 2 Đường & Executive Dashboard (Intelligence & Operations)
+### Phase 8: RAG Copilot 2 Đường, Read-Only Agentic Audit & Executive Dashboard (Intelligence & Operations)
 - **Trạng thái**: Hoàn thành 100% (`[x] Implemented & Verified`)
-- **Phạm vi mã nguồn**: `src/rag/chunker.py`, `embedder.py`, `kb_service.py`, `router.py`, `analytics_tools.py`, `blueprints/dashboard.py`, `templates/dashboard_workspace.html`, `scripts/backup.py`, `scripts/healthcheck.py`.
+- **Phạm vi mã nguồn**: `src/rag/chunker.py`, `embedder.py`, `kb_service.py`, `router.py`, `analytics_tools.py`, `copilot_engine.py`, `audit_agent.py`, `blueprints/rag.py`, `templates/rag.html`, `blueprints/dashboard.py`, `templates/dashboard_workspace.html`, `scripts/backup.py`, `scripts/healthcheck.py`.
 - **Nghiệp vụ**:
-  - RAG 2 đường (Dual-Path Router): Tuyến tính toán số liệu bằng SQL Analytics Tool (cam kết chính xác 100%, không bịa số); Tuyến tra cứu quy định bằng Vector Store SQLite + `multilingual-e5-small`.
+  - RAG 2 đường (Dual-Path Router): Tuyến tính toán số liệu bằng SQL Analytics Tool (cam kết chính xác 100%, không bịa số); Tuyến tra cứu quy định bằng Vector Store SQLite / PostgreSQL + `multilingual-e5-small`.
+  - **Read-Only Agentic Audit Copilot (`src/rag/audit_agent.py`, ADR-043)**: Đồ thị trạng thái 5 bước (`plan -> gather_evidence -> critic_verify -> propose_actions -> synthesize_brief`) với adapter `langgraph.graph.StateGraph` tùy chọn và bộ chạy thuần Python `"deterministic_state_graph"`, gom chi tiêu + Rule Pack 2026 + sao kê chưa khớp + policy nội bộ + checklist khóa kỳ + KB qua `/api/v1/workspaces/<workspace_id>/copilot/audit-investigate` kèm `action_items` HITL và `tool_trace`.
   - Dashboard tài chính: Biểu đồ Chart.js tổng chi phí theo tháng, top 10 nhà cung cấp, tỷ lệ tuân thủ thuế PASS/WARN/FAIL.
   - Vận hành tin cậy: Kịch bản backup trực tuyến `backup.py`, kịch bản giám sát 5 thành phần `healthcheck.py`, 100% test cases xanh.
 
-## Lộ trình mở rộng 12/2026–04/2027 (Đã hoàn thiện MVP 1/2/3 & đang mở rộng v3 Cloud Split)
+## Lộ trình mở rộng 12/2026–04/2027 (MVP 1/2/3, v3 Cloud Split, P0–P2.3 & ADR-043)
 
 1. ✅ **MVP 1 — Rule Pack 2026** (`src/rules/rule_pack.py`, ADR-030) và chuẩn hóa **Bảng kê hóa đơn, chứng từ hàng hóa, dịch vụ mua vào nội bộ** trên mọi luồng xuất/UI.
 2. ✅ **MVP 2A/2B — SP27AI28 Workslop Guard** (`src/verification/`, ADR-031, **GO** Blind Held-Out v2.2 tại `afb4830`) với ba bảng claim/run/evidence + snapshot (`0009`–`0010`), checker số và ô bảng, Inspector `WorkslopNav` và RQ1–RQ2.
-3. ✅ **MVP 3 — Đối soát ba bên 3-Way Match** (`src/reconcile/three_way_matcher.py`, ADR-032, **GO** tại `c9f7f6a`), kiểm tra phân bổ tiền `begin_write_lock` (`BEGIN IMMEDIATE` / `pg_advisory_xact_lock`), nối Rule Pack và xác nhận có audit trail (`0011`–`0012`, 29 bảng Dual-Backend).
+3. ✅ **MVP 3 — Đối soát ba bên 3-Way Match** (`src/reconcile/three_way_matcher.py`, ADR-032, **GO** tại `c9f7f6a`), kiểm tra phân bổ tiền `begin_write_lock` (`BEGIN IMMEDIATE` / `pg_advisory_xact_lock`), nối Rule Pack và xác nhận có audit trail (`0011`–`0015` / PostgreSQL `0001`–`0004`, 37 bảng Dual-Backend).
 4. ✅ **Release `v2.0.1` (`4480779`, ADR-038)** — Pilot RQ3 được loại khỏi phạm vi theo ADR-034; giữ các cổng benchmark held-out, Docker/VPS local block storage và QA sản phẩm.
-5. 🚧 **VNExtract v3 Cloud Split (`v3.0-dev`, ADR-039)** — Lộ trình triển khai `$0/tháng` trên `main` (**Stages 1–4 đã hoàn tất**):
-   - ✅ **Stage 1**: Hoàn thành Dual-Backend DB Adapter (`src/database.py`), schema 29 bảng PostgreSQL (`migrations_pg/0001_v3_postgres_full.sql`), port toàn bộ truy vấn SQL & `test_v3_postgres_compat.py`.
+5. ✅ **VNExtract v3 Cloud Split (`v3.0`, ADR-039 & ADR-042)** — Kiến trúc 3 tầng `$0/tháng` đã triển khai trên `main` (`deployed`, luồng ảnh văn phòng phẩm → MISA 13 cột đạt GO tại `a07363c3`, kết luận 5 ảnh tổng thể `CONDITIONAL GO`):
+   - ✅ **Stage 1**: Hoàn thành Dual-Backend DB Adapter (`src/database.py`), schema 37 bảng PostgreSQL (`migrations_pg/0001–0004`), port toàn bộ truy vấn SQL & `test_v3_postgres_compat.py`.
    - ✅ **Stage 2**: Hoàn thành Dual-Backend `StorageService` (Supabase Storage REST nhẹ + fallback local CAS), Direct Signed Upload API (`upload-config`, `upload-url`, `upload-complete`), phục vụ `/file`, `/preview` & `ExportService`, cùng frontend `direct_upload.js` + `test_v3_supabase_storage.py` & `js_direct_upload.test.mjs`.
-   - ✅ **Stage 3**: Hoàn thành Stateless Zero-DB HF AI Worker (`src/jobs/remote_worker.py`), `PipelineOrchestrator.extract_stateless_bytes` & `apply_remote_extraction_result`, `PersistentJobQueue` async `202` dispatch + HMAC callback `/api/v1/jobs/<id>/callback`, FastAPI routes `/api/v1/worker/*` trên `deploy/hf_space_app.py`, và `tests/test_v3_remote_worker.py` (Codex **`GO`** tại `41ca410`).
-   - ✅ **Stage 4**: Hoàn thành Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`, `requirements-vercel.txt`, `.vercelignore`), cô lập 2 helper cache SQLite phụ (`duplicate_detector.py`, `mst_lookup.py` → `/tmp` + in-memory fallback), guard `inference/__init__.py` + pure-Python embedder/vector fallback + `LOCAL_AI_AVAILABLE` (`503 LOCAL_AI_UNAVAILABLE`), cloud-aware `scripts/healthcheck.py`, và `tests/test_v3_vercel_serverless.py` (chờ Codex **`GO`** & kiểm thử live 3 tầng theo checklist).
+   - ✅ **Stage 3**: Hoàn thành Stateless Zero-DB HF AI Worker (`src/jobs/remote_worker.py`), `PipelineOrchestrator.extract_stateless_bytes` & `apply_remote_extraction_result`, `PersistentJobQueue` async `202` dispatch + HMAC callback `/api/v1/jobs/<id>/callback`, FastAPI routes `/api/v1/worker/*` trên `deploy/hf_space_app.py` (FP32 `e2234d46` tại revision `24e4e1b4`), và `tests/test_v3_remote_worker.py`.
+   - ✅ **Stage 4**: Hoàn thành Vercel Lightweight Flask Entrypoint (`api/index.py`, `vercel.json`, `requirements-vercel.txt`, `.vercelignore`), cô lập 2 helper cache SQLite phụ (`duplicate_detector.py`, `mst_lookup.py` → `/tmp` + in-memory fallback), guard `inference/__init__.py` + pure-Python embedder/vector fallback + `LOCAL_AI_AVAILABLE` (`503 LOCAL_AI_UNAVAILABLE`), cloud-aware `scripts/healthcheck.py`, và kiểm thử hiện hành **330 pytest chính + 2 sliding-window (`test_all_in_one_sliding_window.py` với checkpoint FP32) + 23 Node DOM E2E + 3 evaluators PASS** (kèm nghiệm thu live `a07363c3`, GitHub CI PASS).
+6. ✅ **Lộ trình P0–P2.3 & Read-Only Agentic Audit Copilot (`ADR-040`, `ADR-042`, `ADR-043`)** — Hoàn tất parser sao kê 4 ngân hàng VN, chống chi trùng, gợi ý định khoản CoA theo workspace, kiểm toán kỳ `DD/MM/YYYY` (`8c91c76a`), kiểm tra policy nội bộ, so sánh báo giá RFQ, thẩm định KIE GCN (`bf7ae0dd`) và Read-Only Agentic Audit Copilot (`src/rag/audit_agent.py`, `tests/test_agentic_audit_copilot.py`).
 
 Lịch theo tuần, lộ trình v3 và cổng nghiệm thu ở [Master Plan](docs/workspace/MASTER_PLAN_2026_2027.md) và [`deploy/V3_CLOUD_SPLIT_GUIDE.md`](deploy/V3_CLOUD_SPLIT_GUIDE.md).

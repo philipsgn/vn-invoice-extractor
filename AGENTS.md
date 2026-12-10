@@ -1,6 +1,6 @@
 # AGENTS.md — VNExtract Agent Guidelines & Context Lock
 
-> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` local baseline · `v3.0` Cloud Split: `implemented` & `offline/mock verified` trên Vercel + Supabase + HF AI Worker; `deployed` lên môi trường cloud; `live accepted` đang theo dõi tách biệt) — Nền tảng hỗ trợ **công ty dịch vụ kế toán** quản lý đa SME (và kế toán nội bộ SME) xoay quanh Golden Flow: Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → trích xuất → Rule Pack 2026 → kế toán rà soát/duyệt → đối soát → xuất MISA SME.NET 2024 / bảng kê mua vào; bộ kiểm thử tổng hợp `n=10` tại `data/samples/golden_test_set/` (`scripts/eval_golden_xml.py`, `scripts/eval_golden_e2e.py`). Lộ trình mở rộng P0–P2.3 (`implemented` & `offline/mock verified` theo **ADR-040**) xem tại `docs/workspace/MASTER_PLAN_2026_2027.md#8`; các nhóm tài liệu mở rộng khác là *legacy / ngoài phạm vi MVP v3*.
+> **VAI TRÒ**: Bạn là AI Agent làm việc trên **VNExtract** (`v2.0.1` local baseline · `v3.0` Cloud Split: `deployed` trên Vercel + Supabase + HF ZeroGPU Worker FP32 `24e4e1b4`; nghiệm thu live `a07363c3` đạt **GO có điều kiện (`CONDITIONAL GO`)** cho luồng văn phòng phẩm → MISA 13 cột, 4 ảnh tổng hợp còn lại tiếp tục theo dõi tại `docs/workspace/LIVE_ACCEPTANCE_REPORT.md`) — Nền tảng hỗ trợ **công ty dịch vụ kế toán** quản lý đa SME (và kế toán nội bộ SME) xoay quanh Golden Flow: Hóa đơn GTGT XML TT78/PDF/ảnh + sao kê ngân hàng → trích xuất → Rule Pack 2026 → kế toán rà soát/duyệt → đối soát → xuất MISA SME.NET 2024 / bảng kê mua vào; bộ kiểm thử tổng hợp `n=10` tại `data/samples/golden_test_set/` (`scripts/eval_golden_xml.py`, `scripts/eval_golden_e2e.py`). Lộ trình mở rộng P0–P2.3 (`implemented` & `offline/mock verified` theo **ADR-040**, bổ sung **ADR-042** FP32/KIE benchmark và **ADR-043** Read-Only Agentic Audit Copilot) xem tại `docs/workspace/MASTER_PLAN_2026_2027.md#8`; các nhóm tài liệu mở rộng khác là *legacy / ngoài phạm vi MVP v3*.
 
 ---
 
@@ -14,7 +14,7 @@
    - `PHASES.md` (Lộ trình Kỹ thuật & Nghiệm thu từng Phase + v3 Cloud Split)
    - `PLAN.md` (Kế hoạch Triển khai Master với Checkbox & Metrics)
    - `DESIGN_SYSTEM.md` (Hệ thống Thiết kế Apple macOS Bento Glass)
-   - `docs/workspace/MASTER_PLAN_2026_2027.md`, `docs/workspace/DATA_MODEL.md`, và `docs/workspace/DECISIONS.md` (ADR-001–ADR-040; MVP 1 Rule Pack theo ADR-030; SP27AI28 theo ADR-031; MVP 3 3-Way Match theo ADR-032; v3 Cloud Split theo ADR-039; Roadmap P0–P2.3 theo ADR-040).
+   - `docs/workspace/MASTER_PLAN_2026_2027.md`, `docs/workspace/DATA_MODEL.md`, và `docs/workspace/DECISIONS.md` (ADR-001–ADR-043; MVP 1 Rule Pack theo ADR-030; SP27AI28 theo ADR-031; MVP 3 3-Way Match theo ADR-032; v3 Cloud Split theo ADR-039; Roadmap P0–P2.3 theo ADR-040; FP32/KIE benchmark theo ADR-042; Read-Only Agentic Audit Copilot theo ADR-043).
    - *Ghi chú*: Bản gốc cũ trước ngày 2026-11-20 được lưu trữ tại `docs/archive/2026-11-20/` (bao gồm cả `docs/implementation_plan.md` làm backlog tham khảo).
 
 2. **Quy tắc Bất biến về Tài liệu**:
@@ -100,7 +100,7 @@
 | **ReconciliationAgent** | Đối soát 3 lớp và Đối soát 3 bên (3-Way Match: PO/Hợp đồng ↔ Hóa đơn ↔ Phân bổ thanh toán sao kê/UNC nối Rule Pack 2026). | `src/reconcile/internal_checks.py`, `duplicates.py`, `bank_matcher.py`, `three_way_matcher.py`, `blueprints/reconcile.py`, `templates/reconcile.html` |
 | **VerificationGuardAgent** | Rule Pack và SP27AI28 Workslop Guard: phiên bản pháp lý, bằng chứng, claim và nghiệm thu benchmark. | `src/rules/rule_pack.py`, `src/verification/*`, `blueprints/verification.py`, `scripts/eval_workplace_factbench.py`, `data/benchmarks/workplace_factbench_vn_mini/`. Phối hợp với ReviewAuditAgent và RAGCopilotAgent. |
 | **ExportAgent** | Trung tâm xuất dữ liệu MISA SME.NET 2024 (13 cột chuẩn), Bảng kê thuế GTGT, CSV, Quản lý Batch xuất. | `src/services/misa_exporter.py`, `vat_report_exporter.py`, `csv_exporter.py`, `export_service.py`, `blueprints/exports.py`, `templates/exports.html` |
-| **RAGCopilotAgent** | Knowledge Base đa workspace, Chunker phân đoạn ngữ cảnh, Embedder CPU, Vector Store SQLite, SQL Analytics Router. | `src/rag/chunker.py`, `embedder.py`, `kb_service.py`, `router.py`, `analytics_tools.py`, `blueprints/rag.py`, `templates/rag.html` |
+| **RAGCopilotAgent** | Knowledge Base đa workspace, Chunker phân đoạn ngữ cảnh, Embedder CPU, Vector Store SQLite, SQL Analytics Router và Read-Only Agentic Audit Copilot (`StateGraph` 5 bước + HITL, ADR-043). | `src/rag/chunker.py`, `embedder.py`, `kb_service.py`, `router.py`, `analytics_tools.py`, `copilot_engine.py`, `audit_agent.py`, `blueprints/rag.py`, `templates/rag.html` |
 | **DashboardAndQAAgent**| Executive Dashboard tài chính, Biểu đồ Chart.js, Dual-Backend DB Adapter (`src/database.py`, `migrations/`, `migrations_pg/`), Vercel Serverless Entrypoint (`api/index.py`, `vercel.json`, `requirements-vercel.txt`, `.vercelignore`), Sao lưu/Khôi phục (`backup.py`), Healthcheck (`healthcheck.py`), Hardening & Performance. | `src/database.py`, `migrations/`, `migrations_pg/`, `api/index.py`, `vercel.json`, `requirements-vercel.txt`, `.vercelignore`, `blueprints/dashboard.py`, `templates/dashboard_workspace.html`, `static/js/charts.js`, `scripts/backup.py`, `scripts/healthcheck.py`, `tests/` |
 
 ---
@@ -147,6 +147,6 @@ Mỗi khi nhận một nhiệm vụ mới, AI Agent bắt buộc phải thực h
      node --test tests/e2e_mvp2b/js_e2e_nav.test.mjs tests/e2e_mvp2b/js_direct_upload.test.mjs
      git diff --check
      ```
-   - Đảm bảo app import thành công, `eval_golden_xml.py` (`n=10`), `eval_golden_e2e.py` (`4/4`) & `eval_ocr_synthetic_holdout.py` (`n=30`) trả `all_passed: true`, 275 pytest offline (hoặc 272 passed + 3 deselect khi loại test đọc metadata `data/app.db`; ngoại trừ `test_all_in_one_sliding_window.py` vốn skip trên CI khi thiếu `models/` và fail trung thực nếu checkpoint cục bộ untracked chứa `NaN`) + 23 Node DOM E2E xanh, và không có lỗi whitespace.
+   - Đảm bảo app import thành công, `eval_golden_xml.py` (`n=10`), `eval_golden_e2e.py` (`4/4`) & `eval_ocr_synthetic_holdout.py` (`n=30`) trả `all_passed: true`, **330** pytest chính xanh (`329` chạy trong sandbox + `1` test `asyncio.run` trong `test_hf_worker_runtime.py` chạy trực tiếp trên host Windows ngoài sandbox; riêng `tests/test_all_in_one_sliding_window.py` skip trên CI khi thiếu `models/` và đạt **2/2 passed** cục bộ với checkpoint FP32 `e2234d46`), **23 Node DOM E2E** xanh, và không có lỗi whitespace (`git diff --check`).
 5. **Báo cáo nghiệm thu**:
    - Báo cáo rõ ràng: Danh sách file đã đổi, Các quyết định kỹ thuật đã đưa ra, Rủi ro tiềm ẩn (nếu có), và Hướng dẫn kiểm thử cụ thể cho người dùng.

@@ -37,7 +37,7 @@
 [![Flask](https://img.shields.io/badge/Flask-Modular%20Monolith-000000?logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
 [![Database](https://img.shields.io/badge/Database-SQLite%20WAL%20%7C%20Supabase%20Postgres%20(37%20Tables)-003B57?logo=postgresql&logoColor=white)](docs/workspace/DATA_MODEL.md)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+%20(2%20Threads%20Clamped)-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
-[![Pytest](https://img.shields.io/badge/Pytest-275%20Passing-brightgreen)](tests/)
+[![Pytest](https://img.shields.io/badge/Pytest-332%20Passing-brightgreen)](tests/)
 [![Node%20JS](https://img.shields.io/badge/Node%20Tests-23%20Passing-brightgreen)](tests/e2e_mvp2b/)
 [![Compliance](https://img.shields.io/badge/Compliance-Lu%E1%BA%ADt%2048%2F2024%20%7C%20N%C4%90%20320%2F2025%20%7C%20TT%2091%2F2026-blue)](src/rules/)
 [![Hardware](https://img.shields.io/badge/Target%20Hardware-Intel%20i3%20%7C%20<1GB%20RAM-orange)](AGENTS.md)
@@ -83,9 +83,10 @@ Toàn bộ hệ thống (Pipeline, Semantic Verifier, Đối soát 3 lớp, VAT/
 - **Lớp 3 (Sao kê ngân hàng)**: Nhập sao kê ngân hàng (Excel/CSV), so khớp tự động 3 cấp độ (Số tiền, Ngày giao dịch $\pm 3$ ngày, Nội dung chuyển khoản).
 - **Xuất MISA SME.NET 2024**: Xuất khẩu trực tiếp tệp Excel đúng chuẩn 13 cột nghiệp vụ của phần mềm MISA (Mã NCC, Tên NCC, MST, Ngày HĐ, Ký hiệu, Số HĐ, Tiền hàng, Thuế suất, Tiền thuế, Tổng tiền...), dữ liệu được định dạng kiểu số nguyên bản cho phần mềm kế toán nhận diện ngay.
 
-### 6. RAG Copilot 2 Tuyến (Dual-Path Architecture)
+### 6. RAG Copilot 2 Tuyến & Read-Only Agentic Audit (`StateGraph` + HITL, ADR-043)
 - Tuyến 1 — **SQL Analytics Tool**: Chuyển đổi câu hỏi tự nhiên thành câu lệnh SQL an toàn chạy trực tiếp trên SQLite WAL / PostgreSQL, cho kết quả tổng hợp tài chính xác định (deterministic SQL aggregation) dựa trên dữ liệu đã trích xuất, không suy diễn tự do bằng LLM.
-- Tuyến 2 — **Vector Store SQLite + multilingual-e5-small**: Tra cứu ngữ nghĩa các văn bản quy phạm pháp luật và ghi chú kiểm toán nội bộ.
+- Tuyến 2 — **Vector Store SQLite / PostgreSQL + multilingual-e5-small**: Tra cứu ngữ nghĩa các văn bản quy phạm pháp luật và ghi chú kiểm toán nội bộ, áp dụng Workslop Guard, redact PII/MST và `INSUFFICIENT_SOURCE_EVIDENCE` abstention.
+- Tuyến 3 — **Read-Only Agentic Audit Copilot (`src/rag/audit_agent.py`, ADR-043)**: Đồ thị trạng thái 5 bước (`plan -> gather_evidence -> critic_verify -> propose_actions -> synthesize_brief`) hỗ trợ adapter tùy chọn `langgraph.graph.StateGraph` và bộ chạy thuần Python `"deterministic_state_graph"` (0 MB phát sinh trên Vercel, chạy offline 100%). Tổng hợp cùng lúc chi tiêu kỳ, Rule Pack 2026 (≥5 triệu chuyển khoản), sao kê chưa khớp, hạn mức nội bộ và checklist khóa kỳ, sau đó trả `action_items` + `tool_trace` để kế toán trưởng kiểm tra và phê duyệt thủ công (Human-in-the-Loop, tuyệt đối không tự duyệt hay tự khóa kỳ).
 
 ### 7. SP27AI28 Workslop Guard & Đối soát Ba Bên (3-Way Match)
 - **SP27AI28 Workslop Guard (`src/verification/`, ADR-031)**: Trích xuất atomic claim, truy hồi bằng chứng có phiên bản (`evidence_units` FTS5/BM25 trên SQLite hoặc `search_tsv` GIN `pg_tsvector` trên PostgreSQL + snapshot `0010`), kiểm tra số & ô bảng (`%` vs `pp`, `VND` vs `USD`, xung đột nguồn $\rightarrow$ `Unverified`), điều hướng `WorkslopNav` trên Split-View Inspector và ghi nhận triage có audit trail.
@@ -94,7 +95,7 @@ Toàn bộ hệ thống (Pipeline, Semantic Verifier, Đối soát 3 lớp, VAT/
 ### 8. Mở rộng Kế toán Dịch vụ Đa Workspace 2027 (P0–P2.3 — ADR-040, `offline/mock verified`)
 - **P0 (Evidence Contract & Synthetic Digital-PDF Smoke Test)**: `FactEvidenceContract` bắt buộc nguồn trích xuất thanh toán; `scripts/eval_ocr_synthetic_holdout.py` (`n=30` digital PDF, giữ cổng $\ge 30$ chứng từ thật trước khi công bố chất lượng OCR thực tế) và CI Ubuntu `.github/workflows/ci.yml`.
 - **P1 (Bank Parser, Duplicate Payment & Workspace CoA)**: Parser sao kê VCB/TCB/BIDV/MB + bằng chứng cash deposit; phát hiện chi trùng chặn xuất `PRECHECK_FAILED`; gợi ý định khoản CoA theo workspace học có kiểm duyệt từ `chief+` (`audit_log`).
-- **P2.1–P2.3 (Period Close, Expense Policy, Quote Comparison & RAG Hardening)**: Đóng/mở kỳ nguyên tử idempotent (`period_close_service.py`), chi tiêu tháng chỉ trên bản ghi `approved`/`exported`, kiểm tra policy nội bộ tách khỏi Rule Pack 2026 (`expense_policy_service.py`), so sánh báo giá RFQ (`quote_comparator.py`), telemetry redact PII/MST (`telemetry.py`), và nâng cấp RAG bắt buộc `401`, lọc soft-delete, hiệu chuẩn E5/Native, redact đệ quy trích dẫn & abstain khi thiếu nguồn. *(Xác minh trên SQLite cô lập; chưa nghiệm thu PostgreSQL live, GitHub CI live hay dữ liệu SME thật.)*
+- **P2.1–P2.3 (Period Close, Expense Policy, Quote Comparison, RAG Hardening & Read-Only Agentic Audit)**: Đóng/mở kỳ nguyên tử idempotent (`period_close_service.py`), chi tiêu tháng chỉ trên bản ghi `approved`/`exported`, kiểm tra policy nội bộ tách khỏi Rule Pack 2026 (`expense_policy_service.py`), so sánh báo giá RFQ (`quote_comparator.py`), telemetry redact PII/MST (`telemetry.py`), nâng cấp RAG bắt buộc `401`, lọc soft-delete, redact trích dẫn, giữ chặt phạm vi `document_id` và Read-Only Agentic Audit (`src/rag/audit_agent.py`, ADR-043). *(Đã triển khai Cloud Split và kiểm chứng live luồng văn phòng phẩm → Review/Audit → MISA 13 cột tại `a07363c3`, GitHub CI PASS; đánh giá tổng thể nhiều ảnh vẫn là `CONDITIONAL GO`, xem chi tiết [báo cáo nghiệm thu](docs/workspace/LIVE_ACCEPTANCE_REPORT.md) và [thẩm định KIE GCN](docs/workspace/KIE_BENCHMARK_EVALUATION.md).)*
 
 ---
 

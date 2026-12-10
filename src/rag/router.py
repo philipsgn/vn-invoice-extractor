@@ -31,6 +31,35 @@ class IntentRouter:
         """
         q = (query or "").lower().strip()
 
+        # ── 0. PHÂN TÍCH INTENT AGENTIC AUDIT GRAPH (MULTI-STEP / READ-ONLY) ──
+        explicit_audit_phrases = (
+            "soát rủi ro",
+            "rà soát tổng thể",
+            "rà soát toàn diện",
+            "kiểm toán kỳ",
+            "báo cáo rà soát",
+            "đủ điều kiện khóa kỳ",
+            "khả năng khóa kỳ",
+            "kiểm tra hạn mức",
+            "vi phạm hạn mức",
+            "trợ lý kiểm toán",
+        )
+        audit_domains = 0
+        if any(k in q for k in ("thuế", "tiền mặt", "khấu trừ", "không dùng tiền mặt", "rule pack")):
+            audit_domains += 1
+        if any(k in q for k in ("hạn mức", "chính sách chi", "policy")):
+            audit_domains += 1
+        if any(k in q for k in ("sao kê", "ngân hàng", "đối soát", "chưa khớp")):
+            audit_domains += 1
+        if any(k in q for k in ("khóa kỳ", "đóng kỳ", "chốt kỳ", "checklist", "khóa sổ")):
+            audit_domains += 1
+        if any(p in q for p in explicit_audit_phrases) or audit_domains >= 2:
+            return {
+                "primary_intent": "AGENTIC_AUDIT",
+                "sub_type": "MULTI_STEP_AUDIT_GRAPH",
+                "params": {"query": query},
+            }
+
         # ── 1. PHÂN TÍCH INTENT PHÁP LUẬT THUẾ (LEGAL COMPLIANCE) ──
         legal_keywords = [
             "thông tư 219", "tt 219", "thông tư 78", "tt 78", "nghị định 123", "nđ 123",

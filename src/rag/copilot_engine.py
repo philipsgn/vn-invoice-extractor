@@ -134,6 +134,32 @@ class CopilotEngine:
             if primary_intent == "ANALYTICS_SQL" and sub_type != "TOTAL_EXPENSE":
                 return abstain_scope("UNSUPPORTED_DOCUMENT_ANALYTICS", "Truy vấn thống kê này chưa hỗ trợ phạm vi một chứng từ; không mở rộng sang toàn workspace.")
 
+        # ── NHÁNH 0: AGENTIC AUDIT STATEGRAPH (MULTI-STEP READ-ONLY + HITL) ──
+        if primary_intent == "AGENTIC_AUDIT":
+            from src.rag.audit_agent import AuditInvestigationAgent
+
+            agent_res = AuditInvestigationAgent.run(
+                workspace_id=workspace_id,
+                user_prompt=user_prompt,
+                scope_type=scope_type,
+                scope_id=scope_id,
+            )
+            answer_text, citations = _sanitize_rag_output(
+                agent_res.get("answer") or "",
+                agent_res.get("citations") or [],
+            )
+            if session_id:
+                cls = self.__class__
+                cls.add_message(session_id, "user", user_prompt)
+                cls.add_message(session_id, "assistant", answer_text, intent="AGENTIC_AUDIT", citations=citations)
+            return {
+                **agent_res,
+                "answer": answer_text,
+                "citations": citations,
+                "citation_count": len(citations),
+                "session_id": session_id,
+            }
+
         # ── NHÁNH 1: SỐ LIỆU TÀI CHÍNH / TỔNG HỢP SQL ──
         if primary_intent == "ANALYTICS_SQL":
             if sub_type == "TOTAL_EXPENSE":
@@ -332,6 +358,11 @@ class CopilotEngine:
             "abstain_reason": result.get("abstain_reason"),
             "evidence_verified": result.get("evidence_verified", True),
             "intent": intent,
+            "sub_type": result.get("sub_type", ""),
+            "tool_trace": result.get("tool_trace", []),
+            "action_items": result.get("action_items", []),
+            "graph_engine": result.get("graph_engine"),
+            "human_in_the_loop": result.get("human_in_the_loop", False),
             "full_text": full_text
         }, ensure_ascii=False)
         yield f"data: {final_payload}\n\n"

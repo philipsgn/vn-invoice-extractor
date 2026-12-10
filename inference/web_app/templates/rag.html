@@ -145,6 +145,7 @@
       </div>
 
       <div style="padding:10px 18px; display:flex; gap:8px; flex-wrap:wrap; border-top:1px solid var(--border-subtle); background:var(--bg-canvas);">
+        <div class="sugg-chip" onclick="askSuggestion('Rà soát rủi ro thuế, hạn mức & khóa kỳ tháng 11/2026')">Rà soát rủi ro thuế, hạn mức &amp; khóa kỳ tháng 11/2026</div>
         <div class="sugg-chip" onclick="askSuggestion('Tổng chi tiêu tháng này là bao nhiêu?')">Tổng chi tiêu?</div>
         <div class="sugg-chip" onclick="askSuggestion('Top các nhà cung cấp nhiều nhất?')">Top nhà cung cấp?</div>
         <div class="sugg-chip" onclick="askSuggestion('Danh sách các hóa đơn cần chứng từ thanh toán không dùng tiền mặt?')">Hóa đơn cần chứng từ CK?</div>
@@ -224,12 +225,34 @@ function askSuggestion(text) {
   sendChatMessage();
 }
 
-function appendMessage(role, text, citations = []) {
+function appendMessage(role, text, citations = [], extra = null) {
   const container = document.getElementById("chat-messages");
   const bubble = document.createElement("div");
   bubble.className = `chat-bubble chat-${role}`;
   bubble.style.whiteSpace = "pre-wrap";
   bubble.textContent = String(text || "").replace(/~/g, " ");
+
+  if (extra && Array.isArray(extra.action_items) && extra.action_items.length > 0) {
+    const actWrap = document.createElement("div");
+    actWrap.style.marginTop = "10px";
+    actWrap.style.paddingTop = "8px";
+    actWrap.style.borderTop = "1px solid var(--border-color)";
+    actWrap.style.display = "flex";
+    actWrap.style.flexDirection = "column";
+    actWrap.style.gap = "5px";
+
+    extra.action_items.forEach(item => {
+      const row = document.createElement("a");
+      row.href = item.target_url || "#";
+      row.style.fontSize = "0.75rem";
+      row.style.fontWeight = "500";
+      row.style.color = "var(--primary-color)";
+      row.style.textDecoration = "none";
+      row.textContent = `→ [${String(item.priority || "medium").toUpperCase()}] ${item.title || "Xem chi tiết"}`;
+      actWrap.appendChild(row);
+    });
+    bubble.appendChild(actWrap);
+  }
 
   if (citations && citations.length > 0) {
     const citWrap = document.createElement("div");
@@ -244,6 +267,30 @@ function appendMessage(role, text, citations = []) {
       citWrap.appendChild(pill);
     });
     bubble.appendChild(citWrap);
+  }
+
+  if (extra && Array.isArray(extra.tool_trace) && extra.tool_trace.length > 0) {
+    const details = document.createElement("details");
+    details.style.marginTop = "8px";
+    details.style.fontSize = "0.72rem";
+    details.style.color = "var(--text-secondary)";
+    const summary = document.createElement("summary");
+    summary.style.cursor = "pointer";
+    summary.style.fontWeight = "500";
+    const engLabel = extra.graph_engine ? ` · ${extra.graph_engine}` : "";
+    summary.textContent = `Chuỗi kiểm tra (${extra.tool_trace.length} bước${engLabel})`;
+    details.appendChild(summary);
+    const list = document.createElement("div");
+    list.style.marginTop = "5px";
+    list.style.paddingLeft = "8px";
+    list.style.borderLeft = "1px solid var(--border-color)";
+    extra.tool_trace.forEach(step => {
+      const line = document.createElement("div");
+      line.textContent = `${step.node}: ${step.tool} [${step.status}, ${step.elapsed_ms || 0}ms] — ${step.summary || ""}`;
+      list.appendChild(line);
+    });
+    details.appendChild(list);
+    bubble.appendChild(details);
   }
 
   container.appendChild(bubble);
@@ -279,7 +326,7 @@ async function sendChatMessage() {
     const json = await res.json();
     if (json.success) {
       assistantBubble.remove();
-      appendMessage("assistant", json.data.answer, json.data.citations);
+      appendMessage("assistant", json.data.answer, json.data.citations, json.data);
     } else {
       assistantBubble.innerText = "Thông báo: " + (json.error?.message || "Không thể xử lý yêu cầu.");
     }
