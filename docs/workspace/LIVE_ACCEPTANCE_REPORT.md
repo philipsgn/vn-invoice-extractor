@@ -1,5 +1,101 @@
 # Live acceptance — VNExtract Cloud Split
 
+## Post-deployment recheck — P1 patch `0a85b591` (2026-12-10)
+
+**Layer 1: GO for the audited technical Production scope on source `0a85b591`: Cloud Split/XML, tested RBAC/tenant controls, Period/Policy/Quotes and ADR-043. Layer 2: CONDITIONAL GO for supervised accepted examples only, not arbitrary scanned invoices.** The four P1 source fixes pass local/CI verification and measured live regressions; Vercel identity, operator SQL comparison and final live tenant probes are closed at the evidence levels below. This supersedes the earlier NO-GO/CONDITIONAL decisions for this patch's acceptance gates. It is not a universal security guarantee, financial/legal certification, load/SLA acceptance or general OCR accuracy claim.
+
+### Publication and runtime identity
+
+Operator-approved source commit **[`0a85b591dc38165259b60f6706648a115ab692a8`](https://github.com/philipsgn/vn-invoice-extractor/commit/0a85b591dc38165259b60f6706648a115ab692a8)** was committed and pushed to `origin/main`. It contains exactly the seven approved paths: three source files, three test files and this report. No `.agents/skills/`, `.playwright-mcp/`, model, env or secret file was staged. Local/main remote tracking was 0/0 after the push. The 333-pass local test evidence below remains applicable: no further source edit followed it.
+
+- **CI PASS:** [GitHub Actions run 48483374164](https://github.com/philipsgn/vn-invoice-extractor/actions/runs/48483374164), job `148936189806`, completed/success. Public job metadata confirms `head_sha=0a85b591dc38165259b60f6706648a115ab692a8` and `[ubuntu-latest]`; all quality-gate steps succeeded.
+- **Vercel deployment success and operator-confirmed alias:** GitHub status for this exact SHA links to [AtiuKEZpR5vEKrsaSyAQzf5SYdg4](https://vercel.com/tanphat260705-3771s-projects/vn-invoice-extractor/AtiuKEZpR5vEKrsaSyAQzf5SYdg4). The Production alias was exercised after this success and demonstrably serves the new 12/1-count behavior. On 2026-12-10 the operator explicitly confirmed in Vercel Dashboard that this deployment has Source `0a85b591` and is assigned Production domain `vn-invoice-extractor.vercel.app`. Alias/source confirmation is therefore closed using operator dashboard evidence, not an independently authenticated Vercel metadata API response.
+- **Web health PASS:** `GET https://vn-invoice-extractor.vercel.app/api/v1/health`, HTTP 200, request `1a99c666`, `healthy`, PostgreSQL **37 tables**, Supabase Storage, remote worker enabled. A low ephemeral-disk warning remains visible; it is not being represented as persistent document storage.
+- **Worker readiness PASS:** HF Space repository and RUNNING runtime remain `24e4e1b482a7e81012dd98c5234c63ea78b15ee5`. Worker health HTTP 200, request `XoXPOb`, `worker_configured=true`, CUDA, `image_ready=true`, `layoutlmv3_enabled=true`, backend `layoutlmv3`. No Worker upload/restart/configuration change or new signed OCR dispatch/callback was performed.
+
+### ADR-043 live replay
+
+The retained authenticated admin browser opened `/workspaces/ws_9b3b816227/rag` and clicked the November multi-step audit chip. The brief now shows **12 documents**, not zero. Seven HITL links lead to Inspector, Reconcile and Dashboard; expanded `<details>` shows ten trace records, all `ok`, using `deterministic_state_graph`. The monitored interaction recorded **0 JS console errors, 0 page errors and 0 HTTP 500**. Local evidence: `.playwright-mcp/audit-0a85b591-20261210/copilot-count12.png` and `copilot-desktop.png`; these remain untracked.
+
+Two complete API rounds exercised workspace and stationery-document scope through all three interfaces: **12 successful HTTP 200 responses, 102 trace records, 0 tool errors and 0 prepared-statement errors**. Every successful response had `evidence_verified=true` with every trace status `ok`; workspace briefs show 12 documents and document briefs show 1. The initial round also verified all four ADR-043 metadata fields on every interface: `AGENTIC_AUDIT`, `MULTI_STEP_AUDIT_GRAPH`, `deterministic_state_graph`, HITL true. The second round was deliberately run after receipt of the operator's SQL BEFORE snapshot.
+
+| Endpoint | Initial workspace / document request IDs | Round after operator BEFORE | Result |
+| --- | --- | --- | --- |
+| `POST /copilot/audit-investigate` | `2f0f7e0c` / `a3921771` | `f36959ae` / `1b570d21` | 200; counts 12/1; verified true; every trace ok |
+| `POST /copilot/query` | `02f721cc` / `20b8513b` | `267463ce` / `f08fe319` | 200; counts 12/1; verified true; every trace ok |
+| `POST /rag/chat` | `695efd2a` / `b4e6f6e9` | `8a2359a4` / `4af11689` | 200 SSE, terminal done=true; counts 12/1; verified true; every trace ok |
+
+Stationery scope citations remain confined to `doc_a197e03d8955`, with total **3,300,000 VND** and VAT **300,000 VND**. Empty direct-audit document scope returns HTTP 200, request `076838a5`, abstained=true, verified=false, `DOCUMENT_NOT_FOUND_IN_WORKSPACE`, citations empty. Three cookie-free requests independently returned 401/UNAUTHENTICATED: audit `510e5a80`, query `d5127b6a`, chat `676c758c`. Seven source tax IDs were compared in-memory against all captured responses, with zero raw matches. No credentials or source identifiers are exposed by that comparison.
+
+**Failure-path boundary:** no exception was deliberately injected into Production. The rule that tool failure must set verified=false, record redacted tool_errors and warn/abstain is proven by the TDD test and successful CI, not by a fabricated live failure. Successful live traces prove the observed healthy path. Sanitized machine evidence is retained locally in `.playwright-mcp/audit-0a85b591-20261210/probe-summary.json`.
+
+### Read-only non-regression and immutability
+
+| Check | Fresh result |
+| --- | --- |
+| Accepted originals | Stationery remains exported/v5; XML control `doc_efab23295974` remains exported/v2. Existing review audit `aud_cfd82d552f66` remains, request `f3ad417d`. |
+| MISA precheck | Request `8f1483a8`: 200, can_export=true, zero failed validations, two already-exported warnings. No export batch created. |
+| Existing stationery workbook | Downloaded again: 5,866 bytes, 13 columns, SHA-256 `d9dcd5296ae27b25cb865f207c3fb5db332465bb4e486b1d647519178d49bfd8`; quantity 3, price 1M, net 3M, VAT 10%/300k, accounts `6422; 111`. |
+| Existing XML workbook | Downloaded again: 6,013 bytes, 13 columns, SHA-256 `62132770a62799ff2d48096cee9b04554ed888302645fc8ec7cb6cbc41168074`. Both hashes match the accepted artifacts; this is not a new export-generation or installed-MISA import test. |
+| Reconciliation | Request `7516df31`: XML `doc_2126f132ed45` remains matched, score 1; no reconciliation POST. |
+| Policy | Request `6eef1a3e`: WARNING, one breach, statutory_override_allowed=false. |
+| Quotes | Request `ca0e6daa`: spread 25%, invoice variance 4%, PASS. |
+| Period | Requests `4dd802ba`, `8f40471b`: 12 financial documents, 10 blockers, can_close=false, period open. No close/reopen request. |
+| API before/after | Between `2026-12-10T05:59:17.654Z` and final snapshot `2026-12-10T06:12:37.583Z`, the compared 13 active documents, 12 current extractions (contents, versions, items, validations) and full checklist remained unchanged. |
+
+Two parallel request-context reads initially timed out; one bounded browser-fetch retry returned 200 for reconciliation and audit. These are recorded as client-observed timeouts, not invented HTTP 500s. No workflow mutation was used to force a green result.
+
+Operator-supplied **BEFORE/AFTER-0a85b591** (capture timestamps and underlying SQL text not supplied in the replies):
+
+| Table | Actual rows / state groups | States | BEFORE fingerprint | AFTER |
+| --- | --- | --- | --- | --- |
+| documents | 14 / 4 | approved 2; exported 2; needs_review 9; uploaded 1 | `3beeac786fd4e4b52af078c8da7dabe4` | `3beeac786fd4e4b52af078c8da7dabe4` — MATCH |
+| extractions | 27 / 9 | v1/current=0:6; v1/current=1:7; v2/current=0:5; v2/current=1:1; v3/current=0:2; v3/current=1:3; v4/current=0:1; v4/current=1:1; v5/current=1:1 | `2e1c872bc1cd97c0a066f2802ebc7418` | `2e1c872bc1cd97c0a066f2802ebc7418` — MATCH |
+| accounting_periods | 1 / 1 | open 1 | `552725254d236466bd593496b58a719e` | `552725254d236466bd593496b58a719e` — MATCH |
+
+The operator was explicitly notified after the second six-probe round to rerun the identical SQL as AFTER-0a85b591. The first reply contained a placeholder and was not accepted as evidence; the subsequent actual three-row result on 2026-12-10 matches all BEFORE fingerprints and state distributions. **PASS — no net state change detected across the three scoped business tables, based on operator-supplied PostgreSQL snapshots plus matching independent API projections.** In the AFTER output, the column labelled row_count contains state-group counts (4/9/1); summing each state distribution confirms physical totals of 14/27/1, unchanged from BEFORE. These fingerprints are not compared against a different prior audit query. This is not independently executed SQL or a cryptographic/transaction-log attestation: absent SQL text/timestamps and before/after fingerprints cannot establish column coverage or exclude transient writes subsequently restored. Auth/chat metadata writes are outside the three-table comparison; no blanket zero-write claim is made.
+
+### Final authorized tenant-isolation closure (2026-12-10)
+
+The operator explicitly authorized parsing **only the local `demo_users` assignment** in `scripts/seed_demo.py`, without executing/importing seed code or logging credentials, for these final probes. The harness used AST/literal parsing and an in-memory HTTP session; login returned HTTP 200. No password, bearer token or cookie was printed, saved as probe evidence or included in this report. The earlier credential-source review restriction is resolved by this exact source/method authorization, not bypassed. No seed, account creation, membership edit or financial-data mutation was run. Normal authentication/session metadata writes are outside the business-table zero-mutation claim.
+
+**Outsider principal → retained workspace `ws_9b3b816227`: 7/7 PASS.** The valid demo chief session has no access to this workspace; every required operation returned HTTP 403/FORBIDDEN. Download requests did not follow redirects.
+
+| Operation | Live endpoint suffix under `/api/v1/workspaces/ws_9b3b816227` | HTTP / error | JSON request ID |
+| --- | --- | --- | --- |
+| Agentic audit | `POST /copilot/audit-investigate` | 403 / FORBIDDEN | `5eb897b1` |
+| Original file | `GET /documents/doc_a197e03d8955/file` | 403 / FORBIDDEN | `fd22e2d3` |
+| Extraction | `GET /documents/doc_a197e03d8955/extraction` | 403 / FORBIDDEN | `74dcab2f` |
+| MISA download | `GET /exports/exp_4fddc5706367/download` | 403 / FORBIDDEN | Not present in returned JSON |
+| Policy | `GET /expense-policies` | 403 / FORBIDDEN | `b6d3b00b` |
+| Quotes | `GET /quotes/compare?rfq_code=LIVE_HP_PRO` | 403 / FORBIDDEN | Not present in returned JSON |
+| Period checklist | `GET /periods/2026-11/checklist` | 403 / FORBIDDEN | `a1f90ec0` |
+
+**Foreign-document scope with an otherwise authorized principal: 3/3 PASS.** The existing admin browser can access both `ws_default` and the retained workspace. Because no existing document witness was available in `ws_default`, the negative test used the real, already verified stationery document `doc_a197e03d8955` from **`ws_9b3b816227` as source**, queried with **`ws_default` as target workspace**. This is an explicit reverse-direction foreign-document test, not a newly seeded document, nonexistent ID or claim that the opposite direction was also exercised. It tests document-scope filtering independently of outsider membership denial.
+
+| Target API under `/api/v1/workspaces/ws_default` | HTTP | Request ID | Result |
+| --- | --- | --- | --- |
+| `POST /copilot/audit-investigate` | 200 | `7f7a354f` | abstained=true; DOCUMENT_NOT_FOUND_IN_WORKSPACE; verified=false; citations=[]; findings contain only inventory count |
+| `POST /copilot/query` | 200 | `d398084a` | abstained=true; DOCUMENT_NOT_FOUND_IN_WORKSPACE; verified=false; citations=[] |
+| `POST /rag/chat` | 200 SSE / done=true | `403ea01c` | abstained=true; DOCUMENT_NOT_FOUND_IN_WORKSPACE; verified=false; citations=[] |
+
+After these final probes, read-only checks confirmed the retained workspace still has **13 active document IDs/statuses unchanged** against the earlier API baseline, period **open**, `can_close=false`, HTTP 200; checklist request `8c939631`. The operator SQL BEFORE/AFTER pair above brackets the preceding six-probe Agentic replay, not these later denial probes; no new direct SQL snapshot is claimed for the later checks. The responses show no workspace-wide fallback in the foreign-document cases. No approval, close/reopen, delete, reconciliation write, new export or new OCR job was performed.
+
+### P1 closure and updated decision
+
+1. **Prepared-statement compatibility:** patched and covered by connection-kwargs test; no prepared errors across the 102 observed API trace records or ten UI trace records after deploy. This is measured bounded evidence, not a universal reliability SLA.
+2. **Wrong count:** closed on the measured live workspace/document paths, all three interfaces plus UI.
+3. **False verified flag on tool error:** implementation and negative-path TDD/CI pass; healthy live responses show verified=true only with all trace statuses ok. Fault injection was not performed live.
+4. **Stale duplicate lifecycle:** source fix and temp-DB EXACT/FAIL → NEAR/WARNING → CLEAN/PASS regression pass, including Export recovery and preservation of other rules/workspace data. No destructive live state transition was fabricated, and historic records were not bulk-repaired. Existing accepted-document precheck remains green.
+
+**Layer 1 — GO for the audited technical Production scope:** the four P1 fixes, Ubuntu CI, successful deployment, operator-confirmed Production alias/source, healthy three-tier metadata, correct 12/1-document ADR-043 responses, read-only MISA/policy/quote/period regressions, matching operator SQL snapshots, 7/7 outsider denials and 3/3 foreign-document abstentions satisfy the specified gates with the directional and evidence limits stated above. No acceptance blocker remains in that measured scope. Signed-worker dispatch/callback was not newly exercised by this read-only recheck, fault injection was local/CI only, and this does not certify every workspace, arbitrary financial data, throughput/SLA or regulatory correctness beyond the tested fixtures.
+
+**Layer 2 — CONDITIONAL GO, no broad scan rollout:** the four other original synthetic images still need correction; no new OCR job or >=30 de-identified real-SME benchmark was run. The duplicate-lifecycle source defect is now patched, so it is not carried forward as an unchanged code defect; the OCR/generalization evidence gap remains independent.
+
+No production source, env/secret, HF deployment or live business record was changed during this recheck. The seven-file source commit is already published; the operator authorized committing/pushing only this final report as the subsequent documentation closure. Browser artifacts/skills remain excluded. The report-only publication does not change application source relative to `0a85b591`.
+
+---
+
 ## Local Production patch candidate — four P1 fixes, awaiting publication approval (2026-12-10)
 
 **Local regression gates: PASS. Production verdict is not upgraded by these offline results.** This uncommitted candidate is based on `91d5cc4f13bbf8f889b0f119b06827db8beeda06`; no push/deploy or new live probe was performed in this patch phase. Operator approval is required before committing/pushing. The live findings below remain the last measured Production evidence until the new SHA is deployed and re-audited.
