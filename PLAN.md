@@ -237,3 +237,39 @@ Mục tiêu: Phát triển VNExtract thành nền tảng hỗ trợ kế toán *
 - [x] **P2.1 — Period-Close Copilot, Monthly Spending & Telemetry Redaction (`Codex GO` — `offline/mock verified`)**: Dual-Migration `0014`/`0003`, dựng checklist trong serialized `begin_write_lock`, fail-closed `RULE_PACK_ERROR`, snapshot bất biến + idempotency + RBAC `chief+` close/reopen (`period_close_service.py`, `blueprints/period_close.py`), `DashboardService.get_approved_monthly_spending_breakdown` (chỉ tính `approved`/`exported`), và redaction telemetry (`src/utils/telemetry.py`, `test_period_close_and_telemetry.py` 9 passed).
 - [x] **P2.2 + P2.3 & Read-Only Agentic Audit Copilot (`ADR-040`, `ADR-042`, `ADR-043`)**: Dual-Migration `0015`/`0004` (`37` bảng), **Expense Policy Checker** nội bộ tách khỏi Rule Pack 2026 (`expense_policy_service.py`, `MAX_SAFE_VND = 2**53 - 1`), **Purchase Quote Comparison** (`quote_comparator.py`, `QUOTE_PRICE_VARIANCE` & `ABSTAIN_NO_QUOTES`), nâng cấp `src/rag/*` + `blueprints/rag.py` (401 auth, SQL soft-delete guard, E5/Native threshold calibration, redact đệ quy mọi citation/title/LLM context, giữ chặt `document_id` scope `8c91c76a`, abstain `INSUFFICIENT_SOURCE_EVIDENCE`), thẩm định KIE GCN (`bf7ae0dd`, giữ LayoutLMv3 ADR-042), và **Read-Only Agentic Audit Copilot** (`src/rag/audit_agent.py`: đồ thị 5 bước `StateGraph` + `langgraph` tùy chọn / thuần Python fallback, zero-mutation `commit=False`, `/copilot/audit-investigate` + HITL `action_items` + `tool_trace`, `tests/test_agentic_audit_copilot.py`). *(Đã kiểm chứng cloud live một phần tới `a07363c3`; vẫn tiếp tục thu thập $\ge 30$ chứng từ SME thật và xử lý 4 ảnh còn lại trước `live accepted` toàn phần.)*
 - **Ngoài phạm vi 2027**: Cash Flow Forecasting Dashboard & Budget Variance Explainer (chỉ mở khi có $\ge 6$ tháng dữ liệu thật), DocVQA/VLM fine-tuning và research track.
+
+---
+
+## 7. Kế hoạch Tiếp tục Fine-Tune OCR & Nâng cao Độ chính xác (Handoff / Resume Plan — Tạm ngưng từ 10/12/2026)
+
+> **Mốc bàn giao hiện tại ([`cefecf31`](https://github.com/philipsgn/vn-invoice-extractor/commit/cefecf314626c074ec5166d5031761684a1663ee), 10/12/2026)**:
+> - **Lớp 1 — Nền tảng Cloud Split, Kế toán, Bảo mật & Read-Only Agentic Audit Copilot (`ADR-043`)**: **GO** *(trong phạm vi kỹ thuật đã nghiệm thu)* — Vercel Production (`0a85b591`) + Supabase PostgreSQL 37 bảng + Supabase Storage + HF ZeroGPU Worker (`24e4e1b4`) `healthy`, 0 lỗi `prepared statement`, Zero DB Mutations BEFORE/AFTER PASS (`14 documents`, `27 extractions`, `1 accounting_period open`), Outsider 7/7 endpoint `403 FORBIDDEN`, Foreign-document 3/3 abstain, và luồng XML / văn phòng phẩm v5 → MISA 13 cột không hồi quy.
+> - **Lớp 2 — OCR tổng quát trên ảnh chụp bất kỳ**: **CONDITIONAL GO** — Ảnh văn phòng phẩm (`doc_a197e03d8955` v5) đạt GO tới MISA 13 cột; 4 ảnh tổng hợp còn lại tiếp tục giữ `needs_review` do còn tồn đọng thiếu MST người bán (`02`, `03`), cắt mô tả/đơn vị (`03`), lệch VAT/thành tiền dòng hàng tiếp khách (`05`), và tách dòng/tên người bán ở ảnh nhăn/bóng đổ (`06`).
+
+### 7.1. Lộ trình 4 bước Fine-Tune & Nâng cao Độ chính xác khi quay lại dự án
+
+- [ ] **Bước 1 — Tiền xử lý hình học & ánh sáng (`inference/image_preprocessor.py`)**:
+  - Bổ sung deskew (xoay thẳng góc nghiêng), khử bóng đổ / chuẩn hóa độ tương phản cục bộ (CLAHE / illumination normalization) và hiệu chỉnh phối cảnh 4 góc (tránh `minAreaRect` thô như phân tích tại [`docs/workspace/KIE_BENCHMARK_EVALUATION.md`](docs/workspace/KIE_BENCHMARK_EVALUATION.md)).
+  - Chạy kiểm chứng A/B trên 5 ảnh tổng hợp (`01`–`06`) trước khi bắt đầu vòng retrain.
+
+- [ ] **Bước 2 — Nâng cấp dữ liệu huấn luyện (Data-Centric, giải quyết Domain Shift 11 layouts)**:
+  - Thu thập và khử định danh tối thiểu **$\ge 30$ hóa đơn GTGT SME thật** đa nhà phát hành (MISA, VNPT, Viettel, BKAV, FPT) bao gồm bảng nhiều dòng, thuế suất KCT / 0% / 8% / 10%, ảnh chụp nghiêng, nhăn và bóng đổ.
+  - Phân tách tập **Vendor / Layout Holdout thật** (0 trùng lặp nhà cung cấp và template giữa train / validation / unseen test).
+  - Gán nhãn chuẩn đủ **49 nhãn BIO canonical** (giữ kiến trúc LayoutLMv3 theo **ADR-042**), bổ sung mẫu khó cho các cặp dễ nhầm: `SELLER_TAX_CODE` vs `BUYER_TAX_CODE`, `ITEM_DESC` nhiều dòng, `ITEM_UNIT`, `ITEM_VAT_RATE` và `ITEM_TOTAL_AMOUNT`.
+
+- [ ] **Bước 3 — Fine-Tune FP32 trên Kaggle GPU (`kaggle-train-all-in-one-layoutlmv3.ipynb`)**:
+  - Tuyệt đối không train/fine-tune cục bộ trên máy Core i3 / 8GB RAM.
+  - Giữ nguyên cấu hình an toàn số học đã kiểm chứng: **FP32**, gradient clipping `1.0`, fail-fast `NaN`/`Inf`, kiểm tra toàn bộ parameters, buffers và validation forward trước khi đóng gói và đẩy tùy chọn lên HF Model Hub bằng Kaggle Secrets.
+  - Tinh chỉnh class-weight / loss cho nhóm `ITEM_*` & `SELLER_*`, đánh giá trực tiếp trên **Vendor / Layout Holdout thật** (không dùng tập synthetic để kết luận độ chính xác thực tế).
+
+- [ ] **Bước 4 — Hậu xử lý bảng nhiều dòng, Hiệu chuẩn (Calibration) & Nghiệm thu Live**:
+  - Cứng hóa `src/rules/column_table_extractor.py` và `src/rules/heuristic_anchor_refiner.py` cho mô tả hàng xuống dòng nhiều tầng và đối chiếu tổng dòng hàng với `net_amount` / `vat_amount`.
+  - Hiệu chuẩn độ tin cậy (Temperature Scaling / Risk–Coverage) đạt mục tiêu `False-Green Rate <= 1.0%` và `ECE <= 0.08` trên holdout thật; giữ nguyên Zero-Trust Gate (`needs_review` + `PRECHECK_FAILED`) và Peak RSS $\le 2.048\text{ MB}$ trên 2 luồng CPU.
+  - Triển khai checkpoint FP32 mới lên HF ZeroGPU Worker và chạy nghiệm thu E2E live trên cả 5 ảnh + tập chứng từ thật đã khử định danh.
+
+### 7.2. Tiêu chí thăng hạng Lớp 2 (`CONDITIONAL GO` → `GO`)
+
+- [ ] Có bộ benchmark $\ge 30$ chứng từ SME thật đã khử định danh tách riêng nhà cung cấp / template.
+- [ ] Đạt mục tiêu hiệu chuẩn trên holdout thật (`False-Green Rate <= 1.0%`, `ECE <= 0.08`).
+- [ ] Toàn bộ **5/5 ảnh mẫu** trích xuất đúng header, MST người bán/người mua, thuế suất KCT/VAT và đầy đủ từng dòng hàng.
+- [ ] HF Worker FP32 mới cập nhật thành công và hoàn tất nghiệm thu live End-to-End tới MISA 13 cột trong [`docs/workspace/LIVE_ACCEPTANCE_REPORT.md`](docs/workspace/LIVE_ACCEPTANCE_REPORT.md).
