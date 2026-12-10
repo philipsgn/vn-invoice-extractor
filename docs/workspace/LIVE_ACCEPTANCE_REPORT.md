@@ -1,5 +1,133 @@
 # Live acceptance — VNExtract Cloud Split
 
+## Local Production patch candidate — four P1 fixes, awaiting publication approval (2026-12-10)
+
+**Local regression gates: PASS. Production verdict is not upgraded by these offline results.** This uncommitted candidate is based on `91d5cc4f13bbf8f889b0f119b06827db8beeda06`; no push/deploy or new live probe was performed in this patch phase. Operator approval is required before committing/pushing. The live findings below remain the last measured Production evidence until the new SHA is deployed and re-audited.
+
+TDD evidence: tests were added/strengthened before any source edit. The RED run exited 1 with **6 failed, 2 passed**, reproducing missing `prepare_threshold`, workspace/document counts of zero, verified evidence despite tool failure, missing partial-failure abstention and stale exact-duplicate FAIL. After the minimal source fixes, the focused suite passed **22/22**.
+
+| P1 | Local fix and regression proof |
+| --- | --- |
+| PostgreSQL prepared statements | `src/database.py` passes `prepare_threshold=None` to psycopg. `tests/test_v3_postgres_compat.py` verifies the actual connection-call kwargs using a fake driver; no real PostgreSQL connection or secret is used. |
+| Audit document count | `src/rag/audit_agent.py` prefers `document_count`, with legacy `invoice_count` fallback. Workspace fixture asserts 3 documents in findings/brief; document fixture asserts 1 in findings/brief. |
+| Partial tool failure | Gather-evidence errors are redacted into `findings.tool_errors`, set `evidence_verified=false` and `PARTIAL_TOOL_FAILURE`; the brief begins with an explicit incomplete-verification warning. With no remaining evidence the agent abstains. A simulated prepared-statement error and a no-evidence/redaction case are covered. |
+| Stale duplicate validation | `src/reconcile/bank_matcher.py` retires the literal `RULE_DUP_` family for the current extraction in the same transaction before inserting fresh reconciliation rules. Portable `LIKE ... ESCAPE '!'` avoids treating underscores as wildcards. Temp-DB regression covers EXACT/FAIL → NEAR/WARNING → CLEAN/PASS, removal of stale rules, Export precheck recovery, preservation of unrelated rule IDs and another workspace's validation. |
+
+Final source verification used **Python 3.10.11**, all four CPU thread limits set to 2, cloud connection variables blank only in isolated test processes, short temporary paths and temporary SQLite/storage/export locations. A test-process audit guard also rejected opening the real `data/app.db` or its WAL/SHM files. Production env/secrets were not changed.
+
+| Gate after final source edit | Exit | Measured result |
+| --- | ---: | --- |
+| App import | 0 | `App integrity verified!` |
+| `eval_golden_xml.py` | 0 | n=10, SHA integrity/field exact match/rule verdict accuracy all 1.0, all_passed=true |
+| `eval_golden_e2e.py` | 0 | 4/4 checks, MISA 13 columns, all_passed=true on temporary DB/exports |
+| `eval_ocr_synthetic_holdout.py` | 0 | n=30, scope `synthetic_digital_pdf_refinement_smoke_test`, field exact match 0.9667, false-green rate 0, peak RSS 48.46 MB, all_passed=true; not a real scanned-document benchmark |
+| Full pytest, including local model runtime tests | 0 | **333 passed, 3 deselected, 0 failed, 0 skipped**, 220.58 s; 106 dependency warnings. Both sliding-window checkpoint tests ran; no checkpoint skip/fail condition was weakened. |
+| Both Node DOM/direct-upload suites | 0 | **23 passed, 0 failed, 0 skipped** |
+| `git diff --check` | 0 | No whitespace errors; Git also emits existing LF/CRLF conversion notices |
+
+Only three tests were deselected to honor the prohibition on accessing real database metadata/content: `test_r3_boundary_eval_never_touches_production_db`, `test_t3_r3_r4_factbench_offline_isolation_and_storage_db_non_pollution`, and `test_t4_e2e_05_factbench_rq1_rq2_healthcheck_backup_restore_and_prod_non_pollution`. Thus this is not a claim that the entirely unfiltered test command ran. All selected tests, including the async worker-runtime case, passed in this run.
+
+Proposed tracked publication scope is exactly seven files: `src/database.py`, `src/rag/audit_agent.py`, `src/reconcile/bank_matcher.py`, `tests/test_v3_postgres_compat.py`, `tests/test_agentic_audit_copilot.py`, `tests/test_p1_end_to_end_integration.py`, and this report (including the preceding independent audit). No Rule Pack, verification module, dependency file, checkpoint, README/PLAN, skill or browser artifact is included.
+
+After operator-approved publication: verify CI and Production alias/source for the new SHA; check app/worker health; repeat UI plus all three ADR-043 APIs with workspace count 12 and document count 1; inspect every tool trace and evidence-verification flag; compare fresh operator SQL BEFORE/AFTER if supplied; repeat read-only MISA/policy/quote/checklist regressions. The pending outsider/foreign-document evidence from the audit is still required for a complete tenant-isolation acceptance. **Layer 1 remains the last live NO-GO pending these measurements. Layer 2 remains CONDITIONAL GO for supervised accepted examples, not broad OCR acceptance.**
+
+---
+
+## Independent production audit — target main `91d5cc4` (2026-12-10)
+
+**Layer 1: NO-GO for unrestricted Production acceptance including ADR-043. Layer 2: CONDITIONAL GO for supervised, explicitly limited image use; no general-purpose scanned-invoice acceptance.** Successful health checks and HTTP 200 responses do not close the live correctness/reliability blockers below. The already accepted stationery/XML export path passed read-only regression checks; this does not supersede those blockers.
+
+Target source: `91d5cc4f13bbf8f889b0f119b06827db8beeda06`. Local `main` and `origin/main` were 0/0 at this SHA, and `git diff --check` exited 0 before the report edit. Pre-existing `.agents/skills/` was untracked. Browser evidence is also untracked under `.playwright-mcp/audit-91d5cc4-20261210/`. No production source, environment, secret, checkpoint or deployment was changed, and no live upload, extraction job, approval, reconciliation write, export-batch creation, period close/reopen or deletion was performed. The real local `data/app.db` was not accessed.
+
+### 1. CI/CD and three-tier health
+
+| Gate | Result | Fresh evidence |
+| --- | --- | --- |
+| Exact-SHA GitHub CI on Ubuntu | PASS | [Run 48469401133](https://github.com/philipsgn/vn-invoice-extractor/actions/runs/48469401133), job `148889487530`, `head_sha=91d5cc4f13bbf8f889b0f119b06827db8beeda06`, labels `[ubuntu-latest]`, completed/success. Dependency installation, app import, three evaluators, pytest, both Node suites and whitespace step all succeeded. These are remote CI results, not a newly executed local full suite. |
+| Vercel commit deployment | PASS | GitHub status for the exact target SHA: success, [deployment C6MX3WQzwuXudu5FVM8mz6JxKDCh](https://vercel.com/tanphat260705-3771s-projects/vn-invoice-extractor/C6MX3WQzwuXudu5FVM8mz6JxKDCh). |
+| Current Production alias → exact SHA | NOT VERIFIED | A successful commit status alone does not prove the current alias points to that deployment. Deployment metadata API returned 403/forbidden. The local CLI had no configured credentials and failed; no login/configuration change was made. Operator dashboard confirmation remains requested. All app-live findings below identify the tested alias, without falsely certifying its SHA. |
+| Requested `GET /api/health` | FAIL: 404 | JSON not-found response, request ID `61c21ee2`. This path is not the working health route. |
+| Actual `GET /api/v1/health` | PASS | HTTP 200, `status=healthy`, PostgreSQL, 37 tables, Supabase Storage, `remote_worker_enabled=true`. Final app request ID `321c53c6`; edge ID `hkg1::iad1::sjmkz-1796878089984-1ef46696bdac`. This proves connectivity/metadata, not a new signed worker dispatch/callback round trip. |
+| HF Worker identity and readiness | PASS | Public Space API returned repository and RUNNING runtime SHA `24e4e1b482a7e81012dd98c5234c63ea78b15ee5`, `zero-a10g`, domain READY. `/api/v1/worker/health` returned HTTP 200, `status=ok`, `worker_configured=true`, `device=cuda`, `image_ready=true`, `layoutlmv3_enabled=true`, backend `layoutlmv3`. No new OCR job or HMAC callback was submitted. |
+
+### 2. ADR-043 browser and live API probes
+
+The existing authenticated browser session was independently checked through `/api/v1/profile`: HTTP 200, `usr_admin_default`, role `admin`. Workspace `ws_9b3b816227` was preserved.
+
+Real Playwright opened the workspace RAG page and clicked **Rà soát rủi ro thuế, hạn mức & khóa kỳ tháng 11/2026**. The response completed with seven HITL action links targeting Inspector, Reconcile and Dashboard. Opening the `<details>` element displayed ten trace records across the five graph nodes, using `deterministic_state_graph`. No action link was used to approve or close anything. The monitored chip execution had zero JS console errors, page errors or HTTP 500 responses. Initial page load did emit a favicon 404; it is not an application-API 500.
+
+| Probe | Result | Evidence |
+| --- | --- | --- |
+| `POST /copilot/audit-investigate`, workspace scope | FAIL for complete investigation; HTTP contract fields present | HTTP 200, request `7aa018c4`, correct `intent=AGENTIC_AUDIT`, `sub_type=MULTI_STEP_AUDIT_GRAPH`, `graph_engine=deterministic_state_graph`, `human_in_the_loop=true`. Two tools errored with PostgreSQL prepared-statement collisions, but response still had `evidence_verified=true`, `abstained=false` and a normal brief omitting the failed tax/policy sections. Four actions rather than the successful run's seven. |
+| `POST /copilot/query`, workspace scope | PARTIAL PASS | HTTP 200, request `9203f6b1`, all four ADR-043 metadata fields correct, seven HITL actions and no tool errors in this response. Document count in the brief is nevertheless wrong. |
+| `POST /rag/chat`, workspace scope | PARTIAL PASS | HTTP 200 SSE, terminal `done=true`, all four metadata fields correct, seven actions, no tool errors. Reader was cancelled after the terminal event rather than waiting indefinitely for EOF. This stream does not expose a JSON request ID. |
+| Empty document scope, direct audit endpoint | PASS | HTTP 200, request `616697bc`, `abstained=true`, `DOCUMENT_NOT_FOUND_IN_WORKSPACE`, citations empty. No workspace fallback. |
+| Empty document scope, query and SSE | SAFE ABSTENTION; CONTRACT MISMATCH | Query request `5c42fa9c` and SSE both return HTTP 200, `abstained=true`, empty citations, but reason is `INVALID_DOCUMENT_SCOPE`, not the requested common `DOCUMENT_NOT_FOUND_IN_WORKSPACE`. |
+| Soft-deleted document scope | PASS | Direct audit request `c5d17fe5`, ID `doc_2e0b90d21ce6`: HTTP 200, `DOCUMENT_NOT_FOUND_IN_WORKSPACE`, citations empty. No record was deleted by this audit. |
+| Existing document from another workspace | NOT VERIFIED | Admin can list `ws_default`, but it has no document witness available through the list API. An operator read-only SQL lookup for an existing foreign ID was requested. A soft-deleted ID is not being misreported as a foreign-tenant witness. |
+| Stationery document scope, all three APIs | PASS for scope and amounts | Direct audit `90c325a5`, query `4900a580`, and terminal SSE response cite only `doc_a197e03d8955`; total 3,300,000 VND, VAT 300,000 VND; no other invoice included. Direct/query tool traces contain no errors. |
+| Unauthenticated access, all three APIs | PASS | Fresh cookie-free context: audit/query/chat each HTTP 401 `UNAUTHENTICATED`. Edge IDs respectively `hkg1::iad1::b6ktd-1796877950412-76533aa36511`, `hkg1::iad1::97hdv-1796877950697-8ab157c66641`, `hkg1::iad1::97hdv-1796877950985-a037ee178e60`. |
+| Outsider tenant matrix: audit, file, extraction, MISA, policy, quotes, period | BLOCKED / NOT RUN | No successful outsider login or 403 matrix was obtained. Automatic review rejected obtaining a demo password from GitHub; after account authorization it also rejected the local-fixture method because exact source/method approval was not yet recorded. The operator was asked to authorize parsing only `demo_users` in local `scripts/seed_demo.py`, without executing seed code, or provide an authenticated outsider session. No bypass or cloud credential/configuration change was attempted. No prior audit's 403 results are reused as fresh evidence. |
+| Existing-source PII redaction | PASS within observed samples | Seven unique tax IDs from current source extractions were compared in-memory against seven captured direct/query responses' answer, citations, findings and tool trace: zero raw matches. Document-detail vendor tax ID was redacted. No raw identifier is recorded here. This does not prove arbitrary secret/title/metadata inputs are safe; no source canary was injected into Production. |
+
+Desktop screenshot: `.playwright-mcp/audit-91d5cc4-20261210/copilot-desktop.png`; mobile screenshot: `.playwright-mcp/audit-91d5cc4-20261210/copilot-mobile.png`. The desktop capture contains the expanded trace. At 390×844 the document scroll width equals 390, but visual inspection shows the expanded sidebar and narrow knowledge panel make the chat impractical; absence of horizontal document overflow is not mobile usability acceptance. Raw Markdown markers also remain visible in the answer text. Evidence files are local/untracked and are not being published with this report.
+
+### 3. Business-table immutability evidence
+
+The operator supplied the following **BEFORE** result from a repeatable-read, read-only PostgreSQL transaction at **2026-12-10 04:31:14.662605+00**. Query scope includes soft-deleted documents and every extraction version; it emits only counts, state distributions and MD5 row-content fingerprints, not document content.
+
+| Table | Rows BEFORE | State distribution BEFORE | Fingerprint BEFORE |
+| --- | ---: | --- | --- |
+| `documents` | 14 | approved 2; exported 2; uploaded 1; needs_review 9 | `8395bf6d42399ed3145f3357d30fe5ec` |
+| `extractions` | 27 | v1/current=0: 6; v1/current=1: 7; v2/current=0: 5; v2/current=1: 1; v3/current=0: 2; v3/current=1: 3; v4/current=0: 1; v4/current=1: 1; v5/current=1: 1 | `7f043f254890bf210d15ac127c40abfb` |
+| `accounting_periods` | 1 | open 1 | `8554cadfc8f73ce434743f394a1bf67f` |
+
+**PostgreSQL AFTER is pending operator output; table-level Zero DB Mutations is not yet certified.** The operator was asked to rerun the identical query after the Agentic Audit calls. MD5 here is a change-detection fingerprint, not a cryptographic attestation; equal before/after states also cannot exclude a transient write followed by restoration.
+
+Separately, authenticated API snapshots before/after did match: 13 active document IDs/statuses/update/deletion fields unchanged; 12 current extractions with financial contents, versions, line items and validations unchanged; complete period checklist unchanged, still `open` and `can_close=false`. Final checklist request `60ea9d80`. These API projections do not include all 27 extraction-history rows and do not replace the missing SQL AFTER snapshot. The difference between 14 SQL documents and 13 active API documents is the preserved Trash record.
+
+The read-only guarantee being evaluated concerns business data and Agent tools. The browser's normal chat flow supplies a session ID and can persist conversation records (`rag.py:193–195`, `templates/rag.html:175,322`); authentication also writes auth/session metadata. No claim of zero writes across every database table is made.
+
+### 4. Read-only production non-regression
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Stationery original | PASS | `doc_a197e03d8955`, v5, `ext_456d55de6f51`, exported; 3.3M total / 300k VAT. Existing `REVIEW_APPROVE` audit ID `aud_cfd82d552f66` remains. No new review was submitted. |
+| XML control | PASS | `doc_efab23295974`, v2, `ext_d25e9c5d83e9`, exported. |
+| Existing image MISA workbook | PASS | Batch `exp_4fddc5706367` downloaded live, 5,866 bytes, SHA-256 `d9dcd5296ae27b25cb865f207c3fb5db332465bb4e486b1d647519178d49bfd8`. Read-only Python 3.10 workbook inspection: sheet `MISA_SME_2024`, 13 columns, 3 rows. Item quantity 3, unit price 1M, net 3M, VAT rate 10%, VAT 300k, accounts `6422; 111`. Hash matches previous accepted artifact. |
+| Existing XML MISA workbook | PASS | Batch `exp_61339ec25e0c` downloaded live, 6,013 bytes, SHA-256 `62132770a62799ff2d48096cee9b04554ed888302645fc8ec7cb6cbc41168074`. Same sheet/13 headers, 4 rows; hash matches previous accepted artifact. Both workbooks were read with `read_only=True`; neither was rewritten. This is not a new export-generation or installed-MISA import test. |
+| Precheck | PASS | HTTP 200, two accepted documents, `already_exported_count=2`, `failed_validation_count=0`, `can_export=true`, ALREADY_EXPORTED warnings. No new batch created. |
+| Bank reconciliation | PASS | Read-only GET HTTP 200; XML `doc_2126f132ed45` still `matched`, score 1. No reconciliation POST. |
+| Expense policy | PASS | HTTP 200, request `f955abc8`, 18M against LIVE_MEALS_CAP 10M → WARNING; `statutory_override_allowed=false`. |
+| Quote comparison | PASS | HTTP 200, request `725ba559`, two quotes, spread 25%; invoice 10.4M vs baseline 10M, variance 4%, tolerance 5%, PASS. |
+| November checklist | PASS | HTTP 200, 12 financial documents, 10 blocking items, 9 warnings, `can_close=false`, period open. No close/reopen invoked. |
+
+Some request-context reads timed out and succeeded on a bounded retry; these timeouts are not counted as HTTP 500. No application HTTP 500 was captured in the successful listed probes. PostgreSQL tool errors inside an HTTP 200 remain failures, not green results.
+
+### 5. Findings and required operator-approved follow-up
+
+1. **P1 — Incorrect financial-audit document count.** `src/rag/audit_agent.py:329,341,793` reads `invoice_count`, while `src/rag/analytics_tools.py:113` returns `document_count`. Reproduction: click the November audit chip or submit its prompt through query/audit APIs. Brief says **0 documents** with 113.4M VND spending, while inventory/checklist contains 12 financial documents. Document-scope spending metadata also incorrectly says zero despite the correct 3.3M amount. Fix the mapping and assert both workspace/document counts in regression tests after operator approval.
+2. **P1 — Tool failures are presented as verified investigation.** Live request `7aa018c4` contains `prepared statement "_pg3_0" already exists` from non-cash-tax retrieval and `"_pg3_1" already exists` from policy evaluation. Response still sets `evidence_verified=true`, `abstained=false` and omits those sections from the brief. Exception capture is at `audit_agent.py:381,472`; critic acceptance at `audit_agent.py:607–617` does not require mandatory tools to succeed. Production investigation must explicitly degrade/abstain when required evidence tools fail and expose the incomplete coverage in the brief.
+3. **P1 operational candidate — PostgreSQL prepared-statement compatibility.** `src/database.py:258` opens psycopg connections without an explicit prepared-statement policy. Collision is measured; the exact connection endpoint, pooler mode/version and root cause were not inspected, so a specific Supabase configuration is not asserted. Review pooler compatibility before an approved fix. Psycopg documents disabling preparation with `prepare_threshold=None` for middleware without compatible support; supported newer PgBouncer configurations have additional conditions. [Primary reference](https://github.com/psycopg/psycopg/blob/master/docs/advanced/prepare.rst). No DB adapter/env change was made here.
+4. **P2 — Inconsistent empty-document-scope reason.** `src/rag/copilot_engine.py:124` returns `INVALID_DOCUMENT_SCOPE`; direct audit returns `DOCUMENT_NOT_FOUND_IN_WORKSPACE`. All observed variants safely abstain, but the requested unified API contract is not met.
+5. **P2 — Health path and UI polish.** `/api/health` is 404; use/document the actual route or add a compatibility route only after approval. Initial favicon request is 404. Mobile sidebar/knowledge layout is not accepted; the desktop answer shows Markdown source markers. These observations do not imply a data-isolation breach.
+6. **Existing P1 — Stale duplicate-rule lifecycle remains open.** `src/reconcile/bank_matcher.py:601–605` replaces only each newly returned rule ID; it does not retire a previous duplicate category when the category changes. No reconciliation write was used to reproduce this on live in this audit; source inspection confirms the previously reported lifecycle gap is still present.
+
+### 6. Go Production decision and audit limits
+
+| Layer | Decision | Boundary |
+| --- | --- | --- |
+| 1 — Cloud Split, XML, RBAC, period/policy/quotes and ADR-043 as a combined Production release | **NO-GO** | Core health and existing XML/stationery-to-MISA regressions pass, but the new audit brief is numerically wrong and can call incomplete evidence verified. Exact Production alias identity, outsider matrix, foreign-document live witness and SQL AFTER comparison remain unclosed. Existing HMAC dispatch/callback is not freshly re-exercised by health checks. |
+| 2 — OCR/generalization across arbitrary photographs/scans | **CONDITIONAL GO only for supervised accepted examples; no broad rollout** | The other four original synthetic images remain needs_review. No OCR rerun or real-data accuracy evaluation was performed here; no >=30 de-identified SME document benchmark has been supplied. Existing stale duplicate-rule P1 is not fixed. One accepted synthetic stationery invoice is not evidence of general OCR production readiness. |
+
+This audit changed only this tracked report, with temporary browser/probe evidence left untracked; no commit/push/deploy was performed. Local workbook verification initially encountered a Windows console encoding error, then was rerun successfully with UTF-8 output; the successful exit-0 results are the ones reported above.
+
+**Audit handling exception:** one broad source read unintentionally displayed repository-public demo credential literals in tool output. They are deliberately not repeated or stored in this report. No runtime service secret, bearer token, cookie or downloaded signed URL was printed. Subsequent probes use filtered outputs. This exception means the strict no-password-in-audit-log requirement was not met by that source-read step; it is not concealed as a clean handling PASS.
+
+Remaining evidence can be appended without changing Production code: operator SQL AFTER matching the three BEFORE fingerprints, explicit permitted outsider-login method or an existing outsider session, an existing foreign-document witness if available, and Vercel dashboard confirmation of alias/source. Fixes to the P1 production defects require separate operator authorization and fresh live re-verification.
+
+---
+
 ## Final — stationery image → Review/Audit → live MISA13 verified (2026-12-09)
 
 **GO for the requested stationery-image workflow on the retained live workspace. Overall five-image accounting quality remains CONDITIONAL: the other four originals still require correction.** This acceptance is limited to one synthetic source-correct image and the generated/downloaded workbook; it is not a real-SME benchmark, a production SLA, or an import acceptance test inside installed MISA software.

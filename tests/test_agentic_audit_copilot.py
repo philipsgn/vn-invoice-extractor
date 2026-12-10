@@ -124,6 +124,8 @@ def test_agentic_audit_multi_step_workspace_investigation_and_zero_mutations():
     assert data["abstained"] is False
     assert data["evidence_verified"] is True
     assert data["graph_engine"] == "deterministic_state_graph"
+    assert data["findings"]["spending"]["invoice_count"] == 3
+    assert "**3 chứng từ**" in data["answer"]
 
     nodes_executed = [step["node"] for step in data["tool_trace"]]
     for expected_node in ("plan", "gather_evidence", "critic_verify", "propose_actions", "synthesize_brief"):
@@ -203,6 +205,8 @@ def test_agentic_audit_document_scope_isolation_and_cross_tenant_block(monkeypat
     d_data = r_doc.get_json()["data"]
     assert d_data["abstained"] is False
     assert d_data["findings"]["spending"]["total_amount"] == 3300000.0
+    assert d_data["findings"]["spending"]["invoice_count"] == 1
+    assert "1 chứng từ" in d_data["answer"]
     assert "18,000,000" not in d_data["answer"]
     assert "18.000.000" not in d_data["answer"]
     assert len(d_data["citations"]) >= 1
@@ -240,6 +244,45 @@ def test_agentic_audit_document_scope_isolation_and_cross_tenant_block(monkeypat
     assert m_data["abstained"] is True
     assert m_data["abstain_reason"] == "DOCUMENT_NOT_FOUND_IN_WORKSPACE"
     assert m_data["citations"] == []
+
+
+def test_agentic_audit_tool_failure_marks_partial_evidence_and_warns(monkeypatch):
+    from src.rag.analytics_tools import AnalyticsTools
+
+    ctx = _seed_audit_workspaces()
+
+    def fail_tool(*args, **kwargs):
+        raise RuntimeError('prepared statement "_pg3_0" already exists')
+
+    monkeypatch.setattr(AnalyticsTools, "get_non_cash_required_invoices", fail_tool)
+    result = AuditInvestigationAgent.run(
+        workspace_id=ctx["ws_a"],
+        user_prompt="Rà soát rủi ro thuế, hạn mức & khóa kỳ tháng 11/2026",
+    )
+    assert result["evidence_verified"] is False
+    assert result["abstain_reason"] == "PARTIAL_TOOL_FAILURE"
+    assert result["abstained"] is False  # Other scoped evidence remains usable.
+    assert result["findings"]["tool_errors"]
+    assert result["answer"].startswith("CẢNH BÁO:")
+    assert "chưa được xác minh đầy đủ" in result["answer"]
+    assert "evidence_verified=false" in result["answer"]
+
+
+def test_agentic_audit_all_evidence_missing_after_tool_failure_abstains():
+    state = {
+        "workspace_id": "ws_unused", "scope_type": "workspace",
+        "findings": {"doc_inventory_count": 0}, "citations": [],
+        "tool_trace": [{"node": "gather_evidence", "tool": "test_tool",
+                        "status": "error", "summary": "api_key=NOT_A_REAL_KEY"}],
+    }
+    result = AuditInvestigationAgent.critic_verify_node(state)
+    assert result["evidence_verified"] is False
+    assert result["abstained"] is True
+    assert result["abstain_reason"] == "PARTIAL_TOOL_FAILURE"
+    assert result["citations"] == []
+    assert result["findings"]["tool_errors"]
+    assert "NOT_A_REAL_KEY" not in json.dumps(result)
+    assert "chưa được xác minh đầy đủ" in result["answer"]
 
 
 def test_agentic_audit_empty_workspace_abstains_and_redacts_pii():

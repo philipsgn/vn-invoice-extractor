@@ -599,6 +599,11 @@ class BankMatcher:
             ))
 
             # Replace reconciliation rules while preserving unrelated semantic findings.
+            # Escape underscores: only the literal RULE_DUP_ family is retired.
+            cur.execute(
+                "DELETE FROM validations WHERE extraction_id = ? AND rule_id LIKE ? ESCAPE '!'",
+                (ext_id, "RULE!_DUP!_%"),
+            )
             all_rules = rec["layer1_rules"] + [rec["duplicate_rule"], rec["duplicate_payment_rule"]]
             for rule in all_rules:
                 cur.execute("DELETE FROM validations WHERE extraction_id = ? AND rule_id = ?",

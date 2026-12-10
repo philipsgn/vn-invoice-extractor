@@ -255,7 +255,10 @@ def get_connection(db_path: Optional[Path] = None) -> Any:
             import psycopg
             from psycopg.rows import dict_row
 
-            pg_conn = psycopg.connect(get_database_url(), row_factory=dict_row, autocommit=False)
+            pg_conn = psycopg.connect(
+                get_database_url(), row_factory=dict_row, autocommit=False,
+                prepare_threshold=None,
+            )
             _local.connection = _PgConnectionWrapper(pg_conn)
         return _local.connection
 

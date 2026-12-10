@@ -29,6 +29,11 @@ from src.utils.telemetry import redact_payload, redact_sensitive_text
 
 logger = logging.getLogger("invoice_api.audit_agent")
 
+_PARTIAL_TOOL_FAILURE_WARNING = (
+    "CẢNH BÁO: Một số công cụ kiểm tra gặp lỗi; kết quả chưa được xác minh đầy đủ "
+    "(evidence_verified=false)."
+)
+
 
 class AuditAgentState(TypedDict, total=False):
     workspace_id: str
@@ -325,8 +330,9 @@ class AuditInvestigationAgent:
                     folder_id=scope_id if scope_type == "folder" else None,
                     document_id=scope_id if scope_type == "document" else None,
                 )
+                invoice_count = int(sp_res.get("document_count") or sp_res.get("invoice_count") or 0)
                 findings["spending"] = {
-                    "invoice_count": sp_res.get("invoice_count", 0),
+                    "invoice_count": invoice_count,
                     "total_amount": sp_res.get("total_amount", 0.0),
                     "total_vat": sp_res.get("total_vat", 0.0),
                     "total_net": sp_res.get("total_net", 0.0),
@@ -338,7 +344,7 @@ class AuditInvestigationAgent:
                     tool="AnalyticsTools.get_total_expense",
                     status="ok",
                     started_at=t0,
-                    summary=f"invoices={sp_res.get('invoice_count', 0)}, total={_format_vnd(sp_res.get('total_amount', 0.0))}",
+                    summary=f"invoices={invoice_count}, total={_format_vnd(sp_res.get('total_amount', 0.0))}",
                 )
             except Exception as exc:
                 _record_trace(
@@ -619,11 +625,27 @@ class AuditInvestigationAgent:
                     "Vui lòng tải lên hóa đơn hoặc chứng từ trước khi chạy trợ lý kiểm toán."
                 )
 
+        tool_errors = redact_payload([
+            step for step in trace
+            if step.get("node") == "gather_evidence" and step.get("status") == "error"
+        ])
+        if tool_errors:
+            safe_findings["tool_errors"] = tool_errors
+            has_evidence = any(findings.get(key) for key in (
+                "document_detail", "spending", "non_cash_tax", "unmatched_bank",
+                "expense_policy", "period_close", "legal_refs",
+            ))
+            abstained = abstained or not has_evidence
+            abstain_reason = "PARTIAL_TOOL_FAILURE"
+            if abstained:
+                verified_citations = []
+                answer = _PARTIAL_TOOL_FAILURE_WARNING + "\n" + answer
+
         _record_trace(
             trace,
             node="critic_verify",
             tool="evidence_and_scope_guard",
-            status="abstained" if abstained else "ok",
+            status="abstained" if abstained else ("degraded" if tool_errors else "ok"),
             started_at=t0,
             summary=f"citations={len(verified_citations)}, abstained={abstained}",
         )
@@ -634,7 +656,7 @@ class AuditInvestigationAgent:
             "tool_trace": redact_payload(trace),
             "abstained": abstained,
             "abstain_reason": abstain_reason,
-            "evidence_verified": not abstained,
+            "evidence_verified": not abstained and not tool_errors,
             "answer": answer,
         }
 
@@ -770,10 +792,13 @@ class AuditInvestigationAgent:
         trace = list(state.get("tool_trace") or [])
 
         lines: List[str] = []
+        if findings.get("tool_errors"):
+            lines.append(_PARTIAL_TOOL_FAILURE_WARNING + "\n")
         if scope_type == "document":
             doc = findings.get("document_detail") or {}
             inv_no = doc.get("invoice_number") or doc.get("filename") or state.get("scope_id")
             lines.append(f"### Báo cáo Rà soát Chứng từ #{inv_no}")
+            lines.append(f"- **Phạm vi**: **{(findings.get('spending') or {}).get('invoice_count', 0)} chứng từ**.")
             lines.append(
                 f"- **Trạng thái**: `{doc.get('doc_status', 'N/A')}` · **Tổng thanh toán**: **{_format_vnd(doc.get('total_amount') or 0)}** "
                 f"(VAT: {_format_vnd(doc.get('vat_amount') or 0)}) · **Đối soát**: `{doc.get('reconcile_status') or 'unmatched'}`"

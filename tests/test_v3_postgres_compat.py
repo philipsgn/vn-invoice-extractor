@@ -3,11 +3,31 @@
 from contextlib import contextmanager
 from pathlib import Path
 import re
+import sys
+import threading
+import types
+from unittest.mock import Mock
 
 import pytest
 
 import src.database as db
 from src.verification.evidence_store import EvidenceStore
+
+
+def test_postgres_connection_disables_prepared_statements(monkeypatch):
+    connect = Mock()
+    row_factory = object()
+    monkeypatch.setitem(sys.modules, "psycopg", types.SimpleNamespace(connect=connect))
+    monkeypatch.setitem(sys.modules, "psycopg.rows", types.SimpleNamespace(dict_row=row_factory))
+    monkeypatch.setattr(db, "_local", threading.local())
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/audit_test")
+
+    db.get_connection()
+
+    connect.assert_called_once_with(
+        "postgresql://localhost/audit_test", row_factory=row_factory,
+        autocommit=False, prepare_threshold=None,
+    )
 
 
 MIGRATION_PG_PATH = Path(__file__).resolve().parent.parent / "migrations_pg" / "0001_v3_postgres_full.sql"

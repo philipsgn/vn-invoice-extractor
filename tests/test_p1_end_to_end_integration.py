@@ -98,6 +98,44 @@ def test_duplicate_payment_in_reconcile_blocks_export_precheck():
     assert exc_info.value.code == "PRECHECK_FAILED"
 
 
+def test_reconciliation_retires_stale_duplicate_family_without_touching_other_rules():
+    ctx = _seed_full_ws()
+    other = _seed_full_ws()
+    rec = BankMatcher.reconcile_invoice(ctx["ws_id"], ctx["doc_inv"], auto_commit=False)
+    with get_db_cursor(commit=True) as cur:
+        for eid, rule_id in ((ctx["ext_id"], "KEEP_SEMANTIC"),
+                             (ctx["ext_id"], "RULEXDUPEKEEP"),
+                             (other["ext_id"], "RULE_DUP_EXACT")):
+            cur.execute(
+                "INSERT INTO validations (id, extraction_id, rule_id, rule_name, category, status, message) "
+                "VALUES (?, ?, ?, 'fixture', 'Deterministic', 'PASS', 'keep')",
+                (f"val_{uuid.uuid4().hex[:12]}", eid, rule_id),
+            )
+
+    for rule_id, status in (("RULE_DUP_EXACT", "FAIL"),
+                            ("RULE_DUP_NEAR", "WARNING"),
+                            ("RULE_DUP_CLEAN", "PASS")):
+        rec["duplicate_rule"] = {"rule_id": rule_id, "rule_name": "Duplicate fixture",
+                                 "status": status, "message": "transition"}
+        BankMatcher._save_reconciliation(ctx["ws_id"], rec)
+        with get_db_cursor(commit=False) as cur:
+            cur.execute("SELECT rule_id, status FROM validations WHERE extraction_id = ?", (ctx["ext_id"],))
+            rules = {r["rule_id"]: r["status"] for r in cur.fetchall()}
+            cur.execute("SELECT COUNT(*) AS n FROM validations WHERE extraction_id = ? AND rule_id = ?",
+                        (other["ext_id"], "RULE_DUP_EXACT"))
+            assert cur.fetchone()["n"] == 1
+        assert rules[rule_id] == status
+        assert rules["KEEP_SEMANTIC"] == "PASS"
+        assert rules["RULEXDUPEKEEP"] == "PASS"
+        if rule_id != "RULE_DUP_EXACT":
+            assert "RULE_DUP_EXACT" not in rules
+        if rule_id == "RULE_DUP_CLEAN":
+            assert "RULE_DUP_NEAR" not in rules
+        precheck = ExportService.validate_and_precheck(ctx["ws_id"], [ctx["doc_inv"]])
+        assert precheck["can_export"] is (status != "FAIL")
+        assert precheck["failed_validation_count"] == int(status == "FAIL")
+
+
 def test_authenticated_coa_api_learns_persists_and_isolates(monkeypatch):
     ctx = _seed_full_ws()
     ctx_other = _seed_full_ws()
