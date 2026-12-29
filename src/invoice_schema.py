@@ -126,27 +126,55 @@ class InvoiceSchema:
 
         from collections import defaultdict
 
-        # Collect per-rate groups from item-level data
+        import math
         groups: Dict[str, Dict] = defaultdict(lambda: {
             "taxable_sum": 0, "vat_sum": 0,
             "taxable_confs": [], "vat_confs": [],
+            "vat_treatment": "TAXABLE",
+            "missing_line_tax": False,
         })
 
         for it in items:
             if not isinstance(it, dict):
                 continue
 
-            # Extract vat_rate — may be {value, confidence} or raw
-            vr_obj = it.get("vat_rate", {})
+            # Extract vat_rate — preserve explicit numeric 0 cleanly
+            vr_obj = it.get("vat_rate")
             if isinstance(vr_obj, dict):
-                rate_str = str(vr_obj.get("value", "")).strip()
+                raw_vr = vr_obj.get("value")
             else:
-                rate_str = str(vr_obj).strip() if vr_obj else ""
-
-            # Normalize: strip trailing %, ignore empty/zero
-            rate_clean = rate_str.rstrip("%").strip()
-            if not rate_clean or rate_clean == "0":
+                raw_vr = vr_obj
+            if raw_vr is None:
                 continue
+            rate_str = str(raw_vr).strip()
+
+            # Normalize: recognize KCT and explicit 0% separately from missing/empty
+            rate_upper = rate_str.upper()
+            if not rate_upper:
+                continue
+            if rate_upper in ("KCT", "KHÔNG CHỊU THUẾ", "KHONG CHIU THUE", "K.C.T"):
+                rate_key = "KCT"
+                vat_treatment = "KCT"
+            else:
+                has_pct_marker = "%" in rate_upper
+                rate_clean = rate_upper.rstrip("%").strip().replace(",", ".")
+                if not rate_clean:
+                    continue
+                try:
+                    num_rate = float(rate_clean)
+                except ValueError:
+                    continue
+                if not math.isfinite(num_rate) or num_rate < 0.0 or num_rate > 100.0:
+                    continue
+                # Raw fraction without '%' (e.g. 0.085 or "0.085") represents 8.5%
+                if not has_pct_marker and 0.0 < num_rate < 1.0:
+                    num_rate = num_rate * 100.0
+                if num_rate == 0.0:
+                    rate_key = "0"
+                    vat_treatment = "ZERO_RATE"
+                else:
+                    rate_key = str(int(num_rate)) if num_rate == int(num_rate) else f"{num_rate:g}"
+                    vat_treatment = "TAXABLE"
 
             # Get taxable amount (item total before tax)
             total_obj = it.get("total", {})
@@ -157,29 +185,40 @@ class InvoiceSchema:
                 t_val = InvoiceSchema._safe_int(total_obj, 0)
                 t_conf = 0.0
 
-            # Get line tax (VAT amount per item)
-            tax_obj = it.get("line_tax", {})
+            # Get line tax (VAT amount per item); track completeness
+            tax_obj = it.get("line_tax")
             if isinstance(tax_obj, dict):
-                lt_val = InvoiceSchema._safe_int(tax_obj.get("value", 0), 0)
-                lt_conf = float(tax_obj.get("confidence", 0))
+                raw_lt = tax_obj.get("value")
+                lt_conf = float(tax_obj.get("confidence", 0) or 0.0)
             else:
-                lt_val = InvoiceSchema._safe_int(tax_obj, 0)
+                raw_lt = tax_obj
                 lt_conf = 0.0
+            if raw_lt is None or raw_lt == "":
+                lt_val = 0
+                if vat_treatment == "TAXABLE":
+                    groups[rate_key]["missing_line_tax"] = True
+            else:
+                lt_val = InvoiceSchema._safe_int(raw_lt, 0)
 
-            rate_key = rate_clean  # e.g. "10", "8"
             groups[rate_key]["taxable_sum"] += t_val
             groups[rate_key]["vat_sum"] += lt_val
+            groups[rate_key]["vat_treatment"] = vat_treatment
             if t_conf > 0:
                 groups[rate_key]["taxable_confs"].append(t_conf)
             if lt_conf > 0:
                 groups[rate_key]["vat_confs"].append(lt_conf)
 
-        # Only produce breakdown when 2+ distinct rates
+        # Only produce breakdown when 2+ distinct rates/treatments
         if len(groups) < 2:
             return []
 
+        def _rate_sort_key(r: str):
+            if r == "KCT":
+                return (1, 0.0)
+            return (0, -float(r))
+
         breakdown = []
-        for rate_key in sorted(groups.keys(), key=lambda r: -float(r)):
+        for rate_key in sorted(groups.keys(), key=_rate_sort_key):
             g = groups[rate_key]
             t_conf_avg = (
                 sum(g["taxable_confs"]) / len(g["taxable_confs"])
@@ -189,10 +228,13 @@ class InvoiceSchema:
                 sum(g["vat_confs"]) / len(g["vat_confs"])
                 if g["vat_confs"] else 0.0
             )
+            rate_label = "KCT" if rate_key == "KCT" else f"{rate_key}%"
             breakdown.append({
-                "rate": f"{rate_key}%",
+                "rate": rate_label,
+                "vat_treatment": g.get("vat_treatment", "TAXABLE"),
                 "taxable_amount": InvoiceSchema._wrap(g["taxable_sum"], t_conf_avg),
                 "vat_amount":     InvoiceSchema._wrap(g["vat_sum"],     v_conf_avg),
+                "has_complete_line_tax": not g.get("missing_line_tax", False),
             })
 
         return breakdown
@@ -251,7 +293,11 @@ class InvoiceSchema:
             )
 
             result["vat_rate"]   = InvoiceSchema._wrap(rate_str, avg_vat_conf)
-            result["vat_amount"] = InvoiceSchema._wrap(combined_vat, avg_vat_conf)
+            # Only override observed header VAT when line-level tax evidence is complete and > 0 (or header is absent/0)
+            all_tax_complete = all(entry.get("has_complete_line_tax", False) for entry in vat_breakdown)
+            obs_header_vat = result["vat_amount"]["value"] if isinstance(result.get("vat_amount"), dict) else 0
+            if all_tax_complete and (combined_vat > 0 or not obs_header_vat):
+                result["vat_amount"] = InvoiceSchema._wrap(combined_vat, avg_vat_conf)
 
         # vat_breakdown (new field for dual VAT support)
         result["vat_breakdown"] = vat_breakdown
@@ -312,21 +358,58 @@ class InvoiceSchema:
 
             _n_val,  _n_conf  = InvoiceSchema._extract_field(it.get("name"),       "", item_conf, "name")
             _u_val,  _u_conf  = InvoiceSchema._extract_field(it.get("unit"),       "", item_conf, "unit")
-            _q_val,  _q_conf  = InvoiceSchema._extract_field(it.get("quantity"),    0, item_conf, "quantity")
+            _q_val,  _q_conf  = InvoiceSchema._extract_field(it.get("quantity"),  None, item_conf, "quantity")
             _p_val,  _p_conf  = InvoiceSchema._extract_field(it.get("unit_price"),  0, item_conf, "unit_price")
-            _t_val,  _t_conf  = InvoiceSchema._extract_field(it.get("total"),       0, item_conf, "total")
+            _t_val,  _t_conf  = InvoiceSchema._extract_field(it.get("total"),     None, item_conf, "total")
             _d_val,  _d_conf  = InvoiceSchema._extract_field(it.get("discount"),    0, item_conf, "discount")
-            _lt_val, _lt_conf = InvoiceSchema._extract_field(it.get("line_tax"),    0, item_conf, "line_tax")
+            _lt_val, _lt_conf = InvoiceSchema._extract_field(it.get("line_tax"), None, item_conf, "line_tax")
             _rt_val, _rt_conf = InvoiceSchema._extract_field(it.get("row_total"),   0, item_conf, "row_total")
             _vr_val, _vr_conf = InvoiceSchema._extract_field(it.get("vat_rate"),   "", item_conf, "vat_rate")
 
-            # Ensure numeric fields are actually numeric
-            _q_val  = InvoiceSchema._safe_int(_q_val,   0)
-            _p_val  = InvoiceSchema._safe_int(_p_val,   0)
-            _t_val  = InvoiceSchema._safe_int(_t_val,   0)
-            _d_val  = InvoiceSchema._safe_int(_d_val,   0)
-            _lt_val = InvoiceSchema._safe_int(_lt_val,  0)
-            _rt_val = InvoiceSchema._safe_int(_rt_val,  0)
+            # Preserve decimal precision for quantities/adjustments while keeping Vietnamese thousands intact
+            import math as _math
+            import re as _re
+            def _safe_num_keep_decimal(raw, default=0):
+                if raw is None or raw == "" or isinstance(raw, bool):
+                    return default
+                if isinstance(raw, (int, float)):
+                    f = float(raw)
+                    if not _math.isfinite(f):
+                        return default
+                    return int(f) if f == int(f) else round(f, 4)
+                s_raw = str(raw).strip()
+                if not s_raw:
+                    return default
+                # Leading-zero decimals ("0.500", "0,500", "-0.500") MUST bypass thousands regex
+                if _re.fullmatch(r"-?0[.,]\d+", s_raw):
+                    try:
+                        f = float(s_raw.replace(",", "."))
+                    except ValueError:
+                        return default
+                    if not _math.isfinite(f):
+                        return default
+                    return int(f) if f == int(f) else round(f, 4)
+                # Vietnamese thousands (e.g. "80.000", "1.636.364") -> parse via _safe_int
+                if _re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", s_raw):
+                    return InvoiceSchema._safe_int(s_raw, default)
+                if _re.fullmatch(r"-?\d{1,3}(?:,\d{3})+", s_raw):
+                    return InvoiceSchema._safe_int(s_raw, default)
+                # Standard decimal ("1.5", "1,5", "-1500.5")
+                s_norm = s_raw.replace(",", ".") if _re.fullmatch(r"-?\d+,\d{1,4}", s_raw) else s_raw
+                try:
+                    f = float(s_norm)
+                except (ValueError, TypeError):
+                    return InvoiceSchema._safe_int(s_raw, default)
+                if not _math.isfinite(f):
+                    return default
+                return int(f) if f == int(f) else round(f, 4)
+
+            _q_val  = _safe_num_keep_decimal(_q_val,  None)
+            _p_val  = _safe_num_keep_decimal(_p_val,   0)
+            _t_val  = _safe_num_keep_decimal(_t_val,  None)
+            _d_val  = _safe_num_keep_decimal(_d_val,   0)
+            _lt_val = _safe_num_keep_decimal(_lt_val, None)
+            _rt_val = _safe_num_keep_decimal(_rt_val,  0)
 
             item_out = {
                 "name":       InvoiceSchema._wrap(_n_val,  _n_conf),
@@ -341,6 +424,8 @@ class InvoiceSchema:
             }
             if it.get("bbox"):
                 item_out["bbox"] = it.get("bbox")
+            if it.get("numeric_conflict"):
+                item_out["numeric_conflict"] = True
             result.append(item_out)
         return result
 

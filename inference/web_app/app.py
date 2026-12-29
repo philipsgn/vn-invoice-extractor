@@ -2975,15 +2975,20 @@ def stage4_postprocess(
         col_items = []
 
     ai_items = result.get("items", []) or []
-    if col_items and (len(col_items) >= len(ai_items) or not ai_items):
-        result["items"] = col_items
+    header_sub_raw = extract_field_value(result.get("invoice", {}).get("subtotal"))
+    if header_sub_raw is None or str(header_sub_raw).strip() == "":
+        header_sub_num: Optional[float] = None
+    else:
+        parsed_sub = _safe_cast_to_numeric(header_sub_raw, None)
+        header_sub_num = float(parsed_sub) if parsed_sub is not None else None
+    result["items"] = _select_best_table_items(col_items, ai_items, header_subtotal=header_sub_num)
 
+    # Preserve one bbox entry per winning row (None placeholder when missing).
+    # Never borrow another losing candidate's bbox array.
     item_bboxes = [
-        it.get("bbox") for it in result.get("items", [])
-        if isinstance(it, dict) and it.get("bbox") and any(it["bbox"])
+        (it.get("bbox") if isinstance(it, dict) and it.get("bbox") and any(it["bbox"]) else None)
+        for it in (result.get("items", []) or [])
     ]
-    if not item_bboxes and isinstance(table_raw, dict):
-        item_bboxes = (table_raw.get("entities_bbox") or {}).get("items", [])
 
     result["entities_bbox"] = {
         "invoice_type": heuristics.get("invoice_type_bbox"),
@@ -3108,18 +3113,56 @@ def _normalize_vat_rate(value: Any) -> Optional[str]:
     s = str(value).strip()
     if not s:
         return None
-    s_clean = s.rstrip("%").strip()
-    m = re.search(r"(\d+(?:[.,]\d+)?)", s_clean)
-    if m:
-        num_str = m.group(1).replace(",", ".")
+    # Reject formula-like or compound arithmetic expressions (e.g. "=SUM(1,2)", "+1+1", "@cmd")
+    if s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return None
+    import math as _math
+    _kct_tokens = ("KCT", "KHÔNG CHỊU THUẾ", "KHONG CHIU THUE", "K.C.T")
+    _num_pct_re = re.compile(r"(\d+(?:[.,]\d+)?)\s*(%?)")
+    if s.upper() in _kct_tokens:
+        return "KCT"
+    # Recognize single decimal-comma or single numeric rate (at most ONE trailing '%')
+    m_single = _num_pct_re.fullmatch(s)
+    if m_single:
+        num_str = m_single.group(1).replace(",", ".")
+        has_pct = bool(m_single.group(2))
         try:
             num = float(num_str)
-            if num == int(num):
-                return str(int(num))
-            return str(num)
         except ValueError:
-            pass
-    return s_clean if s_clean else None
+            return None
+        if not _math.isfinite(num) or num < 0 or num > 100:
+            return None
+        if num == int(num):
+            return str(int(num))
+        # Preserve explicit '%' on sub-1% decimal rates (e.g. "0,5%", "0.5%") so downstream never inflates 100x
+        if has_pct and 0 < num < 1.0:
+            return f"{num:g}%"
+        return f"{num:g}" if "," in m_single.group(1) else str(num)
+    # Preserve multi-rate strings (e.g. "10%,KCT", "10%,0%", "0%,8%", "10%,8%", "8,5%,10%")
+    # Split only on rate separators (after '%', before/after letters), NOT inside decimal-comma tokens like "8,5%".
+    # Keep empty parts so malformed inputs like "10%,,8%" or "10%," are strictly rejected.
+    if "," in s:
+        raw_parts = [p.strip() for p in re.split(r"(?<=%)\s*,\s*|\s*,\s*(?=[A-Za-zÀ-ỹ])|(?<=[A-Za-zÀ-ỹ])\s*,\s*", s)]
+        if len(raw_parts) < 2 or any(not p for p in raw_parts):
+            return None
+        norm_parts = []
+        for p in raw_parts:
+            up = p.upper()
+            if up in _kct_tokens:
+                norm_parts.append("KCT")
+                continue
+            m_part = _num_pct_re.fullmatch(p)
+            if not m_part:
+                return None
+            try:
+                n = float(m_part.group(1).replace(",", "."))
+            except ValueError:
+                return None
+            if not _math.isfinite(n) or n < 0 or n > 100:
+                return None
+            norm_parts.append(f"{int(n)}%" if n == int(n) else f"{n:g}%")
+        return ",".join(norm_parts)
+    return None
 
 
 def stage5_format(serialized: Dict, filename: str, elapsed_ms: float, validation: Optional[Dict] = None) -> Dict:
@@ -3173,7 +3216,11 @@ def stage5_format(serialized: Dict, filename: str, elapsed_ms: float, validation
                     if normalized is not None:
                         item[item_field] = normalized
         if "vat_rate" in item:
-            item["vat_rate"] = _normalize_vat_rate(item.get("vat_rate"))
+            _raw_vr_val = extract_field_value(item.get("vat_rate"))
+            _norm_vr_val = _normalize_vat_rate(item.get("vat_rate"))
+            if _raw_vr_val is not None and str(_raw_vr_val).strip() != "" and _norm_vr_val is None:
+                item["_vat_rate_invalid"] = True
+            item["vat_rate"] = _norm_vr_val
 
     for party in ("seller", "buyer"):
         if party in result and isinstance(result[party], dict):
@@ -3270,13 +3317,20 @@ def _merge_fragmented_items(items: list) -> list:
     curr = None
     
     for item in items:
-        qty_obj = item.get("quantity", {})
+        qty_obj = item.get("quantity", {}) if isinstance(item.get("quantity"), dict) else {"value": item.get("quantity", 0), "confidence": 0}
+        price_obj = item.get("unit_price", {}) if isinstance(item.get("unit_price"), dict) else {"value": item.get("unit_price", 0), "confidence": 0}
+        tot_obj = item.get("total", {}) if isinstance(item.get("total"), dict) else {"value": item.get("total"), "confidence": 0}
+        tax_obj = item.get("line_tax", {}) if isinstance(item.get("line_tax"), dict) else {"value": item.get("line_tax", 0), "confidence": 0}
         qty_val = qty_obj.get("value", 0) or 0
         qty_conf = qty_obj.get("confidence", 0)
-        
-        # Determine if this row is a "fragment" (no valid qty or low confidence)
-        is_fragment = (qty_val == 0 or qty_conf < 0)
-        
+        has_fin_evidence = any(
+            (v is not None and v != 0)
+            for v in (tot_obj.get("value"), price_obj.get("value"), tax_obj.get("value"))
+        )
+
+        # A zero-quantity row with financial evidence (e.g. negative adjustment) is NOT a description fragment.
+        is_fragment = ((qty_val == 0 and not has_fin_evidence) or qty_conf < 0)
+
         if not is_fragment:
             # This is a base row
             if curr:
@@ -3286,35 +3340,118 @@ def _merge_fragmented_items(items: list) -> list:
             # This is a fragment row, merge into current base row if exists
             if curr:
                 # Merge names
-                curr_name = curr.get("name", {}).get("value", "")
-                frag_name = item.get("name", {}).get("value", "")
+                curr_name = curr.get("name", {}).get("value", "") if isinstance(curr.get("name"), dict) else str(curr.get("name", ""))
+                frag_name = item.get("name", {}).get("value", "") if isinstance(item.get("name"), dict) else str(item.get("name", ""))
                 if frag_name:
-                    curr["name"]["value"] = (curr_name + " " + frag_name).strip()
+                    if isinstance(curr.get("name"), dict):
+                        curr["name"]["value"] = (curr_name + " " + frag_name).strip()
+                    else:
+                        curr["name"] = {"value": (curr_name + " " + frag_name).strip(), "confidence": 0.9}
                 if item.get("bbox"):
                     b1, b2 = curr.get("bbox"), item.get("bbox")
                     if b1 and len(b1) >= 4 and len(b2) >= 4:
                         curr["bbox"] = [min(b1[0], b2[0]), min(b1[1], b2[1]), max(b1[2], b2[2]), max(b1[3], b2[3])]
                     elif len(b2) >= 4:
                         curr["bbox"] = list(b2[:4])
-                
-                # Merge total if current has 0
-                if (curr.get("total", {}).get("value", 0) or 0) == 0:
-                    curr["total"]["value"] = item.get("total", {}).get("value", 0)
+
+                # Merge total only if current total is missing/0 (never crash on missing 'total' key)
+                curr_tot_val = curr.get("total", {}).get("value", 0) if isinstance(curr.get("total"), dict) else curr.get("total")
+                if not curr_tot_val:
+                    frag_tot_val = item.get("total", {}).get("value", 0) if isinstance(item.get("total"), dict) else (item.get("total") or 0)
+                    if frag_tot_val:
+                        curr.setdefault("total", {})["value"] = frag_tot_val
             else:
                 # No base row yet, keep as is for now
                 merged.append(item)
-    
+
     if curr:
         merged.append(curr)
-        
-    # Recompute subtotals for each merged item
+
+    # Preserve observed line totals (including explicit 0, discounts, and signed adjustments).
+    # Only backfill when total is genuinely MISSING (None / empty), never overwriting explicit 0.
     for item in merged:
-        q = item.get("quantity", {}).get("value", 0) or 0
-        p = item.get("unit_price", {}).get("value", 0) or 0
-        if q > 0 and p > 0:
-            item.setdefault("total", {})["value"] = round(q * p, 2)
-            
+        q = (item.get("quantity", {}) if isinstance(item.get("quantity"), dict) else {"value": item.get("quantity")}).get("value")
+        p = (item.get("unit_price", {}) if isinstance(item.get("unit_price"), dict) else {"value": item.get("unit_price")}).get("value")
+        disc = (item.get("discount", {}) if isinstance(item.get("discount"), dict) else {"value": item.get("discount")}).get("value") or 0
+        raw_tot_field = item.get("total")
+        obs_total = raw_tot_field.get("value") if isinstance(raw_tot_field, dict) else raw_tot_field
+        is_missing_total = obs_total is None or obs_total == ""
+        if is_missing_total and q is not None and p is not None and q != 0 and p != 0:
+            disc_adj = -float(disc) if float(disc) > 0 else float(disc)
+            if float(q) > 0:
+                calc = round(float(q) * float(p) + disc_adj, 2)
+            else:
+                calc = round(float(q) * float(p), 2)
+            if isinstance(raw_tot_field, dict):
+                raw_tot_field["value"] = calc
+            else:
+                item["total"] = {"value": calc, "confidence": 0.0}
+
     return merged
+
+
+def _select_best_table_items(
+    col_items: List[Dict[str, Any]],
+    ai_items: List[Dict[str, Any]],
+    header_subtotal: Optional[float] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Choose between ColumnTableExtractor and AI line-item candidates using
+    financial integrity and consistency (including zero and signed subtotals)
+    instead of raw row count.
+    """
+    if not col_items:
+        return ai_items or []
+    if not ai_items:
+        return col_items
+
+    def _num(item: Dict[str, Any], key: str) -> float:
+        raw = item.get(key)
+        if isinstance(raw, dict):
+            raw = raw.get("value", 0)
+        try:
+            return float(raw or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _score(items: List[Dict[str, Any]]) -> Tuple[int, float, int, int]:
+        has_conflict = 0
+        impossible_amount = 0
+        valid_rows = 0
+        arith_ok = 0
+        sum_total = 0.0
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            if it.get("numeric_conflict"):
+                has_conflict += 1
+            name_val = str(extract_field_value(it.get("name")) or "").strip()
+            qty = _num(it, "quantity")
+            price = _num(it, "unit_price")
+            disc = _num(it, "discount")
+            tot = _num(it, "total")
+            if header_subtotal is not None and header_subtotal > 0 and tot > 10.0 * header_subtotal:
+                impossible_amount += 1
+            if name_val and (tot != 0 or (qty != 0 and price != 0) or header_subtotal == 0):
+                valid_rows += 1
+            if qty != 0 and price != 0:
+                disc_adj = -disc if disc > 0 else disc
+                expected = qty * price + disc_adj if qty > 0 else qty * price
+                tol = max(1.0, 0.01 * abs(tot))
+                if abs(expected - tot) <= tol:
+                    arith_ok += 1
+            sum_total += tot
+
+        hard_penalty = -(has_conflict + impossible_amount)
+        subtotal_match = 0.0
+        if header_subtotal is not None:
+            diff = abs(sum_total - header_subtotal)
+            denom = max(abs(header_subtotal), 1.0)
+            tol = max(1.0, 0.01 * abs(header_subtotal))
+            subtotal_match = 1.0 if diff <= tol else -min(diff / denom, 100.0)
+        return (hard_penalty, subtotal_match, arith_ok, valid_rows)
+
+    return col_items if _score(col_items) >= _score(ai_items) else ai_items
 
 
 #                                                                                                                                                                                                       
@@ -3548,7 +3685,8 @@ def run_full_pipeline(
             raw_result["items"] = _merge_fragmented_items(raw_result["items"])
             if isinstance(raw_result.get("entities_bbox"), dict):
                 raw_result["entities_bbox"]["items"] = [
-                    it.get("bbox") for it in raw_result["items"] if isinstance(it, dict)
+                    (it.get("bbox") if isinstance(it.get("bbox"), (list, tuple)) and any(it.get("bbox")) else None)
+                    for it in raw_result["items"] if isinstance(it, dict)
                 ]
 
         #        Stage 5: Final Serialization & Validation                                                                   
@@ -4793,18 +4931,25 @@ def _flatten_result(pipeline_result: dict, filename: str) -> dict:
         for k, v in item.items():
             # Coordinates are a structural list, not a [value, confidence] pair.
             raw_v = v if k == "bbox" else extract_field_value(v)
-            if k in ("unit_price", "quantity", "total", "amount", "total_amount", "discount", "line_tax", "row_total"):
-                parsed_item[k] = _safe_cast_to_numeric_v2(raw_v)
+            if k in ("unit_price", "quantity", "total", "amount", "total_amount", "discount", "line_tax", "row_total", "vat_amount"):
+                parsed_item[k] = None if (raw_v is None or raw_v == "") else _safe_cast_to_numeric_v2(raw_v)
             else:
                 parsed_item[k] = _clean_ocr_text(raw_v) if isinstance(raw_v, str) else raw_v
 
         desc = parsed_item.get("description") or parsed_item.get("name") or ""
         desc = _clean_ocr_text(desc)
-        qty = float(parsed_item.get("quantity") or 0)
+        raw_qty = parsed_item.get("quantity")
+        qty = float(raw_qty) if raw_qty is not None else None
         unit_price = float(parsed_item.get("unit_price") or 0)
-        row_total = float(parsed_item.get("total_amount") or parsed_item.get("total") or parsed_item.get("amount") or 0)
-        if row_total == 0 and qty > 0 and unit_price > 0:
+        raw_tot = None
+        for tk in ("total_amount", "total", "amount"):
+            if parsed_item.get(tk) is not None and parsed_item.get(tk) != "":
+                raw_tot = parsed_item.get(tk)
+                break
+        if raw_tot is None and (qty is not None and qty > 0 and unit_price > 0):
             row_total = qty * unit_price
+        else:
+            row_total = float(raw_tot) if raw_tot is not None else 0.0
 
         # Skip stray empty-name subtotal/tax fragments
         if not desc:
@@ -4818,13 +4963,12 @@ def _flatten_result(pipeline_result: dict, filename: str) -> dict:
         parsed_item["name"] = desc
         parsed_item["description"] = desc
         parsed_item["unit"] = unit_val
-        parsed_item["quantity"] = qty if qty > 0 else 1.0
+        parsed_item["quantity"] = qty if qty is not None else 1.0
         parsed_item["unit_price"] = unit_price
         parsed_item["total"] = row_total
         parsed_item["total_amount"] = row_total
-        parsed_item["vat_amount"] = _safe_cast_to_numeric_v2(
-            parsed_item.get("vat_amount", parsed_item.get("line_tax", 0))
-        )
+        raw_line_tax = parsed_item.get("vat_amount") if parsed_item.get("vat_amount") is not None else parsed_item.get("line_tax")
+        parsed_item["vat_amount"] = _safe_cast_to_numeric_v2(raw_line_tax) if raw_line_tax is not None else None
         clean_items.append(parsed_item)
 
     net_amt = float(_safe_cast_to_numeric_v2(_val(invoice, "subtotal")) or 0)

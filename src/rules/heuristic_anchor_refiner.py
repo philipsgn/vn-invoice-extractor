@@ -32,7 +32,7 @@ TITLE_NOISE_PATTERNS = [
 ]
 
 ADDRESS_LINE_INDICATORS = re.compile(
-    r"(?:Địa\s*chỉ|Address|Tầng|Tòa\s*nhà|Phường|Quận|Huyện|Tỉnh|Xã|Thị\s*trấn|Đường|Phố|Ngõ|Tổ\s*\d+)\b",
+    r"(?:Địa\s*chỉ|Address|Tầng\s*(?:\d+|trệt|hầm|lửng|thượng|[A-Z]\b)|Tòa\s*nhà|Phường|Quận|Huyện|Tỉnh|Xã|Thị\s*trấn|Đường|Phố|Ngõ|Tổ\s*\d+)\b",
     re.IGNORECASE,
 )
 
@@ -424,9 +424,16 @@ class HeuristicAnchorRefiner:
                 if line.y_center >= buyer_cutoff:
                     break
                 text = line.text.strip()
-                if ADDRESS_LINE_INDICATORS.search(text) or BANK_LINE_INDICATORS.search(text):
+                if re.match(r"^(?:Địa\s*chỉ|Address|Tòa\s*nhà|Lầu|Tầng\s*\d+)\b", text, re.IGNORECASE) or BANK_LINE_INDICATORS.search(text):
                     continue
-                if any(ind in text.upper() for ind in COMPANY_INDICATORS) and not cls._is_title_noise(text):
+                starts_with_legal = bool(re.match(
+                    r"^(?:CÔNG\s*TY|TỔNG\s*CÔNG\s*TY|CHI\s*NHÁNH|HỘ\s*KINH\s*DOANH|DNTN|DOANH\s*NGHIỆP|TẬP\s*ĐOÀN|HTX|HỢP\s*TÁC\s*XÃ)\b",
+                    text, re.IGNORECASE,
+                ))
+                is_company = any(ind in text.upper() for ind in COMPANY_INDICATORS)
+                if ADDRESS_LINE_INDICATORS.search(text) and not starts_with_legal:
+                    continue
+                if is_company and not cls._is_title_noise(text):
                     cleaned = cls._clean_company_name(seller_anchors.sub("", text).strip())
                     if len(cleaned) >= 4:
                         seller_entry = {"name": cleaned, "bbox": line.bbox}
@@ -577,11 +584,11 @@ class HeuristicAnchorRefiner:
             re.IGNORECASE
         )
         vat_rate_pat = re.compile(
-            r"(?:Thuế\s*suất\s*GTGT|VAT\s*rate)(?:\s*\([^\)]*\))?\s*[:.]?\s*(\d{1,2}\s*%|KCT)(?!\w)",
+            r"(?:Thuế\s*suất\s*GTGT|Thuế\s*GTGT|VAT\s*rate|VAT)(?:\s*\([^\)]*\))?(?:\s*[:.])?\s*(?:\(\s*)?(\d{1,2}\s*%|KCT)(?!\w)",
             re.IGNORECASE
         )
         vat_amt_pat = re.compile(
-            r"(?:Tiền\s*thuế\s*GTGT|VAT\s*Amount)(?:\s*\([^\)]*\))?\s*[:.]?\s*([\d.,]{3,})\b",
+            r"(?:(?:Tiền\s*)?thuế\s*GTGT|VAT\s*Amount|VAT\s*\(\s*\d{1,2}\s*%\s*\))(?:\s*\([^\)]*\))?\s*[:.]?\s*([\d.,]{3,})\b(?!\s*%)",
             re.IGNORECASE
         )
         total_pat = re.compile(
@@ -607,7 +614,10 @@ class HeuristicAnchorRefiner:
                     out["vat_rate_bbox"] = line.bbox
 
             if out["vat_amount"] is None:
-                m_va = vat_amt_pat.search(text)
+                # Strip percentage expressions before matching monetary VAT amount so "Thuế GTGT: 10.00%" never captures 10
+                text_no_pct = re.sub(r"\(\s*\d+(?:[.,]\d+)?\s*%\s*\)", " ", text)
+                text_no_pct = re.sub(r"\b\d+(?:[.,]\d+)?\s*%", " ", text_no_pct)
+                m_va = vat_amt_pat.search(text_no_pct)
                 if m_va:
                     val = cls._parse_vn_money(m_va.group(1))
                     if val is not None:

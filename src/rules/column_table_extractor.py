@@ -29,23 +29,92 @@ COLUMN_PATTERNS: List[Tuple[str, str]] = [
 class ColumnTableExtractor:
     """Extracts structured line items + exact row bboxes using detected column X-bounds."""
 
-    @staticmethod
-    def _parse_num(raw: str) -> float:
+    NUMERIC_COLS = ("quantity", "unit_price", "discount", "line_tax", "total", "row_total")
+    _NUM_LEXEME_RE = re.compile(r"-?\d+(?:[.,]\d+)*")
+
+    @classmethod
+    def _extract_numeric_tokens(cls, raw: str) -> List[str]:
         if not raw:
+            return []
+        # Strip percentage expressions including detached percent signs ("10%", "10 %")
+        cleaned_raw = re.sub(r"-?\d+(?:[.,]\d+)*\s*%", " ", str(raw))
+        found: List[str] = []
+        for part in cleaned_raw.strip().split():
+            cleaned = part.strip("()[]{}|:;,")
+            if not cleaned:
+                continue
+            for m in cls._NUM_LEXEME_RE.findall(cleaned):
+                found.append(m)
+        return found
+
+    @classmethod
+    def _parse_single_num(cls, lexeme: str, col_key: Optional[str] = None) -> float:
+        if not lexeme:
             return 0.0
-        s = re.sub(r"[^\d.,]", "", str(raw).strip())
+        s = str(lexeme).strip()
+        neg = s.startswith("-")
+        if neg:
+            s = s[1:]
+        s = re.sub(r"[^\d.,]", "", s)
         if not s:
             return 0.0
-        if re.match(r"^\d{1,3}(?:\.\d{3})+$", s):
+        # Leading zero followed by dot/comma & digits (e.g. "0.500") is ALWAYS fractional decimal,
+        # NEVER Vietnamese thousands (bypass _safe_cast_to_numeric which strips dot before 3 digits).
+        if re.fullmatch(r"0\.\d+", s):
+            try:
+                val = float(s)
+            except ValueError:
+                val = 0.0
+            return -val if neg else val
+        if re.fullmatch(r"0,\d+", s):
+            try:
+                val = float(s.replace(",", "."))
+            except ValueError:
+                val = 0.0
+            return -val if neg else val
+        if col_key == "quantity" and re.fullmatch(r"\d+\.\d{1,3}", s) and not re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", s):
+            pass
+        # Exact thousands separators (VN dot or EN comma)
+        elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", s):
             s = s.replace(".", "")
-        elif re.match(r"^\d{1,3}(?:,\d{3})+$", s):
+        elif re.fullmatch(r"\d{1,3}(?:,\d{3})+", s):
             s = s.replace(",", "")
-        else:
-            s = s.replace(".", "").replace(",", "")
+        elif "," in s and "." in s:
+            # Whichever separator appears last is the decimal separator
+            if s.rfind(",") > s.rfind("."):
+                s = s.replace(".", "").replace(",", ".")
+            else:
+                s = s.replace(",", "")
+        elif "," in s:
+            parts = s.split(",")
+            if len(parts) == 2 and 1 <= len(parts[1]) <= 2:
+                s = f"{parts[0]}.{parts[1]}"
+            else:
+                s = s.replace(",", "")
+        elif "." in s:
+            parts = s.split(".")
+            if len(parts) == 2 and 1 <= len(parts[1]) <= 2:
+                pass
+            else:
+                s = s.replace(".", "")
         try:
-            return float(s)
-        except ValueError:
+            from src.pipeline.orchestrator import _safe_cast_to_numeric
+            val = _safe_cast_to_numeric(s, 0.0)
+        except Exception:
+            try:
+                val = float(s)
+            except ValueError:
+                val = 0.0
+        val = float(val or 0.0)
+        return -val if neg else val
+
+    @classmethod
+    def _parse_num(cls, raw: str) -> float:
+        tokens = cls._extract_numeric_tokens(raw)
+        if not tokens:
             return 0.0
+        # Never concatenate multiple numeric tokens into one number
+        return cls._parse_single_num(tokens[0])
 
     @classmethod
     def _detect_columns(cls, header_tokens: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -179,8 +248,11 @@ class ColumnTableExtractor:
                 "quantity": "", "unit_price": "", "discount": "",
                 "vat_rate": "", "line_tax": "", "total": "", "row_total": "",
                 "bbox": None,
+                "numeric_conflict": False,
+                "_num_candidates": {k: [] for k in cls.NUMERIC_COLS},
             }
 
+            col_centers = {c["key"]: (c["x_min"] + c["x_max"]) / 2.0 for c in columns}
             for t in r_toks:
                 row_dict["bbox"] = _union_bbox(row_dict["bbox"], t["bbox"])
                 tx_mid = (t["bbox"][0] + t["bbox"][2]) / 2.0
@@ -192,8 +264,25 @@ class ColumnTableExtractor:
                 # Guard: alphabetic descriptions never belong in STT column
                 if matched_col == "stt" and len(re.findall(r"[A-Za-zÀ-ỹ]", t["text"])) >= 2:
                     matched_col = "name"
-                if matched_col in row_dict:
+                if matched_col in cls.NUMERIC_COLS:
+                    lexemes = cls._extract_numeric_tokens(t["text"])
+                    for lx in lexemes:
+                        row_dict["_num_candidates"][matched_col].append((abs(tx_mid - col_centers.get(matched_col, tx_mid)), lx))
+                elif matched_col in row_dict:
                     row_dict[matched_col] = f"{row_dict[matched_col]} {t['text']}".strip()
+
+            # Resolve numeric columns WITHOUT ever concatenating separate tokens
+            for num_col in cls.NUMERIC_COLS:
+                cands = row_dict["_num_candidates"][num_col]
+                if not cands:
+                    continue
+                # Compare NORMALIZED numeric values so '1.636.363' and '1636363' do NOT trigger false conflict
+                unique_vals = {round(cls._parse_single_num(lx, col_key=num_col), 6) for _, lx in cands}
+                if len(unique_vals) > 1:
+                    row_dict["numeric_conflict"] = True
+                # Pick the single numeric lexeme closest to the column X-center
+                cands.sort(key=lambda pair: pair[0])
+                row_dict[num_col] = cands[0][1]
 
             # Check if this row is a continuation of previous description
             has_stt = bool(re.match(r"^\d{1,3}$", row_dict["stt"].strip()))
@@ -220,15 +309,25 @@ class ColumnTableExtractor:
 
             parsed_rows.append(row_dict)
 
-        # Convert to pipeline item format
+        # Convert to pipeline item format (distinguish missing values as None from explicit zero)
         final_items: List[Dict[str, Any]] = []
         for r in parsed_rows:
-            qty = cls._parse_num(r["quantity"]) or (1.0 if cls._parse_num(r["total"]) > 0 else 0.0)
+            qty_raw_s = str(r.get("quantity") or "").strip()
+            tot_raw_s = str(r.get("total") or "").strip()
+            tax_raw_s = str(r.get("line_tax") or "").strip()
+            rt_raw_s = str(r.get("row_total") or "").strip()
+
+            if qty_raw_s:
+                qty: Optional[float] = cls._parse_single_num(qty_raw_s, col_key="quantity")
+            else:
+                qty = 1.0 if (tot_raw_s and cls._parse_num(tot_raw_s) > 0) else None
             price = cls._parse_num(r["unit_price"])
             disc = cls._parse_num(r["discount"])
-            tot = cls._parse_num(r["total"])
-            if tot == 0.0 and qty > 0 and price > 0:
+            tot: Optional[float] = cls._parse_num(tot_raw_s) if tot_raw_s else None
+            if tot is None and qty is not None and qty > 0 and price > 0:
                 tot = max(0.0, qty * price - disc)
+            line_tax_val: Optional[float] = cls._parse_num(tax_raw_s) if tax_raw_s else None
+            row_total_val: Optional[float] = cls._parse_num(rt_raw_s) if rt_raw_s else None
 
             name_clean = re.sub(r"^\d{1,2}\s+(?=[A-Za-zÀ-ỹ])", "", r["name"]).strip()
             if not name_clean:
@@ -237,14 +336,15 @@ class ColumnTableExtractor:
             final_items.append({
                 "name":       {"value": name_clean, "confidence": 0.94},
                 "unit":       {"value": r["unit"].strip(), "confidence": 0.90},
-                "quantity":   {"value": qty, "confidence": 0.95},
+                "quantity":   {"value": qty, "confidence": 0.95 if qty is not None else 0.0},
                 "unit_price": {"value": price, "confidence": 0.95},
-                "total":      {"value": tot, "confidence": 0.95},
+                "total":      {"value": tot, "confidence": 0.95 if tot is not None else 0.0},
                 "discount":   {"value": disc, "confidence": 0.90},
-                "line_tax":   {"value": cls._parse_num(r["line_tax"]), "confidence": 0.90},
-                "row_total":  {"value": cls._parse_num(r["row_total"]), "confidence": 0.95},
+                "line_tax":   {"value": line_tax_val, "confidence": 0.90 if line_tax_val is not None else 0.0},
+                "row_total":  {"value": row_total_val, "confidence": 0.95 if row_total_val is not None else 0.0},
                 "vat_rate":   {"value": r["vat_rate"].strip(), "confidence": 0.90},
                 "bbox":       r["bbox"],
+                "numeric_conflict": bool(r.get("numeric_conflict", False)),
             })
 
         return final_items

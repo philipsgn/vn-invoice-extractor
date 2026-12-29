@@ -231,7 +231,28 @@ class MISAExporter:
                         cell.number_format = '#,##0.##'
                         cell.alignment = Alignment(horizontal="right")
                     elif col_type == "percent":
-                        cell.number_format = '0%'
+                        if self._is_kct_rate(value):
+                            cell.value = "KCT"
+                            cell.data_type = "s"
+                            cell.number_format = "@"
+                        elif self._is_mixed_vat_rate(value) and self._is_safe_vat_text(value):
+                            cell.value = str(value).strip()
+                            cell.data_type = "s"
+                            cell.number_format = "@"
+                        elif value is not None and value != "":
+                            try:
+                                s_v = str(value).strip()
+                                has_pct = ("%" in s_v) or bool(row_data.get("_vat_rate_is_percent"))
+                                num_v = float(s_v.replace("%", "").replace(",", ".").strip())
+                                frac = num_v / 100.0 if (has_pct or num_v >= 1.0) else num_v
+                                cell.value = frac
+                                cell.number_format = "0%" if round(frac * 100, 4) == int(round(frac * 100, 4)) else "0.##%"
+                            except (ValueError, TypeError):
+                                cell.value = ""
+                                cell.data_type = "s"
+                                cell.number_format = "@"
+                        else:
+                            cell.number_format = "0%"
                         cell.alignment = Alignment(horizontal="center")
                     else:
                         cell.alignment = Alignment(horizontal="left", vertical="center")
@@ -321,9 +342,24 @@ class MISAExporter:
                         elif field_key == "vat_amount":
                             total_vat += num_val
                     elif col_type == "percent":
-                        num_val = float(val) if val is not None else 0.0
-                        cell.value = num_val
-                        cell.number_format = '0"%"'
+                        if self._is_kct_rate(val):
+                            cell.value = "KCT"
+                            cell.data_type = "s"
+                            cell.number_format = "@"
+                        elif self._is_mixed_vat_rate(val):
+                            safe_txt = val.strip() if self._is_safe_vat_text(val) else ""
+                            cell.value = safe_txt
+                            cell.data_type = "s"
+                            cell.number_format = "@"
+                        elif isinstance(val, str) and not self._try_parse_float(val.replace("%", "").replace(",", ".")):
+                            safe_txt = val.strip() if self._is_safe_vat_text(val) else ""
+                            cell.value = safe_txt
+                            cell.data_type = "s"
+                            cell.number_format = "@"
+                        else:
+                            num_val = float(str(val).replace("%", "").replace(",", ".")) if val is not None else 0.0
+                            cell.value = num_val
+                            cell.number_format = '0"%"' if num_val == int(num_val) else '0.##"%"'
                         cell.alignment = Alignment(horizontal="center", vertical="center")
                     else:
                         cell.value = str(val or "")
@@ -424,7 +460,16 @@ class MISAExporter:
 
         for i, inv in enumerate(invoices, start=1):
             data = self._extract_fields(inv)
-            vat_rate_pct = (data.get("vat_rate") or 0) * 100
+            raw_vr = data.get("vat_rate")
+            if self._is_kct_rate(raw_vr):
+                vat_display = "KCT"
+            elif isinstance(raw_vr, str) and "," in raw_vr:
+                vat_display = raw_vr
+            elif raw_vr is not None:
+                vat_rate_pct = float(raw_vr) * 100.0
+                vat_display = f"{vat_rate_pct:.0f}%" if vat_rate_pct == int(vat_rate_pct) else f"{vat_rate_pct:g}%"
+            else:
+                vat_display = ""
             revenue = data.get("total_amount_before_tax") or 0
             vat_amt = data.get("vat_amount") or 0
             total_amt = data.get("total_amount") or (revenue + vat_amt)
@@ -459,7 +504,7 @@ class MISAExporter:
                 data.get("invoice_serial", ""),
                 data.get("invoice_date_display", ""),
                 revenue,
-                f"{vat_rate_pct:.0f}%" if vat_rate_pct else "",
+                vat_display,
                 vat_amt,
                 bank_status_text,
                 deductible_vat,
@@ -607,8 +652,9 @@ class MISAExporter:
                 "unit":             item.get("unit", ""),
                 "quantity":         item.get("quantity"),
                 "unit_price":       item.get("unit_price"),
-                "total_before_tax": item.get("total_before_tax") or item.get("total"),
-                "vat_rate":         item.get("vat_rate") or data.get("vat_rate"),
+                "total_before_tax": item.get("total_before_tax") if item.get("total_before_tax") is not None else item.get("total"),
+                "vat_rate":         item.get("vat_rate") if item.get("vat_rate") is not None else data.get("vat_rate"),
+                "_vat_rate_is_percent": bool(item.get("_vat_rate_is_percent")) if item.get("vat_rate") is not None else False,
                 "vat_amount":       item.get("vat_amount"),
                 "description":      (
                     f"Mua {item.get('name','')} — HĐ {data.get('invoice_number','')} "
@@ -638,8 +684,14 @@ class MISAExporter:
             # No line items → single summary row
             subtotal = float(data.get("total_amount_before_tax") or 0.0)
             vat_amt = float(data.get("vat_amount") or 0.0)
-            vat_r = data.get("vat_rate") or 0.0
-            vat_pct = float(vat_r * 100) if (vat_r and vat_r <= 1.0) else float(vat_r or 0.0)
+            vat_r = data.get("vat_rate")
+            if self._is_kct_rate(vat_r):
+                vat_pct: Any = "KCT"
+            elif self._is_mixed_vat_rate(vat_r):
+                vat_pct = str(vat_r).strip() if self._is_safe_vat_text(vat_r) else ""
+            else:
+                vat_r_num = float(vat_r or 0.0)
+                vat_pct = float(vat_r_num * 100) if (0 < vat_r_num <= 1.0) else vat_r_num
             
             row = {
                 "invoice_date":     doc_date_val,
@@ -660,25 +712,54 @@ class MISAExporter:
 
         rows = []
         for idx, item in enumerate(line_items, start=1):
-            qty = float(item.get("quantity") or 1.0)
+            qty_raw = item.get("quantity")
+            qty = float(qty_raw) if qty_raw is not None else 1.0
             unit_price = float(item.get("unit_price") or 0.0)
-            subtotal = float(item.get("total_before_tax") or (qty * unit_price if qty and unit_price else 0.0))
-            
-            raw_vr = item.get("vat_rate") if item.get("vat_rate") is not None else data.get("vat_rate")
-            try:
-                if raw_vr is not None:
-                    c_vr = float(str(raw_vr).replace("%", "").strip())
-                    vat_pct = c_vr * 100 if (0 < c_vr <= 1.0) else c_vr
+            subtotal_raw = item.get("total_before_tax")
+            subtotal = float(subtotal_raw) if subtotal_raw is not None else float(qty * unit_price if qty and unit_price else 0.0)
+
+            invalid_line_rate = bool(item.get("_vat_rate_invalid"))
+            using_header_rate = (not invalid_line_rate) and (item.get("vat_rate") is None)
+            if invalid_line_rate:
+                raw_vr = None
+                is_kct = False
+                vat_pct: Any = ""
+            else:
+                raw_vr = data.get("vat_rate") if using_header_rate else item.get("vat_rate")
+                has_explicit_pct = (not using_header_rate) and (bool(item.get("_vat_rate_is_percent")) or (isinstance(raw_vr, str) and "%" in raw_vr))
+                is_kct = self._is_kct_rate(raw_vr)
+                if is_kct:
+                    vat_pct = "KCT"
+                elif self._is_mixed_vat_rate(raw_vr):
+                    vat_pct = str(raw_vr).strip() if self._is_safe_vat_text(raw_vr) else ""
                 else:
-                    vat_pct = 0.0
-            except (ValueError, TypeError):
-                vat_pct = 0.0
+                    try:
+                        if raw_vr is not None and str(raw_vr).strip() != "":
+                            s_vr = str(raw_vr).strip()
+                            c_vr = float(s_vr.replace("%", "").replace(",", ".").strip())
+                            if not (0.0 <= c_vr <= 100.0):
+                                vat_pct = 0.0
+                            elif using_header_rate:
+                                # Header vat_rate from _extract_fields is already normalized to fraction [0..1]
+                                vat_pct = c_vr * 100.0 if c_vr <= 1.0 else c_vr
+                            elif has_explicit_pct:
+                                vat_pct = c_vr
+                            elif 0 < c_vr < 1.0:
+                                vat_pct = c_vr * 100.0
+                            else:
+                                vat_pct = c_vr
+                        else:
+                            vat_pct = 0.0
+                    except (ValueError, TypeError):
+                        vat_pct = 0.0
 
             raw_va = item.get("vat_amount")
             if raw_va is not None:
                 vat_amt = float(raw_va)
+            elif invalid_line_rate or is_kct or isinstance(vat_pct, str):
+                vat_amt = 0.0
             else:
-                vat_amt = round(subtotal * (vat_pct / 100.0), 2) if vat_pct else 0.0
+                vat_amt = round(subtotal * (float(vat_pct) / 100.0), 2) if vat_pct else 0.0
 
             row = {
                 "invoice_date":     doc_date_val,
@@ -723,14 +804,28 @@ class MISAExporter:
             return None
 
         date_obj = parse_date(get("invoice_date"))
-        vat_rate_raw = get("vat_rate") or get("vat_rate_pct")
-        vat_rate = None
-        if vat_rate_raw is not None:
-            try:
-                vr = float(str(vat_rate_raw).replace("%", "").strip())
-                vat_rate = vr / 100 if vr > 1 else vr
-            except (ValueError, TypeError):
-                pass
+        vat_rate_raw = get("vat_rate")
+        if vat_rate_raw is None:
+            vat_rate_raw = get("vat_rate_pct")
+        vat_rate: Any = None
+        if vat_rate_raw is not None and str(vat_rate_raw).strip() != "":
+            if self._is_kct_rate(vat_rate_raw):
+                vat_rate = "KCT"
+            elif self._is_mixed_vat_rate(vat_rate_raw):
+                vat_rate = str(vat_rate_raw).strip() if self._is_safe_vat_text(vat_rate_raw) else None
+            else:
+                try:
+                    s_vr = str(vat_rate_raw).strip()
+                    has_pct_sign = "%" in s_vr
+                    vr = float(s_vr.replace("%", "").replace(",", ".").strip())
+                    if not (0.0 <= vr <= 100.0):
+                        vat_rate = None
+                    elif has_pct_sign:
+                        vat_rate = vr / 100.0
+                    else:
+                        vat_rate = vr / 100.0 if vr >= 1.0 else vr
+                except (ValueError, TypeError):
+                    vat_rate = None
 
         subtotal = parse_amount(get("total_amount_before_tax"))
         if subtotal is None:
@@ -775,9 +870,58 @@ class MISAExporter:
 
                 def ga(k) -> Optional[float]:
                     raw = gv(k)
-                    if k == "vat_rate" and isinstance(raw, str):
-                        raw = raw.replace("%", "")
+                    if k == "vat_rate":
+                        if raw is None or isinstance(raw, bool):
+                            return None
+                        if isinstance(raw, (int, float)):
+                            return float(raw) if raw == raw else None
+                        s_r = str(raw).replace("%", "").strip()
+                        if not s_r:
+                            return None
+                        if MISAExporter._is_decimal_comma_rate(s_r):
+                            s_r = s_r.replace(",", ".")
+                        # NEVER route VAT rates through monetary thousands parser (breaks "0.085" -> 85.0!)
+                        if re.fullmatch(r"\d+(?:\.\d+)?", s_r):
+                            try:
+                                return float(s_r)
+                            except ValueError:
+                                return None
+                        return None
                     return _safe_cast_to_numeric(raw, None)
+
+                raw_line_vr = gv("vat_rate")
+                raw_line_vr_nonempty = raw_line_vr is not None and str(raw_line_vr).strip() != ""
+                invalid_line_vr = bool(item.get("_vat_rate_invalid"))
+                is_pct_marker = isinstance(raw_line_vr, str) and "%" in raw_line_vr
+                if MISAExporter._is_kct_rate(raw_line_vr):
+                    parsed_line_vr: Any = "KCT"
+                elif MISAExporter._is_mixed_vat_rate(raw_line_vr):
+                    if MISAExporter._is_safe_vat_text(raw_line_vr):
+                        parsed_line_vr = str(raw_line_vr).strip()
+                    else:
+                        parsed_line_vr = None
+                        invalid_line_vr = True
+                elif isinstance(raw_line_vr, str) and raw_line_vr_nonempty and not MISAExporter._is_safe_vat_text(raw_line_vr):
+                    parsed_line_vr = None
+                    invalid_line_vr = True
+                elif raw_line_vr_nonempty:
+                    parsed_line_vr = ga("vat_rate")
+                    if (
+                        parsed_line_vr is None
+                        or not math.isfinite(float(parsed_line_vr))
+                        or not (0.0 <= float(parsed_line_vr) <= 100.0)
+                    ):
+                        parsed_line_vr = None
+                        invalid_line_vr = True
+                else:
+                    parsed_line_vr = None
+
+                sub_val: Optional[float] = None
+                for sk in ("total_before_tax", "amount_before_tax", "total_amount", "amount", "total"):
+                    cand = ga(sk)
+                    if cand is not None:
+                        sub_val = cand
+                        break
 
                 result.append({
                     "code":           str(gv("code") or gv("item_code") or "").strip(),
@@ -785,12 +929,74 @@ class MISAExporter:
                     "unit":           str(gv("unit") or "").strip(),
                     "quantity":       ga("quantity"),
                     "unit_price":     ga("unit_price"),
-                    "total_before_tax": ga("total_before_tax") or ga("amount_before_tax") or ga("total_amount") or ga("amount"),
-                    "vat_rate":       ga("vat_rate"),
+                    "total_before_tax": sub_val,
+                    "vat_rate":       parsed_line_vr,
+                    "_vat_rate_is_percent": is_pct_marker,
+                    "_vat_rate_invalid": invalid_line_vr,
                     "vat_amount":     ga("vat_amount"),
                     "total":          ga("total"),
                 })
         return result
+
+    _SAFE_VAT_TEXT_RE = re.compile(
+        r"^(?:KCT|\d+(?:[.,]\d+)?%?)(?:\s*,\s*(?:KCT|\d+(?:[.,]\d+)?%?))*$",
+        re.IGNORECASE,
+    )
+    _DECIMAL_COMMA_RE = re.compile(r"^\s*\d+,\d+\s*%?\s*$")
+
+    @staticmethod
+    def _is_kct_rate(raw: Any) -> bool:
+        if raw is None:
+            return False
+        s = str(raw).strip().upper()
+        return s in ("KCT", "KHÔNG CHỊU THUẾ", "KHONG CHIU THUE", "K.C.T")
+
+    @classmethod
+    def _is_decimal_comma_rate(cls, raw: Any) -> bool:
+        return isinstance(raw, str) and bool(cls._DECIMAL_COMMA_RE.match(raw))
+
+    @classmethod
+    def _is_mixed_vat_rate(cls, raw: Any) -> bool:
+        return isinstance(raw, str) and "," in raw and not cls._is_decimal_comma_rate(raw)
+
+    @classmethod
+    def _is_safe_vat_text(cls, raw: Any) -> bool:
+        if raw is None:
+            return False
+        s = str(raw).strip()
+        if not s or s[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return False
+        if not cls._SAFE_VAT_TEXT_RE.match(s):
+            return False
+        if cls._is_decimal_comma_rate(s):
+            parts = [s]
+        else:
+            parts = [
+                p.strip()
+                for p in re.split(
+                    r"(?<=%)\s*,\s*|\s*,\s*(?=[A-Za-zÀ-ỹ])|(?<=[A-Za-zÀ-ỹ])\s*,\s*",
+                    s,
+                )
+                if p.strip()
+            ]
+        for part in parts:
+            if cls._is_kct_rate(part):
+                continue
+            try:
+                num = float(part.rstrip("%").strip().replace(",", "."))
+            except (ValueError, TypeError):
+                return False
+            if not math.isfinite(num) or not (0.0 <= num <= 100.0):
+                return False
+        return True
+
+    @staticmethod
+    def _try_parse_float(raw: Any) -> bool:
+        try:
+            float(str(raw).strip())
+            return True
+        except (ValueError, TypeError):
+            return False
 
     @staticmethod
     def _generate_vendor_code(mst: str) -> str:
