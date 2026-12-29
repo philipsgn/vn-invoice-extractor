@@ -10,7 +10,7 @@ Features:
 import json
 import uuid
 from typing import Dict, Any, Optional
-from src.database import get_db_cursor
+from src.database import begin_write_lock, get_db_cursor
 from src.services.audit_service import AuditService
 from src.utils.invoice_dates import normalize_invoice_date
 
@@ -157,6 +157,7 @@ class ReviewService:
         new_status = "approved" if action == "approve" else "rejected"
 
         with get_db_cursor(commit=True) as cur:
+            begin_write_lock(cur, lock_key=f"doc_lock:{document_id}")
             # Lấy thông tin phiên bản bóc tách hiện tại để khóa dấu vết kiểm toán
             cur.execute("""
                 SELECT id, version FROM extractions

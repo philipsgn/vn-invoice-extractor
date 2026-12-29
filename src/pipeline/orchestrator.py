@@ -21,7 +21,7 @@ import logging
 from pathlib import Path
 from typing import Dict, Any, Callable, List, Optional
 
-from src.database import get_db_cursor
+from src.database import begin_write_lock, get_db_cursor
 from src.utils.invoice_dates import normalize_extraction_date
 from src.services.storage import StorageService
 from src.pipeline.classifier import DocumentClassifier
@@ -97,14 +97,22 @@ class PipelineOrchestrator:
         cls,
         job_id: str,
         document_id: str,
-        progress_cb: Optional[Callable[[str, int, str], None]] = None
+        progress_cb: Optional[Callable[[str, int, str], None]] = None,
+        workspace_id: Optional[str] = None,
     ):
         """Executes full pipeline for a given job and document."""
         ram_before = _get_ram_usage_mb()
         logger.info("[RAM PRE] Job %s | RAM: %.1f MB", job_id, ram_before)
 
         with get_db_cursor(commit=False) as cur:
-            cur.execute("SELECT * FROM documents WHERE id = ?", (document_id,))
+            resolved_ws_id = workspace_id
+            if not resolved_ws_id:
+                cur.execute("SELECT workspace_id FROM jobs WHERE id = ?", (job_id,))
+                jrow = cur.fetchone()
+                resolved_ws_id = jrow["workspace_id"] if jrow and jrow["workspace_id"] else None
+            if not resolved_ws_id:
+                raise ValueError("Không xác định được workspace của job.")
+            cur.execute("SELECT * FROM documents WHERE id = ? AND workspace_id = ?", (document_id, resolved_ws_id))
             doc_row = cur.fetchone()
             if not doc_row:
                 raise ValueError("Tài liệu không tồn tại trong cơ sở dữ liệu.")
@@ -163,6 +171,7 @@ class PipelineOrchestrator:
         enable_cloud_ai: bool = False,
         job_id: Optional[str] = None,
         progress_cb: Optional[Callable[[str, int, str], None]] = None,
+        pipeline_fn: Optional[Callable[..., Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Classify and extract structured fields/items from raw bytes with ZERO database access."""
         cb_id = job_id or "stateless"
@@ -297,7 +306,8 @@ class PipelineOrchestrator:
 
             # The pipeline owns its inference lock. Do not carry a held parent
             # lock into the separate process used by the ZeroGPU adapter.
-            pipeline_res = run_full_pipeline(file_bytes, filename, logger, None, enable_cloud_ai=enable_cloud_ai)
+            runner = pipeline_fn or run_full_pipeline
+            pipeline_res = runner(file_bytes, filename, logger, None, enable_cloud_ai=enable_cloud_ai)
             flat = _flatten_result(pipeline_res, filename)
             extraction_result = flat
             line_items_list = flat.get("line_items", [])
@@ -324,13 +334,19 @@ class PipelineOrchestrator:
         line_items_list: List[Dict[str, Any]],
         job_id: Optional[str] = None,
         progress_cb: Optional[Callable[[str, int, str], None]] = None,
+        skip_auto_index: bool = False,
     ) -> Dict[str, Any]:
         """Run Rule Pack 2026 validations, Semantic Verifier, Data Analyst & save to DB."""
-        with get_db_cursor(commit=True) as cur:
+        with get_db_cursor(commit=False) as cur:
             cur.execute(
-                "UPDATE documents SET doc_type = ?, page_count = ? WHERE id = ? AND workspace_id = ?",
-                (doc_type, int(page_count or 1), document_id, workspace_id),
+                "SELECT status FROM documents WHERE id = ? AND workspace_id = ?",
+                (document_id, workspace_id),
             )
+            pre_row = cur.fetchone()
+            if pre_row and pre_row["status"] in ("approved", "exported"):
+                raise PermissionError(
+                    "DOCUMENT_LOCKED: Không thể ghi đè bản trích xuất của chứng từ đã duyệt hoặc đã xuất."
+                )
 
         ext_copy = normalize_extraction_date(extraction_result or {})
         items_copy = list(line_items_list or [])
@@ -410,6 +426,9 @@ class PipelineOrchestrator:
             validations_list,
             semantic_audit=semantic_audit,
             confidence_summary=confidence_summary,
+            skip_auto_index=skip_auto_index,
+            doc_type=doc_type,
+            page_count=int(page_count or 1),
         )
         return {
             "doc_type": doc_type,
@@ -428,6 +447,7 @@ class PipelineOrchestrator:
         page_count: int,
         extraction_result: Dict[str, Any],
         line_items_list: List[Dict[str, Any]],
+        skip_auto_index: bool = False,
     ) -> Dict[str, Any]:
         """Validate & persist an extraction payload returned by the stateless remote AI worker."""
         with get_db_cursor(commit=False) as cur:
@@ -448,6 +468,7 @@ class PipelineOrchestrator:
             page_count=page_count,
             extraction_result=extraction_result,
             line_items_list=line_items_list,
+            skip_auto_index=skip_auto_index,
         )
 
     @classmethod
@@ -674,7 +695,10 @@ class PipelineOrchestrator:
         items: list,
         validations: list,
         semantic_audit: Optional[dict] = None,
-        confidence_summary: Optional[dict] = None
+        confidence_summary: Optional[dict] = None,
+        skip_auto_index: bool = False,
+        doc_type: Optional[str] = None,
+        page_count: Optional[int] = None,
     ):
         """Saves extraction record, line items, validations, and semantic audit into SQLite."""
         ext = normalize_extraction_date(ext)
@@ -683,6 +707,13 @@ class PipelineOrchestrator:
             or ext.get("invoice_type") == "TAI_LIEU_NOI_BO"
         )
         with get_db_cursor(commit=True) as cur:
+            begin_write_lock(cur, lock_key=f"doc_lock:{document_id}")
+            cur.execute("SELECT status FROM documents WHERE id = ?", (document_id,))
+            doc_status_row = cur.fetchone()
+            if doc_status_row and doc_status_row["status"] in ("approved", "exported"):
+                raise PermissionError(
+                    "DOCUMENT_LOCKED: Không thể ghi đè bản trích xuất của chứng từ đã duyệt hoặc đã xuất."
+                )
             cur.execute("""
                 SELECT e.invoice_date, e.vendor_tax_id
                 FROM extractions e JOIN documents d ON d.id = e.document_id
@@ -731,11 +762,18 @@ class PipelineOrchestrator:
             # Knowledge prose is indexed and available without invoice approval.
             # Financial documents remain drafts until a human reviews them.
             document_status = "extracted" if is_knowledge_doc else "needs_review"
-            cur.execute("""
-                UPDATE documents
-                SET status = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND status NOT IN ('approved', 'rejected', 'exported')
-            """, (document_status, document_id))
+            if doc_type is not None and page_count is not None:
+                cur.execute("""
+                    UPDATE documents
+                    SET doc_type = ?, page_count = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND status NOT IN ('approved', 'rejected', 'exported')
+                """, (doc_type, int(page_count or 1), document_status, document_id))
+            else:
+                cur.execute("""
+                    UPDATE documents
+                    SET status = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND status NOT IN ('approved', 'rejected', 'exported')
+                """, (document_status, document_id))
 
             # Insert line items (Key-value synchronized: description/name, total_amount/total/amount)
             for idx, it in enumerate(items):
@@ -778,9 +816,10 @@ class PipelineOrchestrator:
                     previous=dict(previous) if previous else None,
                 )
 
-        # Auto-index into Knowledge Base upon extraction
-        try:
-            from src.rag.kb_service import KBService
-            KBService.index_document(document_id)
-        except Exception:
-            pass
+        # Auto-index into Knowledge Base upon extraction (deferred for high-speed ZIP Fast-Lane)
+        if not skip_auto_index:
+            try:
+                from src.rag.kb_service import KBService
+                KBService.index_document(document_id)
+            except Exception:
+                pass

@@ -5,6 +5,7 @@ Documents Blueprint - Multipart upload, CAS storage, document listing, moving, s
 import io
 import uuid
 from flask import Blueprint, current_app, request, jsonify, g, Response, send_file, redirect
+from src.database import get_db_cursor
 from src.services.document_service import DocumentService, DocumentError
 from src.services.workspace_service import WorkspaceService, WorkspaceError
 from src.services.storage import (
@@ -14,6 +15,7 @@ from src.services.storage import (
     StorageService,
     get_supabase_bucket,
 )
+from src.services.zip_batch_service import ZipBatchError, ZipBatchService
 from src.jobs.queue import PersistentJobQueue
 
 documents_bp = Blueprint("documents_bp", __name__)
@@ -175,37 +177,47 @@ def create_direct_upload_url(workspace_id):
         filename = payload.get("filename") or ""
         size_bytes = payload.get("size_bytes")
         sha256 = payload.get("sha256") or ""
+        purpose = str(payload.get("purpose") or "").strip().lower()
+        allow_zip = purpose == "zip_batch"
 
         clean_filename = StorageService.sanitize_filename(filename)
         if "." not in clean_filename:
             raise StorageError("Tên tệp thiếu phần mở rộng hợp lệ.")
         ext = clean_filename.rsplit(".", 1)[-1].lower().strip()
-        if ext not in ALLOWED_EXTENSIONS:
+        allowed_exts = ALLOWED_EXTENSIONS | ({"zip"} if allow_zip else set())
+        if ext not in allowed_exts:
             raise StorageError(f"Định dạng tệp '.{ext}' không được hỗ trợ.")
         clean_sha = StorageService.validate_sha256_hex(sha256)
         if size_bytes is None or isinstance(size_bytes, bool):
             raise StorageError("Thiếu dung lượng tệp hợp lệ.")
 
-        expected_object_path = StorageService.build_object_path(workspace_id, clean_sha, ext)
+        expected_object_path = StorageService.build_object_path(workspace_id, clean_sha, ext, allow_zip=allow_zip)
         expected_uri = StorageService.build_supabase_uri(get_supabase_bucket(), expected_object_path)
 
-        existing = DocumentService.find_existing_by_hash(workspace_id, clean_sha)
-        if existing and existing.get("file_path") == expected_uri:
-            return jsonify({
-                "success": True,
-                "data": {
-                    "mode": "dedup_hit",
-                    "already_uploaded": True,
-                    "storage_uri": expected_uri,
-                    "object_path": expected_object_path,
-                    "sha256": clean_sha,
-                    "ext": ext,
-                    "clean_filename": clean_filename,
-                },
-                "error": None,
-            }), 200
+        if not allow_zip:
+            existing = DocumentService.find_existing_by_hash(workspace_id, clean_sha)
+            if existing and existing.get("file_path") == expected_uri:
+                return jsonify({
+                    "success": True,
+                    "data": {
+                        "mode": "dedup_hit",
+                        "already_uploaded": True,
+                        "storage_uri": expected_uri,
+                        "object_path": expected_object_path,
+                        "sha256": clean_sha,
+                        "ext": ext,
+                        "clean_filename": clean_filename,
+                    },
+                    "error": None,
+                }), 200
 
-        signed = StorageService.create_signed_upload_url(workspace_id, clean_filename, clean_sha, int(size_bytes))
+        signed = StorageService.create_signed_upload_url(
+            workspace_id,
+            clean_filename,
+            clean_sha,
+            int(size_bytes),
+            allow_zip=allow_zip,
+        )
         return jsonify({
             "success": True,
             "data": {
@@ -639,32 +651,181 @@ def delete_document(workspace_id, document_id):
         return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": str(e)}}), 500
 
 
+@documents_bp.route("/api/v1/workspaces/<workspace_id>/documents/upload-zip", methods=["POST"])
+def upload_zip_batch(workspace_id):
+    """Safely unpack a ZIP archive (multipart or direct_signed storage_uri) into workspace documents."""
+    req_id = _req_id()
+    temp_storage_uri = None
+    try:
+        user_id = _current_user_id()
+        WorkspaceService.enforce_access(workspace_id, user_id, "accountant")
+
+        if request.content_type and "multipart/form-data" in request.content_type.lower():
+            if request.content_length is not None and request.content_length > MAX_FILE_SIZE_BYTES + 1024 * 1024:
+                max_mb = MAX_FILE_SIZE_BYTES // (1024 * 1024)
+                raise ZipBatchError(
+                    f"Tệp ZIP vượt quá giới hạn cho phép ({max_mb} MB).",
+                    code="ZIP_TOO_LARGE",
+                    status_code=400,
+                )
+            if "file" not in request.files:
+                return jsonify({"success": False, "data": None, "error": {"code": "MISSING_FILE", "message": "Thiếu tệp ZIP tải lên."}, "request_id": req_id}), 400
+            zip_file = request.files["file"]
+            zip_bytes = zip_file.stream.read(MAX_FILE_SIZE_BYTES + 1)
+            if len(zip_bytes) > MAX_FILE_SIZE_BYTES:
+                max_mb = MAX_FILE_SIZE_BYTES // (1024 * 1024)
+                raise ZipBatchError(
+                    f"Tệp ZIP vượt quá giới hạn cho phép ({max_mb} MB).",
+                    code="ZIP_TOO_LARGE",
+                    status_code=400,
+                )
+            folder_id = request.form.get("folder_id") or None
+            if folder_id in ("", "all", "gtgt", "excel", "review"):
+                folder_id = None
+            if folder_id:
+                with get_db_cursor(commit=False) as cur:
+                    cur.execute(
+                        "SELECT 1 FROM folders WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL",
+                        (folder_id, workspace_id),
+                    )
+                    if not cur.fetchone():
+                        raise ZipBatchError(
+                            "Thư mục đích không tồn tại hoặc không thuộc workspace hiện tại.",
+                            code="FORBIDDEN_FOLDER",
+                            status_code=403,
+                        )
+            category_hint = request.form.get("category_hint") or "auto"
+            auto_extract = str(request.form.get("auto_extract", "true")).strip().lower() not in ("0", "false", "no")
+        else:
+            payload = request.get_json(silent=True) or {}
+            storage_uri = str(payload.get("storage_uri") or "").strip()
+            expected_sha = str(payload.get("sha256") or "").strip()
+            folder_id = payload.get("folder_id") or None
+            if folder_id in ("", "all", "gtgt", "excel", "review"):
+                folder_id = None
+            if folder_id:
+                with get_db_cursor(commit=False) as cur:
+                    cur.execute(
+                        "SELECT 1 FROM folders WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL",
+                        (folder_id, workspace_id),
+                    )
+                    if not cur.fetchone():
+                        raise ZipBatchError(
+                            "Thư mục đích không tồn tại hoặc không thuộc workspace hiện tại.",
+                            code="FORBIDDEN_FOLDER",
+                            status_code=403,
+                        )
+            category_hint = str(payload.get("category_hint") or "auto")
+            auto_extract = bool(payload.get("auto_extract", True))
+
+            if not storage_uri or not StorageService.is_remote_uri(storage_uri):
+                return jsonify({"success": False, "data": None, "error": {"code": "INVALID_STORAGE_URI", "message": "Thiếu storage_uri ZIP hợp lệ."}, "request_id": req_id}), 400
+            if not expected_sha:
+                return jsonify({"success": False, "data": None, "error": {"code": "MISSING_SHA256", "message": "Thiếu mã kiểm tra sha256 cho tệp ZIP."}, "request_id": req_id}), 400
+
+            clean_sha = StorageService.validate_sha256_hex(expected_sha)
+            expected_obj_path = StorageService.build_object_path(workspace_id, clean_sha, "zip", allow_zip=True)
+            expected_uri = StorageService.build_supabase_uri(get_supabase_bucket(), expected_obj_path)
+            if storage_uri != expected_uri:
+                return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": "Đường dẫn ZIP không khớp đối tượng tải lên tạm của workspace hiện tại."}, "request_id": req_id}), 403
+
+            temp_storage_uri = expected_uri
+            zip_bytes = StorageService.read_bytes(expected_uri, max_bytes=MAX_FILE_SIZE_BYTES)
+            actual_sha = StorageService.compute_sha256(zip_bytes)
+            if actual_sha != clean_sha:
+                raise ZipBatchError("Mã kiểm tra SHA-256 của tệp ZIP không khớp.", code="SHA256_MISMATCH", status_code=400)
+
+        result = ZipBatchService.ingest_zip_bytes(
+            workspace_id=workspace_id,
+            user_id=user_id,
+            zip_bytes=zip_bytes,
+            folder_id=folder_id,
+            category_hint=category_hint,
+            auto_extract=auto_extract,
+        )
+        return jsonify({"success": True, "data": result, "error": None, "request_id": req_id}), 201
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": str(pe)}, "request_id": req_id}), 401
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": req_id}), 403
+    except (ZipBatchError, StorageError) as exc:
+        code = getattr(exc, "code", "ZIP_BATCH_ERROR")
+        status = int(getattr(exc, "status_code", 400))
+        return jsonify({"success": False, "data": None, "error": {"code": code, "message": str(exc)}, "request_id": req_id}), status
+    except Exception:
+        current_app.logger.exception("upload-zip failed (request_id=%s)", req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Lỗi hệ thống khi xử lý tệp ZIP."}, "request_id": req_id}), 500
+    finally:
+        if temp_storage_uri:
+            deleted = StorageService.delete_object(temp_storage_uri)
+            if not deleted:
+                current_app.logger.warning("Failed to delete temporary ZIP object %s (request_id=%s)", temp_storage_uri, req_id)
+
+
 @documents_bp.route("/api/v1/workspaces/<workspace_id>/documents/batch-extract", methods=["POST"])
 def batch_extract(workspace_id):
-    user_id = getattr(g, "user_id", "usr_admin_default")
-    data = request.get_json() or {}
-    document_ids = data.get("document_ids", [])
-    if not document_ids or not isinstance(document_ids, list):
-        return jsonify({"success": False, "data": None, "error": {"code": "INVALID_PARAMS", "message": "Danh sách document_ids không hợp lệ."}}), 400
+    req_id = _req_id()
+    data = request.get_json(silent=True) or {}
+    raw_doc_ids = data.get("document_ids", [])
+    if not raw_doc_ids or not isinstance(raw_doc_ids, list):
+        return jsonify({"success": False, "data": None, "error": {"code": "INVALID_PARAMS", "message": "Danh sách document_ids không hợp lệ."}, "request_id": req_id}), 400
+    document_ids = []
+    seen_ids = set()
+    for item in raw_doc_ids:
+        if not isinstance(item, str) or not item.strip():
+            return jsonify({"success": False, "data": None, "error": {"code": "INVALID_PARAMS", "message": "Danh sách document_ids chứa phần tử không hợp lệ."}, "request_id": req_id}), 400
+        clean_id = item.strip()
+        if clean_id not in seen_ids:
+            seen_ids.add(clean_id)
+            document_ids.append(clean_id)
     try:
+        user_id = _current_user_id()
         WorkspaceService.enforce_access(workspace_id, user_id, "accountant")
+        placeholders = ",".join(["?"] * len(document_ids))
+        with get_db_cursor(commit=False) as cur:
+            cur.execute(
+                f"SELECT id, status FROM documents WHERE workspace_id = ? AND deleted_at IS NULL AND id IN ({placeholders})",
+                (workspace_id, *document_ids),
+            )
+            owned_rows = [dict(row) for row in cur.fetchall()]
+        if len(owned_rows) != len(document_ids):
+            return jsonify({
+                "success": False,
+                "data": None,
+                "error": {"code": "FORBIDDEN", "message": "Một hoặc nhiều tài liệu không thuộc workspace hiện tại."},
+                "request_id": req_id,
+            }), 403
+        locked_ids = [r["id"] for r in owned_rows if r.get("status") in ("approved", "exported")]
+        if locked_ids:
+            return jsonify({
+                "success": False,
+                "data": None,
+                "error": {
+                    "code": "DOCUMENT_LOCKED",
+                    "message": "Không thể trích xuất lại chứng từ đã được phê duyệt hoặc đã xuất dữ liệu.",
+                },
+                "request_id": req_id,
+            }), 409
+
         job_queue = PersistentJobQueue()
-        job_ids = []
-        for doc_id in document_ids:
-            job_id = job_queue.submit_job(workspace_id, doc_id)
-            job_ids.append({"document_id": doc_id, "job_id": job_id})
+        batch_res = job_queue.submit_batch_jobs(workspace_id, document_ids)
         return jsonify({
             "success": True,
-            "data": {
-                "enqueued_count": len(job_ids),
-                "jobs": job_ids
-            },
-            "error": None
+            "data": batch_res,
+            "error": None,
+            "request_id": req_id,
         })
+    except PermissionError as pe:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": str(pe)}, "request_id": req_id}), 401
     except WorkspaceError as we:
-        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}}), 403
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": req_id}), 403
+    except ValueError as ve:
+        if "DOCUMENT_LOCKED" in str(ve):
+            return jsonify({"success": False, "data": None, "error": {"code": "DOCUMENT_LOCKED", "message": str(ve)}, "request_id": req_id}), 409
+        return jsonify({"success": False, "data": None, "error": {"code": "INVALID_PARAMS", "message": str(ve)}, "request_id": req_id}), 400
     except Exception as e:
-        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": str(e)}}), 500
+        current_app.logger.exception("batch-extract failed (request_id=%s)", req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": str(e)}, "request_id": req_id}), 500
 
 
 @documents_bp.route("/api/v1/workspaces/<workspace_id>/documents/batch-delete", methods=["POST"])

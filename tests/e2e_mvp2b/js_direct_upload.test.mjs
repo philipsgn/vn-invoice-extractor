@@ -201,3 +201,122 @@ test("JS-UPL-04: multipart fallback mode and client-side batch/size guards", asy
     globalThis.FormData = origFormData;
   }
 });
+
+test("JS-UPL-05: uploadZipArchive uses direct_signed zip_batch flow and multipart fallback", async () => {
+  const zipFile = makeFakeFile("batch.zip", "PK\x03\x04FAKEZIP", "application/zip");
+  const expectedSha = crypto.createHash("sha256").update("PK\x03\x04FAKEZIP", "utf8").digest("hex");
+  const storageUri = `supabase://vnextract-docs/ws_zip/${expectedSha.slice(0, 2)}/${expectedSha}.zip`;
+  const calls = [];
+  const stages = [];
+
+  const directFetch = async (url, opts = {}) => {
+    calls.push({ url, method: opts.method || "GET", body: opts.body });
+    if (url.endsWith("/documents/upload-config")) {
+      return makeJsonResponse({ success: true, data: { mode: "direct_signed", max_file_size_bytes: 1024 * 1024, max_batch_files: 50 } });
+    }
+    if (url.endsWith("/documents/upload-url")) {
+      const parsed = JSON.parse(opts.body);
+      assert.equal(parsed.purpose, "zip_batch");
+      return makeJsonResponse({ success: true, data: { mode: "direct_signed", signed_url: "https://supa.local/put-zip", storage_uri: storageUri } });
+    }
+    if (url === "https://supa.local/put-zip") {
+      assert.equal(opts.method, "PUT");
+      return makeJsonResponse({}, 200);
+    }
+    if (url.endsWith("/documents/upload-zip")) {
+      const parsed = JSON.parse(opts.body);
+      assert.equal(parsed.storage_uri, storageUri);
+      assert.equal(parsed.sha256, expectedSha);
+      return makeJsonResponse({ success: true, data: { uploaded_count: 5, fast_lane_done_count: 5 } }, 201);
+    }
+    throw new Error(`Unexpected ${url}`);
+  };
+
+  const res = await VNExtractUpload.uploadZipArchive({
+    workspaceId: "ws_zip",
+    zipFile,
+    onProgress: (ev) => stages.push(ev.stage),
+    fetchImpl: directFetch,
+    cryptoImpl: globalThis.crypto,
+  });
+  assert.equal(res.data.uploaded_count, 5);
+  assert.deepEqual(stages, ["hashing_zip", "direct_put_zip", "unpacking_zip"]);
+  assert.equal(calls.length, 4);
+
+  // Multipart fallback
+  const origFormData = globalThis.FormData;
+  globalThis.FormData = class FakeFormData {
+    constructor() { this.entries = []; }
+    append(k, v) { this.entries.push([k, v]); }
+  };
+  try {
+    const mpFetch = async (url, opts = {}) => {
+      if (url.endsWith("/documents/upload-config")) {
+        return makeJsonResponse({ success: true, data: { mode: "multipart", max_file_size_bytes: 1024 * 1024, max_batch_files: 50 } });
+      }
+      if (url.endsWith("/documents/upload-zip")) {
+        assert.ok(opts.body.entries.some(([k]) => k === "file"));
+        return makeJsonResponse({ success: true, data: { uploaded_count: 2 } }, 201);
+      }
+      throw new Error(`Unexpected ${url}`);
+    };
+    const mpRes = await VNExtractUpload.uploadZipArchive({
+      workspaceId: "ws_mp",
+      zipFile,
+      fetchImpl: mpFetch,
+      cryptoImpl: globalThis.crypto,
+    });
+    assert.equal(mpRes.data.uploaded_count, 2);
+  } finally {
+    globalThis.FormData = origFormData;
+  }
+});
+
+test("JS-UPL-06: uploadFiles runs bounded concurrency and preserves document ordering", async () => {
+  const files = [
+    makeFakeFile("a.xml", "<a/>", "text/xml"),
+    makeFakeFile("b.xml", "<b/>", "text/xml"),
+    makeFakeFile("c.xml", "<c/>", "text/xml"),
+    makeFakeFile("d.xml", "<d/>", "text/xml"),
+  ];
+  let active = 0;
+  let maxActive = 0;
+
+  const fakeFetch = async (url, opts = {}) => {
+    if (url.endsWith("/documents/upload-config")) {
+      return makeJsonResponse({ success: true, data: { mode: "direct_signed", max_file_size_bytes: 1024 * 1024, max_batch_files: 50 } });
+    }
+    if (url.endsWith("/documents/upload-url")) {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      const parsed = JSON.parse(opts.body);
+      const delay = parsed.filename === "a.xml" ? 25 : 5;
+      await new Promise((r) => setTimeout(r, delay));
+      active -= 1;
+      return makeJsonResponse({
+        success: true,
+        data: { mode: "dedup_hit", already_uploaded: true, storage_uri: `supabase://b/ws/${parsed.filename}` },
+      });
+    }
+    if (url.endsWith("/documents/upload-complete")) {
+      const parsed = JSON.parse(opts.body);
+      return makeJsonResponse({ success: true, data: { document: { id: `doc_${parsed.filename}` } } }, 201);
+    }
+    throw new Error(`Unexpected ${url}`);
+  };
+
+  const res = await VNExtractUpload.uploadFiles({
+    workspaceId: "ws_c",
+    files,
+    concurrency: 2,
+    fetchImpl: fakeFetch,
+    cryptoImpl: globalThis.crypto,
+  });
+
+  assert.equal(res.data.uploaded_count, 4);
+  assert.ok(maxActive >= 2 && maxActive <= 2, `Expected maxActive=2, got ${maxActive}`);
+  assert.deepEqual(
+    res.data.documents.map((d) => d.id),
+    ["doc_a.xml", "doc_b.xml", "doc_c.xml", "doc_d.xml"]
+  );
+});

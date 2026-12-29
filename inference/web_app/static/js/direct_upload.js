@@ -70,6 +70,7 @@
       folderId = null,
       categoryHint = 'auto',
       autoExtract = true,
+      concurrency = 4,
       onProgress = null,
       fetchImpl = null,
       cryptoImpl = null,
@@ -121,7 +122,7 @@
       return json;
     }
 
-    const uploadedDocs = [];
+    // Pre-validate every file synchronously so invalid batches fail fast before any PUT.
     for (let i = 0; i < fileList.length; i++) {
       const file = fileList[i];
       if (!file.size || file.size <= 0) {
@@ -131,65 +132,87 @@
         const maxMb = Math.round(maxBytes / (1024 * 1024));
         throw new Error(`Tệp '${file.name}' vượt quá giới hạn tối đa ${maxMb} MB.`);
       }
-
-      if (typeof onProgress === 'function') {
-        onProgress({ stage: 'hashing', index: i, total: fileList.length, filename: file.name });
-      }
-      const sha256 = await computeFileSha256Hex(file, c);
-
-      const urlRes = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-url`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          filename: file.name,
-          size_bytes: file.size,
-          sha256,
-        }),
-      });
-      const urlJson = await urlRes.json();
-      if (!urlRes.ok || !urlJson || !urlJson.success || !urlJson.data) {
-        throw new Error((urlJson && urlJson.error && urlJson.error.message) || 'Không thể xin đường dẫn tải thẳng.');
-      }
-
-      const urlData = urlJson.data;
-      if (urlData.mode === 'direct_signed' && !urlData.already_uploaded) {
-        if (typeof onProgress === 'function') {
-          onProgress({ stage: 'direct_put', index: i, total: fileList.length, filename: file.name });
-        }
-        const putRes = await f(urlData.signed_url, {
-          method: 'PUT',
-          headers: { 'Content-Type': file.type || 'application/octet-stream' },
-          body: file,
-        });
-        if (!putRes || !putRes.ok) {
-          throw new Error(`Tải tệp '${file.name}' lên Supabase Storage thất bại (HTTP ${putRes ? putRes.status : 'unknown'}).`);
-        }
-      }
-
-      if (typeof onProgress === 'function') {
-        onProgress({ stage: 'verifying', index: i, total: fileList.length, filename: file.name });
-      }
-      const completeRes = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-complete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          filename: file.name,
-          sha256,
-          storage_uri: urlData.storage_uri,
-          folder_id: cleanFolderId,
-          category_hint: categoryHint || 'auto',
-          auto_extract: Boolean(autoExtract),
-        }),
-      });
-      const completeJson = await completeRes.json();
-      if (!completeRes.ok || !completeJson || !completeJson.success || !completeJson.data) {
-        throw new Error((completeJson && completeJson.error && completeJson.error.message) || `Xác thực tệp '${file.name}' thất bại.`);
-      }
-
-      const docRow = completeJson.data.document || (completeJson.data.documents && completeJson.data.documents[0]);
-      if (docRow) uploadedDocs.push(docRow);
     }
 
+    const uploadedSlots = new Array(fileList.length).fill(null);
+    const workerCount = Math.max(1, Math.min(Number(concurrency) || 4, fileList.length));
+    let cursor = 0;
+    let firstError = null;
+
+    async function _worker() {
+      while (true) {
+        if (firstError) return;
+        const i = cursor++;
+        if (i >= fileList.length) return;
+        const file = fileList[i];
+        try {
+          if (typeof onProgress === 'function') {
+            onProgress({ stage: 'hashing', index: i, total: fileList.length, filename: file.name });
+          }
+          const sha256 = await computeFileSha256Hex(file, c);
+
+          const urlRes = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-url`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              filename: file.name,
+              size_bytes: file.size,
+              sha256,
+            }),
+          });
+          const urlJson = await urlRes.json();
+          if (!urlRes.ok || !urlJson || !urlJson.success || !urlJson.data) {
+            throw new Error((urlJson && urlJson.error && urlJson.error.message) || 'Không thể xin đường dẫn tải thẳng.');
+          }
+
+          const urlData = urlJson.data;
+          if (urlData.mode === 'direct_signed' && !urlData.already_uploaded) {
+            if (typeof onProgress === 'function') {
+              onProgress({ stage: 'direct_put', index: i, total: fileList.length, filename: file.name });
+            }
+            const putRes = await f(urlData.signed_url, {
+              method: 'PUT',
+              headers: { 'Content-Type': file.type || 'application/octet-stream' },
+              body: file,
+            });
+            if (!putRes || !putRes.ok) {
+              throw new Error(`Tải tệp '${file.name}' lên Supabase Storage thất bại (HTTP ${putRes ? putRes.status : 'unknown'}).`);
+            }
+          }
+
+          if (typeof onProgress === 'function') {
+            onProgress({ stage: 'verifying', index: i, total: fileList.length, filename: file.name });
+          }
+          const completeRes = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-complete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              filename: file.name,
+              sha256,
+              storage_uri: urlData.storage_uri,
+              folder_id: cleanFolderId,
+              category_hint: categoryHint || 'auto',
+              auto_extract: Boolean(autoExtract),
+            }),
+          });
+          const completeJson = await completeRes.json();
+          if (!completeRes.ok || !completeJson || !completeJson.success || !completeJson.data) {
+            throw new Error((completeJson && completeJson.error && completeJson.error.message) || `Xác thực tệp '${file.name}' thất bại.`);
+          }
+
+          const docRow = completeJson.data.document || (completeJson.data.documents && completeJson.data.documents[0]);
+          if (docRow) uploadedSlots[i] = docRow;
+        } catch (err) {
+          if (!firstError) firstError = err;
+          return;
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: workerCount }, () => _worker()));
+    if (firstError) throw firstError;
+
+    const uploadedDocs = uploadedSlots.filter(Boolean);
     return {
       success: true,
       data: {
@@ -201,10 +224,123 @@
     };
   }
 
+  async function uploadZipArchive(options) {
+    const {
+      workspaceId,
+      zipFile,
+      folderId = null,
+      categoryHint = 'auto',
+      autoExtract = true,
+      onProgress = null,
+      fetchImpl = null,
+      cryptoImpl = null,
+    } = options || {};
+
+    const f = fetchImpl || (typeof globalThis !== 'undefined' ? globalThis.fetch : null);
+    const c = cryptoImpl || (typeof globalThis !== 'undefined' ? globalThis.crypto : null);
+    if (!workspaceId) {
+      throw new Error('Thiếu workspaceId khi tải tệp ZIP.');
+    }
+    if (!zipFile) {
+      throw new Error('Chưa chọn tệp ZIP.');
+    }
+    if (typeof f !== 'function') {
+      throw new Error('Fetch API không khả dụng.');
+    }
+
+    const config = await getUploadConfig(workspaceId, f);
+    const maxBytes = Number(config.max_file_size_bytes) || DEFAULT_MAX_FILE_SIZE_BYTES;
+    if (!zipFile.size || zipFile.size <= 0) {
+      throw new Error(`Tệp '${zipFile.name}' rỗng (0 bytes).`);
+    }
+    if (zipFile.size > maxBytes) {
+      const maxMb = Math.round(maxBytes / (1024 * 1024));
+      throw new Error(`Tệp ZIP vượt quá giới hạn tối đa ${maxMb} MB.`);
+    }
+
+    const cleanFolderId = normalizeFolderId(folderId);
+    const useDirectSigned = config.mode === 'direct_signed' && Boolean(c && c.subtle && typeof c.subtle.digest === 'function');
+
+    if (!useDirectSigned) {
+      const formData = new FormData();
+      formData.append('file', zipFile);
+      if (cleanFolderId) formData.append('folder_id', cleanFolderId);
+      formData.append('category_hint', categoryHint || 'auto');
+      formData.append('auto_extract', autoExtract ? 'true' : 'false');
+      if (typeof onProgress === 'function') {
+        onProgress({ stage: 'uploading_zip', filename: zipFile.name });
+      }
+      const res = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-zip`, {
+        method: 'POST',
+        body: formData,
+      });
+      const json = await res.json();
+      if (!res.ok || !json || !json.success) {
+        throw new Error((json && json.error && json.error.message) || 'Tải tệp ZIP thất bại.');
+      }
+      return json;
+    }
+
+    if (typeof onProgress === 'function') {
+      onProgress({ stage: 'hashing_zip', filename: zipFile.name });
+    }
+    const sha256 = await computeFileSha256Hex(zipFile, c);
+
+    const urlRes = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-url`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: zipFile.name,
+        size_bytes: zipFile.size,
+        sha256,
+        purpose: 'zip_batch',
+      }),
+    });
+    const urlJson = await urlRes.json();
+    if (!urlRes.ok || !urlJson || !urlJson.success || !urlJson.data) {
+      throw new Error((urlJson && urlJson.error && urlJson.error.message) || 'Không thể xin đường dẫn tải ZIP thẳng.');
+    }
+
+    const urlData = urlJson.data;
+    if (typeof onProgress === 'function') {
+      onProgress({ stage: 'direct_put_zip', filename: zipFile.name });
+    }
+    const putRes = await f(urlData.signed_url, {
+      method: 'PUT',
+      headers: { 'Content-Type': zipFile.type || 'application/zip' },
+      body: zipFile,
+    });
+    if (!putRes || !putRes.ok) {
+      throw new Error(`Tải tệp ZIP lên Supabase Storage thất bại (HTTP ${putRes ? putRes.status : 'unknown'}).`);
+    }
+
+    if (typeof onProgress === 'function') {
+      onProgress({ stage: 'unpacking_zip', filename: zipFile.name });
+    }
+    const unpackRes = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-zip`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: zipFile.name,
+        sha256,
+        storage_uri: urlData.storage_uri,
+        folder_id: cleanFolderId,
+        category_hint: categoryHint || 'auto',
+        auto_extract: Boolean(autoExtract),
+      }),
+    });
+    const unpackJson = await unpackRes.json();
+    if (!unpackRes.ok || !unpackJson || !unpackJson.success) {
+      throw new Error((unpackJson && unpackJson.error && unpackJson.error.message) || 'Giải nén và xử lý tệp ZIP thất bại.');
+    }
+    return unpackJson;
+  }
+
   return {
     computeFileSha256Hex,
     getUploadConfig,
     normalizeFolderId,
     uploadFiles,
+    uploadZipArchive,
   };
 });

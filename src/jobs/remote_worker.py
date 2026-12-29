@@ -18,7 +18,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Callable, Dict, Optional, Tuple
+import uuid
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.services.storage import MAX_FILE_SIZE_BYTES
 
@@ -328,4 +329,229 @@ def process_and_callback_async(
         return t
 
     _run()
+    return None
+
+
+def dispatch_extraction_batch(
+    jobs: List[Dict[str, Any]],
+    *,
+    worker_url: Optional[str] = None,
+    secret: Optional[str] = None,
+    timeout: int = DISPATCH_TIMEOUT_SECONDS,
+) -> Dict[str, Any]:
+    """POST an HMAC-signed batch of jobs to `/api/v1/worker/extract-batch` (falls back to single `/extract` on 404/405)."""
+    if not jobs:
+        return {"accepted": True, "mode": "empty", "dispatched": 0}
+
+    url_base = (worker_url if worker_url is not None else get_ai_worker_url()).strip().rstrip("/")
+    hmac_secret = secret if secret is not None else get_ai_worker_secret()
+    if not url_base or not hmac_secret:
+        raise RemoteWorkerError("Chưa cấu hình AI_WORKER_URL hoặc AI_WORKER_SECRET.")
+
+    batch_id = f"bat_{uuid.uuid4().hex[:10]}"
+    payload = {
+        "batch_id": batch_id,
+        "jobs": jobs,
+    }
+    raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    sig_headers = sign_payload(raw_body, hmac_secret)
+    headers = {
+        "Content-Type": "application/json",
+        **sig_headers,
+    }
+    endpoint = f"{url_base}/api/v1/worker/extract-batch"
+    req = urllib.request.Request(endpoint, data=raw_body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status_code = int(getattr(resp, "status", None) or resp.getcode() or 0)
+            body = resp.read(65536) or b"{}"
+            if status_code not in (200, 202):
+                raise RemoteWorkerError(f"AI Worker batch từ chối job với HTTP {status_code}.")
+            try:
+                parsed = json.loads(body.decode("utf-8"))
+            except Exception:
+                parsed = {"accepted": True}
+            parsed.setdefault("mode", "batch")
+            parsed.setdefault("batch_id", batch_id)
+            parsed.setdefault("dispatched", len(jobs))
+            return parsed
+    except urllib.error.HTTPError as exc:
+        if exc.code in (404, 405):
+            logger.info("Remote worker lacks /extract-batch (HTTP %d); falling back to single dispatch.", exc.code)
+            dispatched_ids: List[str] = []
+            failed_items: Dict[str, str] = {}
+            for job_item in jobs:
+                jid = str(job_item["job_id"])
+                try:
+                    dispatch_extraction_job(
+                        job_id=jid,
+                        workspace_id=str(job_item["workspace_id"]),
+                        document_id=str(job_item["document_id"]),
+                        filename=str(job_item["filename"]),
+                        file_download_url=str(job_item["file_download_url"]),
+                        callback_url=str(job_item["callback_url"]),
+                        enable_cloud_ai=bool(job_item.get("enable_cloud_ai", False)),
+                        timeout=timeout,
+                    )
+                    dispatched_ids.append(jid)
+                except Exception as item_exc:
+                    failed_items[jid] = sanitize_worker_error(str(item_exc))
+            if not dispatched_ids:
+                first_err = next(iter(failed_items.values()), "Single dispatch fallback failed.")
+                raise RemoteWorkerError(f"AI Worker fallback thất bại toàn bộ batch: {first_err}") from exc
+            return {
+                "accepted": True,
+                "mode": "single_fallback",
+                "batch_id": batch_id,
+                "dispatched": len(dispatched_ids),
+                "dispatched_ids": dispatched_ids,
+                "failed_items": failed_items,
+            }
+        raise RemoteWorkerError(f"AI Worker batch trả lỗi HTTP {exc.code}.") from exc
+    except urllib.error.URLError as exc:
+        raise RemoteWorkerError(f"Không thể kết nối AI Worker batch: {exc.reason}") from exc
+
+
+def process_batch_and_callback_async(
+    batch_payload: Dict[str, Any],
+    *,
+    secret: str,
+    batch_extractor_fn: Optional[Callable[[List[Dict[str, Any]]], List[Dict[str, Any]]]] = None,
+    extractor_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    download_fn: Optional[Callable[[str], bytes]] = None,
+    callback_fn: Optional[Callable[[str, Dict[str, Any], str], Any]] = None,
+    background: bool = True,
+) -> Optional[threading.Thread]:
+    """Download each item, run ONE batched GPU extraction call when available, and emit per-job HMAC callbacks."""
+    batch_id = str(batch_payload.get("batch_id") or f"bat_{uuid.uuid4().hex[:8]}")
+    jobs_list = list(batch_payload.get("jobs") or [])
+
+    dl = download_fn or download_signed_file
+    ext_fn = extractor_fn or extract_document_stateless
+    cb_fn = callback_fn or send_signed_callback
+
+    def _safe_cb(cb_url: str, body: Dict[str, Any], job_id: str) -> None:
+        try:
+            cb_fn(cb_url, body, secret)
+        except Exception:
+            logger.exception("Failed sending batch callback for job %s (batch=%s)", job_id, batch_id)
+
+    def _run_batch() -> None:
+        ready_items: List[Dict[str, Any]] = []
+        for item in jobs_list:
+            job_id = str(item.get("job_id") or "")
+            ws_id = str(item.get("workspace_id") or "")
+            doc_id = str(item.get("document_id") or "")
+            filename = str(item.get("filename") or "document")
+            dl_url = str(item.get("file_download_url") or "")
+            cb_url = str(item.get("callback_url") or "")
+            enable_cloud_ai = bool(item.get("enable_cloud_ai", False))
+            try:
+                file_bytes = dl(dl_url)
+                ready_items.append({
+                    "job_id": job_id,
+                    "workspace_id": ws_id,
+                    "document_id": doc_id,
+                    "filename": filename,
+                    "callback_url": cb_url,
+                    "file_bytes": file_bytes,
+                    "enable_cloud_ai": enable_cloud_ai,
+                })
+            except Exception as exc:
+                _safe_cb(cb_url, {
+                    "job_id": job_id,
+                    "workspace_id": ws_id,
+                    "document_id": doc_id,
+                    "status": "failed",
+                    "error_message": sanitize_worker_error(str(exc)),
+                }, job_id)
+
+        if not ready_items:
+            return
+
+        if batch_extractor_fn is not None:
+            try:
+                outcomes = batch_extractor_fn(ready_items)
+            except Exception as exc:
+                err_msg = sanitize_worker_error(str(exc))
+                for it in ready_items:
+                    _safe_cb(it["callback_url"], {
+                        "job_id": it["job_id"],
+                        "workspace_id": it["workspace_id"],
+                        "document_id": it["document_id"],
+                        "status": "failed",
+                        "error_message": err_msg,
+                    }, it["job_id"])
+                return
+
+            outcomes_list = outcomes if isinstance(outcomes, list) else []
+            for idx, it in enumerate(ready_items):
+                if idx >= len(outcomes_list):
+                    _safe_cb(it["callback_url"], {
+                        "job_id": it["job_id"],
+                        "workspace_id": it["workspace_id"],
+                        "document_id": it["document_id"],
+                        "status": "failed",
+                        "error_message": "Worker batch trả thiếu kết quả cho chứng từ.",
+                    }, it["job_id"])
+                    continue
+                outcome = outcomes_list[idx]
+                if not isinstance(outcome, dict):
+                    _safe_cb(it["callback_url"], {
+                        "job_id": it["job_id"],
+                        "workspace_id": it["workspace_id"],
+                        "document_id": it["document_id"],
+                        "status": "failed",
+                        "error_message": "Worker batch trả kết quả rỗng hoặc không hợp lệ.",
+                    }, it["job_id"])
+                elif outcome.get("error"):
+                    _safe_cb(it["callback_url"], {
+                        "job_id": it["job_id"],
+                        "workspace_id": it["workspace_id"],
+                        "document_id": it["document_id"],
+                        "status": "failed",
+                        "error_message": sanitize_worker_error(outcome.get("error")),
+                    }, it["job_id"])
+                else:
+                    _safe_cb(it["callback_url"], {
+                        "job_id": it["job_id"],
+                        "workspace_id": it["workspace_id"],
+                        "document_id": it["document_id"],
+                        "status": "done",
+                        "doc_type": outcome.get("doc_type") or "invoice_image",
+                        "page_count": int(outcome.get("page_count") or 1),
+                        "extraction": outcome.get("extraction") or {},
+                        "line_items": outcome.get("line_items") or [],
+                    }, it["job_id"])
+            return
+
+        # Sequential fallback inside worker if no batch_extractor_fn is provided
+        for it in ready_items:
+            try:
+                res = ext_fn(it["filename"], it["file_bytes"], enable_cloud_ai=it["enable_cloud_ai"])
+                _safe_cb(it["callback_url"], {
+                    "job_id": it["job_id"],
+                    "workspace_id": it["workspace_id"],
+                    "document_id": it["document_id"],
+                    "status": "done",
+                    "doc_type": res.get("doc_type") or "invoice_image",
+                    "page_count": int(res.get("page_count") or 1),
+                    "extraction": res.get("extraction") or {},
+                    "line_items": res.get("line_items") or [],
+                }, it["job_id"])
+            except Exception as exc:
+                _safe_cb(it["callback_url"], {
+                    "job_id": it["job_id"],
+                    "workspace_id": it["workspace_id"],
+                    "document_id": it["document_id"],
+                    "status": "failed",
+                    "error_message": sanitize_worker_error(str(exc)),
+                }, it["job_id"])
+
+    if background:
+        t = threading.Thread(target=_run_batch, daemon=True, name=f"hf-worker-batch-{batch_id}")
+        t.start()
+        return t
+
+    _run_batch()
     return None

@@ -54,30 +54,51 @@ class DocumentClassifier:
         "hinh thuc thanh toan",
         "thành tiền",
         "đơn giá",
+        "tax code",
+        "invoice no",
+        "vat amount",
+        "grand total",
     )
 
     @classmethod
-    def score_invoice_signals(cls, text: str) -> int:
+    def _score_invoice_parts(cls, text: str) -> Tuple[int, int]:
         low = (text or "").lower()
-        score = 0
-        for sig in cls.STRONG_INVOICE_SIGNALS:
-            if sig in low:
-                score += 2
-        for sig in cls.SUPPORTING_INVOICE_SIGNALS:
-            if sig in low:
-                score += 1
-        return score
+        strong_hits = sum(1 for sig in cls.STRONG_INVOICE_SIGNALS if sig in low)
+        supporting_hits = sum(1 for sig in cls.SUPPORTING_INVOICE_SIGNALS if sig in low)
+        return strong_hits, supporting_hits
+
+    @classmethod
+    def score_invoice_signals(cls, text: str) -> int:
+        strong_hits, supporting_hits = cls._score_invoice_parts(text)
+        return strong_hits * 2 + supporting_hits
+
+    NON_INVOICE_DOC_MARKERS = (
+        "quotation",
+        "quote",
+        "báo giá",
+        "bao gia",
+        "proforma",
+        "proposal",
+        "purchase order",
+        "đơn đặt hàng",
+        "don dat hang",
+        "estimate",
+        "hợp đồng",
+        "hop dong",
+    )
 
     @classmethod
     def classify_pdf_text_domain(cls, text: str, filename: str = "") -> str:
         """
         Content-Aware Document Gate for digital PDFs:
-        - Clear invoice signals (score >= 3) -> invoice_pdf_digital
+        - Strong invoice signals + supporting fields -> invoice_pdf_digital
         - Matches 5 enterprise categories -> enterprise_pdf
-        - General non-invoice text (JD, policy, report) -> pdf_knowledge
+        - General non-invoice text (JD, policy, report, quotation without strong invoice header) -> pdf_knowledge
         """
-        inv_score = cls.score_invoice_signals(text)
-        if inv_score >= 3:
+        low = (text or "").lower()
+        strong_hits, supporting_hits = cls._score_invoice_parts(low)
+        inv_score = strong_hits * 2 + supporting_hits
+        if (strong_hits >= 1 and inv_score >= 3) or ("invoice no" in low and supporting_hits >= 3):
             return "invoice_pdf_digital"
 
         try:
@@ -88,7 +109,13 @@ class DocumentClassifier:
         except Exception:
             pass
 
-        if inv_score >= 2:
+        if strong_hits >= 1:
+            return "invoice_pdf_digital"
+
+        has_non_invoice_marker = any(m in low for m in cls.NON_INVOICE_DOC_MARKERS) or any(
+            m in (filename or "").lower() for m in cls.NON_INVOICE_DOC_MARKERS
+        )
+        if inv_score >= 2 and not has_non_invoice_marker:
             return "invoice_pdf_digital"
 
         return "pdf_knowledge"

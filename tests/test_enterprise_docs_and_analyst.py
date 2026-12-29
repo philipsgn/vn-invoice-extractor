@@ -216,7 +216,7 @@ def test_xml_orchestrator_and_master_detail_api_with_tenant_isolation():
     )
 
     # Run PipelineOrchestrator directly without racing the background job worker thread
-    PipelineOrchestrator.run_pipeline_for_job("job_sync_xml_test", doc_row["id"])
+    PipelineOrchestrator.run_pipeline_for_job("job_sync_xml_test", doc_row["id"], workspace_id=ws_id)
 
     headers = {"X-User-Id": user_id}
     resp = app_client.get(f"/api/v1/workspaces/{ws_id}/documents", headers=headers)
@@ -289,7 +289,7 @@ def test_nonfinancial_docx_stays_knowledge_text_through_pipeline_and_rag():
         file_bytes=payload.getvalue(),
         doc_type="docx_knowledge",
     )
-    PipelineOrchestrator.run_pipeline_for_job("job_knowledge_regression", doc["id"])
+    PipelineOrchestrator.run_pipeline_for_job("job_knowledge_regression", doc["id"], workspace_id=ws["id"])
 
     with get_db_cursor(commit=False) as cur:
         cur.execute("SELECT status FROM documents WHERE id = ?", (doc["id"],))
@@ -425,7 +425,7 @@ def test_document_category_tag_override_api_and_tenant_isolation():
         file_bytes=SAMPLE_TT78_XML,
         doc_type="invoice_xml_hddt",
     )
-    PipelineOrchestrator.run_pipeline_for_job("job_tag_sync", doc["id"])
+    PipelineOrchestrator.run_pipeline_for_job("job_tag_sync", doc["id"], workspace_id=ws1["id"])
 
     resp = client.patch(
         f"/api/v1/workspaces/{ws1['id']}/documents/{doc['id']}/category",
@@ -618,7 +618,7 @@ def test_pdf_content_gate_routes_non_invoice_jd_to_pdf_knowledge_and_keeps_invoi
         file_bytes=jd_bytes,
         doc_type="invoice_pdf_digital",
     )
-    PipelineOrchestrator.run_pipeline_for_job("job_pdf_knowledge", doc["id"])
+    PipelineOrchestrator.run_pipeline_for_job("job_pdf_knowledge", doc["id"], workspace_id=ws["id"])
 
     with get_db_cursor(commit=False) as cur:
         cur.execute("SELECT doc_type, status FROM documents WHERE id = ?", (doc["id"],))

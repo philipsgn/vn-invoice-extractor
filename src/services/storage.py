@@ -184,7 +184,7 @@ class StorageService:
             stripped = file_bytes.lstrip(b"\xef\xbb\xbf \t\r\n")
             if not stripped.startswith(b"<"):
                 raise StorageError("Tệp giả mạo phần mở rộng: nội dung không phải định dạng XML chuẩn.")
-            if b"<!ENTITY" in file_bytes[:4096].upper() or b"<!DOCTYPE" in file_bytes[:4096].upper():
+            if re.search(rb"<!(?:ENTITY|DOCTYPE)\b", file_bytes, re.IGNORECASE):
                 raise StorageError("Từ chối tệp XML chứa khai báo DTD/ENTITY không an toàn (XXE defense).")
         elif ext == "xls":
             if not (file_bytes.startswith(b"\xd0\xcf\x11\xe0") or file_bytes.startswith(b"\x09\x08\x00\x00")):
@@ -234,12 +234,13 @@ class StorageService:
         return mapping.get(clean_ext, f"application/{clean_ext or 'octet-stream'}")
 
     @classmethod
-    def build_object_path(cls, workspace_id: str, sha256: str, ext: str) -> str:
+    def build_object_path(cls, workspace_id: str, sha256: str, ext: str, *, allow_zip: bool = False) -> str:
         """Build tenant-isolated CAS object key `<ws_id>/<sha256[:2]>/<sha256>.<ext>`."""
         ws = _validate_safe_segment(workspace_id, "workspace_id")
         clean_sha = cls.validate_sha256_hex(sha256)
         clean_ext = _validate_safe_segment(ext.lower().lstrip("."), "ext").lower()
-        if clean_ext not in ALLOWED_EXTENSIONS:
+        allowed = ALLOWED_EXTENSIONS | ({"zip"} if allow_zip else set())
+        if clean_ext not in allowed:
             raise StorageError(f"Định dạng tệp '.{clean_ext}' không được hỗ trợ.")
         return f"{ws}/{clean_sha[:2]}/{clean_sha}.{clean_ext}"
 
@@ -364,13 +365,16 @@ class StorageService:
         filename: str,
         sha256: str,
         size_bytes: int,
+        *,
+        allow_zip: bool = False,
     ) -> Dict[str, Any]:
         """Generate a one-shot presigned PUT upload URL scoped to `<workspace_id>/<sha256[:2]>/<sha256>.<ext>`."""
         clean_filename = cls.sanitize_filename(filename)
         if "." not in clean_filename:
             raise StorageError("Tên tệp thiếu phần mở rộng hợp lệ.")
         ext = clean_filename.rsplit(".", 1)[-1].lower().strip()
-        if ext not in ALLOWED_EXTENSIONS:
+        allowed = ALLOWED_EXTENSIONS | ({"zip"} if allow_zip else set())
+        if ext not in allowed:
             raise StorageError(
                 f"Định dạng tệp '.{ext}' không được hỗ trợ. Chỉ hỗ trợ: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
             )
@@ -386,7 +390,7 @@ class StorageService:
 
         clean_sha = cls.validate_sha256_hex(sha256)
         bucket = get_supabase_bucket()
-        object_path = cls.build_object_path(workspace_id, clean_sha, ext)
+        object_path = cls.build_object_path(workspace_id, clean_sha, ext, allow_zip=allow_zip)
         storage_uri = cls.build_supabase_uri(bucket, object_path)
 
         api_path = f"/object/upload/sign/{urllib.parse.quote(bucket, safe='')}/{urllib.parse.quote(object_path, safe='/')}"

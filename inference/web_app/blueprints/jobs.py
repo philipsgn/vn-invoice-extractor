@@ -5,7 +5,7 @@ Never returns early 404 for existing jobs.
 """
 import json
 import uuid
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 from src.database import get_db_cursor
 from src.jobs.queue import PersistentJobQueue
 from src.jobs.remote_worker import (
@@ -16,6 +16,7 @@ from src.jobs.remote_worker import (
     verify_signature,
 )
 from src.pipeline.orchestrator import PipelineOrchestrator
+from src.services.workspace_service import WorkspaceError, WorkspaceService
 
 jobs_bp = Blueprint("jobs_bp", __name__)
 
@@ -30,10 +31,19 @@ def _cb_err(code: str, message: str, status: int):
 
 @jobs_bp.route("/api/v1/jobs/<job_id>", methods=["GET"])
 def get_job(job_id):
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": "Chưa xác thực phiên đăng nhập."}}), 401
+
     queue = PersistentJobQueue()
     job = queue.get_job(job_id)
     if not job:
         return jsonify({"success": False, "data": None, "error": {"code": "NOT_FOUND", "message": "Không tìm thấy job."}}), 404
+
+    try:
+        WorkspaceService.enforce_access(job["workspace_id"], user_id, "viewer")
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}}), 403
         
     return jsonify({
         "success": True,
@@ -132,6 +142,19 @@ def receive_worker_callback(job_id):
                     UPDATE documents SET status = 'extracted', updated_at = CURRENT_TIMESTAMP
                     WHERE id = ? AND workspace_id = ? AND status = 'processing'
                 """, (job["document_id"], job["workspace_id"]))
+        except PermissionError as pe:
+            if "DOCUMENT_LOCKED" in str(pe):
+                err_msg = sanitize_worker_error(str(pe))
+                with get_db_cursor(commit=True) as cur:
+                    cur.execute("""
+                        UPDATE jobs
+                        SET status = 'failed', stage = 'document_locked',
+                            error_message = ?, completed_at = CURRENT_TIMESTAMP
+                        WHERE id = ? AND status NOT IN ('done', 'failed')
+                    """, (err_msg, job_id))
+                return _cb_err("DOCUMENT_LOCKED", err_msg, 409)
+            current_app.logger.exception("Permission error persisting remote callback for job %s", job_id)
+            return _cb_err("CALLBACK_PERSIST_FAILED", "Không thể lưu kết quả trích xuất từ AI Worker.", 500)
         except Exception:
             current_app.logger.exception("Failed persisting remote callback for job %s", job_id)
             return _cb_err("CALLBACK_PERSIST_FAILED", "Không thể lưu kết quả trích xuất từ AI Worker.", 500)

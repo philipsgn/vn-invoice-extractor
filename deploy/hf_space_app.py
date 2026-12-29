@@ -65,6 +65,7 @@ from src.jobs.remote_worker import (
     HMAC_TIMESTAMP_HEADER,
     get_ai_worker_secret,
     process_and_callback_async,
+    process_batch_and_callback_async,
     sanitize_worker_error,
     verify_signature,
 )
@@ -85,12 +86,18 @@ _pipeline_impl = flask_module.run_full_pipeline
 _worker_dispatch_lock = threading.Lock()
 
 
-def _execute_pipeline(image_bytes: bytes, filename: str, enable_cloud_ai: bool = False) -> dict[str, Any]:
+def _execute_pipeline(
+    image_bytes: bytes,
+    filename: str,
+    log: Any = None,
+    met: Any = None,
+    enable_cloud_ai: bool = False,
+) -> dict[str, Any]:
     return _pipeline_impl(
         image_bytes=image_bytes,
         filename=filename,
-        log=flask_module.logger,
-        met=flask_module.metrics,
+        log=log if log is not None else flask_module.logger,
+        met=met if met is not None else flask_module.metrics,
         enable_cloud_ai=enable_cloud_ai,
     )
 
@@ -98,7 +105,34 @@ def _execute_pipeline(image_bytes: bytes, filename: str, enable_cloud_ai: bool =
 @spaces.GPU(duration=60)
 def _flask_zero_gpu_pipeline(image_bytes: bytes, filename: str, enable_cloud_ai: bool = False) -> dict[str, Any]:
     """Run Flask extraction requests inside a scheduled ZeroGPU allocation."""
-    return _execute_pipeline(image_bytes, filename, enable_cloud_ai)
+    return _execute_pipeline(image_bytes, filename, flask_module.logger, flask_module.metrics, enable_cloud_ai=enable_cloud_ai)
+
+
+@spaces.GPU(duration=120)
+def _flask_zero_gpu_batch_pipeline(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Run multiple extractions sequentially inside ONE ZeroGPU allocation to cut cold-start overhead."""
+    from src.pipeline.orchestrator import PipelineOrchestrator
+
+    outcomes: list[dict[str, Any]] = []
+    for it in items:
+        try:
+            res = PipelineOrchestrator.extract_stateless_bytes(
+                it["filename"],
+                it["file_bytes"],
+                enable_cloud_ai=bool(it.get("enable_cloud_ai", False)),
+                pipeline_fn=_execute_pipeline,
+            )
+            outcomes.append(res)
+        except Exception as exc:
+            outcomes.append({"error": sanitize_worker_error(str(exc))})
+    return outcomes
+
+
+def _flask_batch_pipeline_adapter(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if _image_runtime_error:
+        raise RuntimeError(f"IMAGE_RUNTIME_NOT_READY: {_image_runtime_error}")
+    with _worker_dispatch_lock:
+        return _flask_zero_gpu_batch_pipeline(items)
 
 
 def _flask_pipeline_adapter(
@@ -200,6 +234,66 @@ async def worker_extract(request: Request):
     process_and_callback_async(payload, secret=secret, background=True)
     return JSONResponse(
         {"success": True, "accepted": True, "job_id": payload["job_id"]},
+        status_code=202,
+    )
+
+
+@host.post("/api/v1/worker/extract-batch")
+async def worker_extract_batch(request: Request):
+    """Accept HMAC-signed batch of extraction jobs (<= 20) and process inside one ZeroGPU slot."""
+    secret = get_ai_worker_secret()
+    if not secret:
+        return JSONResponse(
+            {"success": False, "error": {"code": "WORKER_SECRET_NOT_CONFIGURED"}},
+            status_code=503,
+        )
+
+    raw_body = await request.body()
+    ok, reason = verify_signature(
+        raw_body,
+        request.headers.get(HMAC_TIMESTAMP_HEADER),
+        request.headers.get(HMAC_SIGNATURE_HEADER),
+        secret,
+    )
+    if not ok:
+        return JSONResponse(
+            {"success": False, "error": {"code": "INVALID_SIGNATURE", "reason": reason}},
+            status_code=401,
+        )
+
+    import json as _json
+    try:
+        payload = _json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        return JSONResponse({"success": False, "error": {"code": "INVALID_JSON"}}, status_code=400)
+
+    jobs_list = payload.get("jobs") if isinstance(payload, dict) else None
+    if not isinstance(jobs_list, list) or not jobs_list or len(jobs_list) > 20:
+        return JSONResponse(
+            {"success": False, "error": {"code": "INVALID_BATCH_SIZE", "message": "jobs phải chứa từ 1 đến 20 phần tử."}},
+            status_code=400,
+        )
+
+    required_fields = ("job_id", "workspace_id", "document_id", "filename", "file_download_url", "callback_url")
+    for item in jobs_list:
+        if not isinstance(item, dict) or any(not item.get(k) for k in required_fields):
+            return JSONResponse({"success": False, "error": {"code": "MISSING_REQUIRED_FIELDS"}}, status_code=400)
+        if _image_runtime_error and Path(str(item["filename"])).suffix.lower() in {
+            ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".pdf"
+        }:
+            return JSONResponse(
+                {"success": False, "error": {"code": "IMAGE_RUNTIME_NOT_READY", "message": _image_runtime_error}},
+                status_code=503,
+            )
+
+    process_batch_and_callback_async(
+        payload,
+        secret=secret,
+        batch_extractor_fn=_flask_batch_pipeline_adapter,
+        background=True,
+    )
+    return JSONResponse(
+        {"success": True, "accepted": True, "batch_id": payload.get("batch_id"), "count": len(jobs_list)},
         status_code=202,
     )
 
