@@ -425,6 +425,7 @@
     <header class="masthead">
         <a href="https://philipsgn.github.io/vn-invoice-extractor/" class="brand" target="_blank" rel="noopener">VNExtract</a>
         <nav class="masthead-nav" aria-label="Liên kết nền tảng">
+            <a href="/quick-scan">← Quét nhanh</a>
             <a href="https://philipsgn.github.io/vn-invoice-extractor/" target="_blank" rel="noopener">Giới thiệu dự án ↗</a>
             <a href="/register">Đăng ký mã mời</a>
         </nav>
@@ -460,6 +461,12 @@
                     <h1 class="auth-title">Đăng nhập tài khoản</h1>
                     <p class="auth-subtitle" id="loginSubtitle">Bắt đầu không gian làm việc Personal của bạn</p>
                 </div>
+
+                {% if has_pending_guest_scans %}
+                <div id="guestPendingBanner" style="margin-bottom:14px; padding:10px 14px; border-radius:10px; background:var(--green-soft); border:1px solid rgba(8,127,112,0.28); font-size:0.82rem; color:var(--ink); line-height:1.5;">
+                    Bạn đang có <strong>chứng từ quét nhanh</strong> chưa lưu. Sau khi đăng nhập, bạn có thể chọn Workspace để chuyển toàn bộ kết quả.
+                </div>
+                {% endif %}
 
                 <div class="segmented-toggle" role="tablist" aria-label="Chọn loại tài khoản">
                     <button type="button" class="seg-btn active" id="modePersonalBtn" data-mode="personal" role="tab" aria-selected="true">
@@ -530,7 +537,17 @@
 </div>
 
 <script>
-const NEXT_URL = {{ next_url | tojson }};
+function safeLocalNext(raw) {
+    if (typeof raw !== "string") return "/workspaces";
+    const s = raw.trim();
+    if (!s || !s.startsWith("/") || s.startsWith("//") || s.includes("\\")) return "/workspaces";
+    for (let i = 0; i < s.length; i++) {
+        const code = s.charCodeAt(i);
+        if (code < 32 || code === 127) return "/workspaces";
+    }
+    return s;
+}
+const NEXT_URL = safeLocalNext({{ next_url | tojson }});
 let selectedMode = "personal";
 
 const MODE_COPY = {
@@ -628,6 +645,10 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
             errorBox.style.display = "flex";
             btn.disabled = false;
             btn.innerHTML = "<span>Đăng nhập an toàn</span>";
+            return;
+        }
+        if (data.has_pending_guest_scans && (!NEXT_URL || NEXT_URL === "/workspaces" || NEXT_URL === "/")) {
+            window.location.href = "/quick-scan?claim=1";
             return;
         }
         window.location.href = NEXT_URL || "/workspaces";

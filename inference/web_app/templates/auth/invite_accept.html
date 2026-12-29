@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#F7F6F2">
+  <title>Tham gia Workspace · VNExtract</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #F7F6F2;
+      --glass: rgba(255, 255, 255, 0.88);
+      --ink: #20241F;
+      --muted: #5F665E;
+      --line: rgba(217, 220, 212, 0.9);
+      --green: #087F70;
+      --green-dark: #075F55;
+      --green-soft: rgba(8, 127, 112, 0.1);
+      --danger-bg: #FEF2F2;
+      --danger-border: #FECACA;
+      --danger-text: #B91C1C;
+      --success-bg: #ECFDF5;
+      --success-border: #A7F3D0;
+      --success-text: #065F46;
+      --sans: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100vh;
+      width: 100%;
+      overflow-x: clip;
+      background:
+        radial-gradient(840px 400px at 15% 10%, rgba(8, 127, 112, 0.08), transparent 60%),
+        var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+    }
+    .inv-header {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 18px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+    }
+    .inv-brand {
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      text-decoration: none;
+      color: var(--ink);
+    }
+    .inv-link {
+      font-size: 0.84rem;
+      color: var(--muted);
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .inv-link:hover { color: var(--ink); }
+    .inv-main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 16px;
+    }
+    .inv-card {
+      width: 100%;
+      max-width: 460px;
+      padding: 32px 28px;
+      background: var(--glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: 0 12px 34px rgba(32, 36, 31, 0.06);
+      text-align: center;
+    }
+    .inv-icon {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 16px;
+      border-radius: 14px;
+      background: var(--green-soft);
+      color: var(--green);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .inv-title {
+      margin: 0 0 8px;
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .inv-desc {
+      margin: 0 0 22px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .inv-alert {
+      display: none;
+      margin-bottom: 16px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 0.83rem;
+      text-align: left;
+      line-height: 1.5;
+    }
+    .inv-alert.is-error { background: var(--danger-bg); border: 1px solid var(--danger-border); color: var(--danger-text); }
+    .inv-alert.is-success { background: var(--success-bg); border: 1px solid var(--success-border); color: var(--success-text); }
+    .inv-btn {
+      width: 100%;
+      height: 44px;
+      border-radius: 11px;
+      border: 1px solid var(--green);
+      background: var(--green);
+      color: #FFFFFF;
+      font-family: var(--sans);
+      font-size: 0.92rem;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .inv-btn:hover { background: var(--green-dark); }
+    .inv-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .inv-btn-ghost {
+      margin-top: 10px;
+      background: transparent;
+      border-color: var(--line);
+      color: var(--ink);
+    }
+    .inv-btn-ghost:hover { background: rgba(255, 255, 255, 0.7); }
+    @media (max-width: 480px) {
+      .inv-card { padding: 26px 20px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="inv-header">
+    <a href="/" class="inv-brand">VNExtract</a>
+    <a href="/quick-scan" class="inv-link">← Quét nhanh</a>
+  </header>
+
+  <main class="inv-main">
+    <section class="inv-card" aria-label="Lời mời tham gia Workspace">
+      <div class="inv-icon" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+          <circle cx="8.5" cy="7" r="4"></circle>
+          <line x1="20" y1="8" x2="20" y2="14"></line>
+          <line x1="23" y1="11" x2="17" y2="11"></line>
+        </svg>
+      </div>
+
+      {% if not token_valid_shape %}
+        <h1 class="inv-title">Liên kết mời không hợp lệ</h1>
+        <p class="inv-desc">Vui lòng kiểm tra lại đường dẫn mời từ Kế toán trưởng hoặc Quản trị viên Workspace của bạn.</p>
+        <a href="/workspaces" class="inv-btn">Về danh sách Workspace</a>
+      {% elif not is_authenticated %}
+        <h1 class="inv-title">Bạn có lời mời tham gia Workspace</h1>
+        <p class="inv-desc">
+          Vui lòng đăng nhập để xác nhận vai trò và tham gia không gian làm việc.
+          Thông tin nội bộ chỉ hiển thị sau khi xác thực.
+        </p>
+        <a href="/login?next={{ next_url | urlencode }}" class="inv-btn">Đăng nhập để tham gia</a>
+        <a href="/quick-scan" class="inv-btn inv-btn-ghost">Dùng thử quét nhanh trước</a>
+      {% else %}
+        <h1 class="inv-title">Xác nhận tham gia Workspace</h1>
+        <p class="inv-desc">Nhấn nút bên dưới để chấp nhận liên kết mời và tham gia với vai trò đã được cấp sẵn.</p>
+        <div id="inv-alert" class="inv-alert" role="status" aria-live="polite"></div>
+        <button type="button" id="inv-accept-btn" class="inv-btn">Chấp nhận &amp; Tham gia Workspace</button>
+        <a href="/workspaces" class="inv-btn inv-btn-ghost">Về danh sách Workspace</a>
+      {% endif %}
+    </section>
+  </main>
+
+  {% if token_valid_shape and is_authenticated %}
+  <script>
+    (function () {
+      const btn = document.getElementById('inv-accept-btn');
+      const alertBox = document.getElementById('inv-alert');
+      const rawToken = {{ raw_token | tojson }};
+      if (!btn) return;
+
+      function showAlert(kind, msg) {
+        alertBox.className = 'inv-alert ' + (kind === 'success' ? 'is-success' : 'is-error');
+        alertBox.textContent = msg;
+        alertBox.style.display = 'block';
+      }
+
+      btn.addEventListener('click', async function () {
+        btn.disabled = true;
+        btn.textContent = 'Đang xác nhận lời mời...';
+        try {
+          const res = await fetch(`/api/v1/invites/${encodeURIComponent(rawToken)}/accept`, {
+            method: 'POST',
+            credentials: 'same-origin',
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json.success) {
+            const errMsg = (json.error && json.error.message) || 'Không thể chấp nhận liên kết mời.';
+            const reqId = json.request_id ? ` (Mã: ${json.request_id})` : '';
+            showAlert('error', errMsg + reqId);
+            btn.disabled = false;
+            btn.textContent = 'Chấp nhận & Tham gia Workspace';
+            return;
+          }
+          const wsId = json.data && json.data.workspace_id;
+          showAlert('success', 'Đã tham gia Workspace thành công! Đang chuyển hướng...');
+          setTimeout(() => {
+            window.location.href = wsId ? `/workspaces/${encodeURIComponent(wsId)}/explorer` : '/workspaces';
+          }, 500);
+        } catch (_) {
+          showAlert('error', 'Lỗi kết nối máy chủ. Vui lòng thử lại.');
+          btn.disabled = false;
+          btn.textContent = 'Chấp nhận & Tham gia Workspace';
+        }
+      });
+    })();
+  </script>
+  {% endif %}
+</body>
+</html>

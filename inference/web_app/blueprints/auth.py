@@ -35,6 +35,21 @@ COOKIE_MAX_AGE = 7 * 24 * 3600  # 7 days
 OAUTH_STATE_COOKIE = "vninvoice_oauth_state"
 
 
+def _safe_next_url(raw_next, default: str = "/workspaces") -> str:
+    """Allow only application-local relative paths (reject external origins, //, backslashes, control chars)."""
+    if not isinstance(raw_next, str):
+        return default
+    candidate = raw_next.strip()
+    if not candidate or not candidate.startswith("/") or candidate.startswith("//"):
+        return default
+    if "\\" in candidate or any(ord(ch) < 32 or ord(ch) == 127 for ch in candidate):
+        return default
+    parsed = urllib.parse.urlsplit(candidate)
+    if parsed.scheme or parsed.netloc:
+        return default
+    return candidate
+
+
 def _req_id() -> str:
     return getattr(g, "request_id", None) or f"req_{secrets.token_hex(5)}"
 
@@ -121,9 +136,7 @@ def google_login():
     client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
     client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
     mode = "business" if request.args.get("mode") == "business" else "personal"
-    next_url = request.args.get("next", "/workspaces")
-    if not next_url.startswith("/"):
-        next_url = "/workspaces"
+    next_url = _safe_next_url(request.args.get("next", "/workspaces"))
 
     if not client_id or not client_secret:
         if "application/json" in request.headers.get("Accept", ""):
@@ -216,9 +229,7 @@ def google_callback():
         current_app.logger.exception("Google OAuth callback failed: %s", exc)
         return redirect("/login?error=google_auth_failed")
 
-    next_url = parsed_state.get("next", "/workspaces")
-    if not isinstance(next_url, str) or not next_url.startswith("/"):
-        next_url = "/workspaces"
+    next_url = _safe_next_url(parsed_state.get("next", "/workspaces"))
 
     resp = redirect(next_url)
     resp.delete_cookie(OAUTH_STATE_COOKIE)
@@ -234,11 +245,11 @@ def google_callback():
 
 @auth_bp.route("/login", methods=["GET"])
 def login_page():
-    """Render Login View. If already logged in, redirect to workspaces."""
+    """Render Login View. If already logged in, redirect to validated next URL or workspaces."""
+    next_url = _safe_next_url(request.args.get("next", "/workspaces"))
     if getattr(g, "user_id", None) and g.user_id != "usr_admin_default":
-        return redirect(url_for("workspaces.workspaces_page"))
-    next_url = request.args.get("next", "/workspaces")
-    return render_template("auth/login.html", next_url=next_url)
+        return redirect(next_url or url_for("workspaces_page"))
+    return render_template("auth/login.html", next_url=next_url, has_pending_guest_scans=_has_pending_guest_scans())
 
 @auth_bp.route("/register", methods=["GET"])
 def register_page():

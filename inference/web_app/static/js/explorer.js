@@ -52,13 +52,24 @@ function renderWorkspaceDropdown(workspaces) {
   const container = document.getElementById('workspace-dropdown-menu');
   if (!container) return;
   const folderSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" style="opacity:0.75;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
-  container.innerHTML = workspaces.map(w => `
-    <div class="ws-dropdown-item ${w.id === ExplorerState.currentWorkspaceId ? 'active' : ''}" onclick="switchWorkspace('${w.id}', '${escapeHtml(w.name)}')">
-      <span>${folderSvg}</span>
-      <span style="flex:1;">${escapeHtml(w.name)}</span>
-      <span class="nav-badge">${w.documents_count || 0}</span>
-    </div>
-  `).join('');
+  container.innerHTML = '';
+  (workspaces || []).forEach(w => {
+    const item = document.createElement('div');
+    item.className = `ws-dropdown-item ${w.id === ExplorerState.currentWorkspaceId ? 'active' : ''}`;
+    const iconSpan = document.createElement('span');
+    iconSpan.innerHTML = folderSvg;
+    const nameSpan = document.createElement('span');
+    nameSpan.style.flex = '1';
+    nameSpan.textContent = String(w.name || '');
+    const badgeSpan = document.createElement('span');
+    badgeSpan.className = 'nav-badge';
+    badgeSpan.textContent = String(Number(w.documents_count || 0));
+    item.appendChild(iconSpan);
+    item.appendChild(nameSpan);
+    item.appendChild(badgeSpan);
+    item.addEventListener('click', () => switchWorkspace(String(w.id || ''), String(w.name || '')));
+    container.appendChild(item);
+  });
 }
 
 async function switchWorkspace(wsId, wsName) {
@@ -115,21 +126,38 @@ function renderFolderTree(folders) {
     return;
   }
 
-  container.innerHTML = folders.map(f => `
-    <div class="nav-item ${ExplorerState.currentFolderId === f.id ? 'active' : ''}" 
-         onclick="selectFolder('${f.id}', '${escapeHtml(f.name)}')"
-         ondragover="handleFolderDragOver(event)"
-         ondrop="handleFolderDrop(event, '${f.id}')">
-      <div style="display:flex; align-items:center; gap:8px;">
-        <span>${folderSvg}</span>
-        <span>${escapeHtml(f.name)}</span>
-      </div>
-      <div style="display:flex; align-items:center; gap:4px;">
-        <span class="nav-badge">${f.documents_count || 0}</span>
-        <button class="btn-folder-del" onclick="deleteFolderPrompt(event, '${f.id}', '${escapeHtml(f.name)}')">✕</button>
-      </div>
-    </div>
-  `).join('');
+  container.innerHTML = '';
+  folders.forEach(f => {
+    const row = document.createElement('div');
+    row.className = `nav-item ${ExplorerState.currentFolderId === f.id ? 'active' : ''}`;
+    row.addEventListener('click', () => selectFolder(String(f.id || ''), String(f.name || '')));
+
+    const left = document.createElement('div');
+    left.style.cssText = 'display:flex; align-items:center; gap:8px;';
+    const iconSpan = document.createElement('span');
+    iconSpan.innerHTML = folderSvg;
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = String(f.name || '');
+    left.appendChild(iconSpan);
+    left.appendChild(nameSpan);
+
+    const right = document.createElement('div');
+    right.style.cssText = 'display:flex; align-items:center; gap:4px;';
+    const badge = document.createElement('span');
+    badge.className = 'nav-badge';
+    badge.textContent = String(Number(f.documents_count || 0));
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-folder-del';
+    delBtn.textContent = '✕';
+    delBtn.addEventListener('click', (ev) => deleteFolderPrompt(ev, String(f.id || ''), String(f.name || '')));
+    right.appendChild(badge);
+    right.appendChild(delBtn);
+
+    row.appendChild(left);
+    row.appendChild(right);
+    container.appendChild(row);
+  });
 }
 
 function selectFolder(folderId, folderName) {
@@ -311,83 +339,161 @@ async function uploadFilesToActiveFolder(files) {
     !['all', 'gtgt', 'excel', 'review'].includes(ExplorerState.currentFolderId)
   ) ? ExplorerState.currentFolderId : null;
 
+  const combinedDocs = [];
+  let totalSkipped = 0;
+  let totalFastDone = 0;
   try {
-    let json;
-    if (window.VNExtractUpload && typeof window.VNExtractUpload.uploadFiles === 'function') {
-      json = await window.VNExtractUpload.uploadFiles({
-        workspaceId: ExplorerState.currentWorkspaceId,
-        files,
-        folderId: activeFolderId,
-        autoExtract: true,
-        onProgress: ({ stage, index, total }) => {
-          if (fill) {
-            const pct = Math.min(55, 15 + Math.round(((index + (stage === 'verifying' ? 0.8 : 0.4)) / Math.max(total, 1)) * 40));
-            fill.style.width = `${pct}%`;
-          }
-          if (text && stage === 'direct_put') {
-            text.textContent = `Đang tải thẳng tệp ${index + 1}/${total} lên kho lưu trữ...`;
-          }
-        },
-      });
-    } else {
-      const formData = new FormData();
-      for (let i = 0; i < files.length; i++) {
-        formData.append('files', files[i]);
+    const fileArr = Array.from(files);
+    const zipFiles = fileArr.filter(f => (f.name || '').toLowerCase().endsWith('.zip'));
+    const regularFiles = fileArr.filter(f => !(f.name || '').toLowerCase().endsWith('.zip'));
+
+    if (zipFiles.length > 0) {
+      if (!window.VNExtractUpload || typeof window.VNExtractUpload.uploadZipArchive !== 'function') {
+        throw new Error('Trình tải gói .ZIP chưa sẵn sàng.');
       }
-      if (activeFolderId) {
-        formData.append('folder_id', activeFolderId);
+      for (const zf of zipFiles) {
+        if (text) text.textContent = `Đang giải nén & xử lý gói ${zf.name}...`;
+        const zRes = await window.VNExtractUpload.uploadZipArchive({
+          workspaceId: ExplorerState.currentWorkspaceId,
+          file: zf,
+          folderId: activeFolderId,
+          autoExtract: true,
+        });
+        if (!zRes || !zRes.success) {
+          throw new Error((zRes && zRes.error && zRes.error.message) || `Tải gói ${zf.name} thất bại.`);
+        }
+        if (zRes.data && Array.isArray(zRes.data.documents)) {
+          combinedDocs.push(...zRes.data.documents);
+        }
+        totalSkipped += Number((zRes.data && zRes.data.skipped_count) || 0);
+        totalFastDone += Number((zRes.data && zRes.data.fast_lane_done_count) || 0);
       }
-      const res = await fetch(`/api/v1/workspaces/${ExplorerState.currentWorkspaceId}/documents/upload`, {
-        method: 'POST',
-        body: formData
-      });
-      json = await res.json();
     }
 
-    if (json && json.success) {
-      if (fill) fill.style.width = '60%';
-      if (text) text.textContent = 'Đã xếp hàng tác vụ suy luận...';
-
-      // Poll first job
-      if (json.data.documents.length > 0 && json.data.documents[0].job_id) {
-        await pollJobUntilDone(json.data.documents[0].job_id);
+    if (regularFiles.length > 0) {
+      let regJson;
+      if (window.VNExtractUpload && typeof window.VNExtractUpload.uploadFiles === 'function') {
+        regJson = await window.VNExtractUpload.uploadFiles({
+          workspaceId: ExplorerState.currentWorkspaceId,
+          files: regularFiles,
+          folderId: activeFolderId,
+          autoExtract: true,
+          onProgress: ({ stage, index, total }) => {
+            if (fill) {
+              const pct = Math.min(55, 15 + Math.round(((index + (stage === 'verifying' ? 0.8 : 0.4)) / Math.max(total, 1)) * 40));
+              fill.style.width = `${pct}%`;
+            }
+            if (text && stage === 'direct_put') {
+              text.textContent = `Đang tải thẳng tệp ${index + 1}/${total} lên kho lưu trữ...`;
+            }
+          },
+        });
       } else {
-        if (overlay) overlay.style.display = 'none';
+        const formData = new FormData();
+        for (let i = 0; i < regularFiles.length; i++) {
+          formData.append('files', regularFiles[i]);
+        }
+        if (activeFolderId) {
+          formData.append('folder_id', activeFolderId);
+        }
+        const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(ExplorerState.currentWorkspaceId)}/documents/upload`, {
+          method: 'POST',
+          body: formData
+        });
+        regJson = await res.json();
       }
+      if (!regJson || !regJson.success) {
+        throw new Error((regJson && regJson.error && regJson.error.message) || 'Tải lên thất bại.');
+      }
+      if (regJson.data && Array.isArray(regJson.data.documents)) {
+        combinedDocs.push(...regJson.data.documents);
+      }
+    }
 
-      await loadFolders();
-      await loadDocuments(true);
-    } else {
-      throw new Error(json && json.error ? json.error.message : "Tải lên thất bại.");
+    if (fill) fill.style.width = '60%';
+    if (text) {
+      const parts = [`Đã nhận ${combinedDocs.length} chứng từ`];
+      if (totalFastDone > 0) parts.push(`${totalFastDone} fast-lane xong ngay`);
+      if (totalSkipped > 0) parts.push(`bỏ qua ${totalSkipped}`);
+      text.textContent = parts.join(' · ');
+    }
+
+    const jobIds = [...new Set(combinedDocs.map(d => d && d.job_id).filter(Boolean))];
+    if (jobIds.length > 0) {
+      const results = await Promise.allSettled(jobIds.map(id => pollJobUntilDone(id, { keepOverlayOpen: true })));
+      if (fill) fill.style.width = '100%';
+      if (overlay) overlay.style.display = 'none';
+      const unmonitored = results
+        .map((r, i) => (r.status === 'rejected' || (r.value && (r.value.status === 'monitor_error' || r.value.status === 'timeout')) ? jobIds[i] : null))
+        .filter(Boolean);
+      if (unmonitored.length > 0) {
+        alert(`Đã tải lên ${combinedDocs.length} chứng từ. Tạm thời không thể theo dõi trạng thái ${unmonitored.length} tác vụ (${unmonitored.join(', ')}). Danh sách sẽ được làm mới để bạn kiểm tra.`);
+      }
+    } else if (overlay) {
+      overlay.style.display = 'none';
     }
   } catch (err) {
     if (overlay) overlay.style.display = 'none';
-    alert("Lỗi tải tệp: " + err.message);
+    const prefix = combinedDocs.length > 0 ? `Đã tải trước đó ${combinedDocs.length} chứng từ. ` : '';
+    alert(`${prefix}Lỗi tải tệp: ${err.message}`);
+  } finally {
+    if (combinedDocs.length > 0 || totalSkipped > 0) {
+      await loadFolders();
+      await loadDocuments(true);
+    }
   }
 }
 
-async function pollJobUntilDone(jobId) {
+async function pollJobUntilDone(jobId, opts = {}) {
   const overlay = document.getElementById('extracting-overlay');
   const fill = document.getElementById('progress-fill');
   const text = document.getElementById('progress-text');
+  const maxErrors = Number.isInteger(opts.maxErrors) ? opts.maxErrors : 3;
+  const maxPolls = Number.isInteger(opts.maxPolls) ? opts.maxPolls : 150;
+  let errorCount = 0;
+  let polls = 0;
+  let terminalStatus = 'timeout';
 
-  while (true) {
-    await new Promise(r => setTimeout(r, 1200));
-    const res = await fetch(`/api/v1/jobs/${jobId}`);
-    const json = await res.json();
-    if (!json.success) break;
+  try {
+    while (polls < maxPolls) {
+      polls += 1;
+      await new Promise(r => setTimeout(r, 1200));
+      let json = null;
+      try {
+        const res = await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        json = await res.json();
+        errorCount = 0;
+      } catch (pollErr) {
+        errorCount += 1;
+        if (errorCount >= maxErrors) {
+          terminalStatus = 'monitor_error';
+          break;
+        }
+        continue;
+      }
+      if (!json || !json.success) {
+        terminalStatus = 'monitor_error';
+        break;
+      }
 
-    const job = json.data;
-    if (fill) fill.style.width = `${Math.max(20, job.progress)}%`;
-    if (text) text.textContent = job.stage || 'Đang bóc tách thực thể...';
+      const job = json.data;
+      if (fill) fill.style.width = `${Math.max(20, job.progress)}%`;
+      if (text) text.textContent = job.stage || 'Đang bóc tách thực thể...';
 
-    if (job.status === 'done' || job.status === 'failed') {
+      if (job.status === 'done' || job.status === 'failed') {
+        terminalStatus = job.status;
+        break;
+      }
+    }
+  } finally {
+    if (!opts.keepOverlayOpen) {
       if (fill) fill.style.width = '100%';
       await new Promise(r => setTimeout(r, 400));
       if (overlay) overlay.style.display = 'none';
-      break;
     }
   }
+  return { jobId, status: terminalStatus };
 }
 
 // ── 6. SPLIT-VIEW INSPECTOR & OPTIMISTIC EDITING ──
@@ -429,7 +535,7 @@ async function openDocumentInspector(documentId) {
         tbody.innerHTML = json.data.line_items.map(it => `
           <tr>
             <td style="font-weight:600;">${escapeHtml(it.description)}</td>
-            <td class="td-num">${it.quantity}</td>
+            <td class="td-num">${escapeHtml(it.quantity)}</td>
             <td class="td-num" style="font-weight:700;">${formatMoney(it.total_amount)} đ</td>
           </tr>
         `).join('');
@@ -551,7 +657,12 @@ function formatMoney(amount) {
 }
 function escapeHtml(str) {
   if (!str) return '';
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 // ── 11. VIEW TOGGLES, CONTEXT MENUS & BBOX FOCUS PULSE ──

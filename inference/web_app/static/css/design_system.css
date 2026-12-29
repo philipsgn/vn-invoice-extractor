@@ -1423,6 +1423,58 @@ body, h1, h2, h3, .editorial-title {
 }
 
 @media (max-width: 768px) {
+  html, body {
+    height: auto;
+    min-height: 100vh;
+    overflow-x: clip;
+    overflow-y: auto;
+  }
+  .app-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+  .app-workspace {
+    height: auto;
+    min-height: calc(100vh - 52px);
+    overflow: visible;
+  }
+  .app-sidebar:not(.mobile-open) {
+    width: 0 !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    border-right: none !important;
+    overflow: hidden !important;
+  }
+  .app-sidebar.mobile-open {
+    position: fixed;
+    top: 52px;
+    left: 0;
+    bottom: 0;
+    width: min(280px, 85vw) !important;
+    min-width: min(240px, 85vw) !important;
+    z-index: 60;
+    overflow-y: auto;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  }
+  .sidebar-resizer {
+    display: none !important;
+  }
+  .app-main {
+    min-width: 0;
+    width: 100%;
+    overflow-x: clip;
+  }
+  .bento-card {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .content-container {
+    padding: 14px 12px 24px;
+    max-width: 100%;
+    overflow-x: clip;
+  }
   .inline-metric-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

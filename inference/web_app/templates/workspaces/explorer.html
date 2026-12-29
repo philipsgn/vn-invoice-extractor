@@ -24,7 +24,8 @@
       </h1>
       <span id="root-docs-pill" style="display:none; font-size:0.72rem; font-weight:600; color:var(--text-secondary); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:999px; padding:3px 10px;"></span>
     </div>
-    <input type="file" id="file-input-multi" multiple accept=".pdf,.png,.jpg,.jpeg,.xml,.docx,.xlsx,.xls,.csv" style="display:none;" onchange="handleFileSelect(event)" />
+    <input type="file" id="file-input-multi" multiple accept=".pdf,.png,.jpg,.jpeg,.xml,.docx,.xlsx,.xls,.csv,.zip" style="display:none;" onchange="handleFileSelect(event)" />
+    <input type="file" id="file-input-zip" accept=".zip,application/zip" style="display:none;" onchange="handleFileSelect(event)" />
   </div>
 
   <!-- 1. INLINE METRIC BAR (Compact Hairline Strip) -->
@@ -61,9 +62,12 @@
         Tải lên chứng từ
       </div>
     </div>
-    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;" onclick="event.stopPropagation()">
+    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; max-width:100%; min-width:0;" onclick="event.stopPropagation()">
+      <button type="button" id="btn-upload-zip" class="btn btn-sm" style="height:28px; font-size:0.74rem; padding:0 10px;" onclick="document.getElementById('file-input-zip').click()">
+        Tải gói .ZIP
+      </button>
       <label for="upload-category-hint" style="font-size:0.72rem; color:var(--text-muted); font-weight:600;">Loại:</label>
-      <select id="upload-category-hint" class="form-control" style="height:28px; font-size:0.75rem; padding:2px 8px;">
+      <select id="upload-category-hint" class="form-control" style="height:28px; font-size:0.75rem; padding:2px 8px; min-width:0; max-width:100%;">
         <option value="auto">Tự động nhận diện</option>
         <option value="invoice_gtgt">Hóa đơn GTGT</option>
         <option value="contract_quote">Hợp đồng &amp; Báo giá</option>
@@ -102,7 +106,7 @@
   <!-- 4. FULL-WIDTH ENTERPRISE DOCUMENTS TABLE -->
   <div class="bento-card" style="padding:0; overflow:hidden;">
     <div style="padding:12px 16px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-      <div style="position:relative; flex:1; min-width:220px; max-width:440px;">
+      <div style="position:relative; flex:1 1 180px; min-width:0; width:100%; max-width:440px;">
         <input type="text" id="search-input" placeholder="Tìm theo số chứng từ, đối tác, tên tệp..." oninput="debounceSearch()" class="form-control" style="width:100%; padding-left:34px; height:34px; font-size:0.82rem;" />
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="position:absolute; left:11px; top:50%; transform:translateY(-50%); color:var(--text-muted);">
           <circle cx="11" cy="11" r="8"></circle>
@@ -110,8 +114,8 @@
         </svg>
       </div>
 
-      <div style="display:flex; align-items:center; gap:8px;">
-        <select id="status-filter" onchange="loadDocuments()" class="form-control" style="height:34px; font-size:0.8rem;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; max-width:100%;">
+        <select id="status-filter" onchange="loadDocuments()" class="form-control" style="height:34px; font-size:0.8rem; min-width:0; max-width:100%;">
           <option value="">Tất cả trạng thái</option>
           <option value="uploaded">Chờ trích xuất</option>
           <option value="queued">Đang chờ xử lý</option>
@@ -135,7 +139,7 @@
       </div>
     </div>
 
-    <div style="overflow-x:hidden;">
+    <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
       <table class="data-table" style="width:100%; table-layout:fixed; border-collapse:collapse; font-size:0.8rem; text-align:left;">
         <thead>
           <tr>
@@ -402,42 +406,86 @@ function handleFileSelect(event) {
 async function uploadFiles(files) {
   const autoExtract = window.getWorkspaceSetting('auto_extract', true);
   const categoryHint = document.getElementById('upload-category-hint')?.value || 'auto';
-  showToast(`Đang tải lên ${files.length} tệp...`);
+  const fileArr = Array.from(files || []);
+  if (fileArr.length === 0) return;
 
+  const zipFiles = fileArr.filter(f => (f.name || '').toLowerCase().endsWith('.zip'));
+  const regularFiles = fileArr.filter(f => !(f.name || '').toLowerCase().endsWith('.zip'));
+  showToast(`Đang tải lên ${fileArr.length} tệp...`);
+
+  let totalUploaded = 0;
+  let totalFastDone = 0;
+  let totalSkipped = 0;
   try {
-    let result;
-    if (window.VNExtractUpload && typeof window.VNExtractUpload.uploadFiles === 'function') {
-      result = await window.VNExtractUpload.uploadFiles({
-        workspaceId: WS_ID,
-        files,
-        folderId: currentFolderId,
-        categoryHint,
-        autoExtract,
-      });
-    } else {
-      const formData = new FormData();
-      if (currentFolderId) formData.append('folder_id', currentFolderId);
-      formData.append('auto_extract', autoExtract ? 'true' : 'false');
-      formData.append('category_hint', categoryHint);
-      for (let i = 0; i < files.length; i++) {
-        formData.append('files', files[i]);
+    if (zipFiles.length > 0) {
+      if (window.VNExtractUpload && typeof window.VNExtractUpload.uploadZipArchive === 'function') {
+        for (const zf of zipFiles) {
+          const zRes = await window.VNExtractUpload.uploadZipArchive({
+            workspaceId: WS_ID,
+            file: zf,
+            folderId: currentFolderId,
+            categoryHint,
+            autoExtract,
+            onProgress: ({ stage }) => {
+              if (stage === 'direct_put') showToast(`Đang tải gói ${zf.name}...`);
+              else if (stage === 'verifying') showToast(`Đang giải nén & xử lý ${zf.name}...`);
+            },
+          });
+          if (!zRes || !zRes.success) {
+            throw new Error((zRes && zRes.error && zRes.error.message) || `Lỗi xử lý gói ${zf.name}`);
+          }
+          totalUploaded += Number((zRes.data && zRes.data.uploaded_count) || 0);
+          totalFastDone += Number((zRes.data && zRes.data.fast_lane_done_count) || 0);
+          totalSkipped += Number((zRes.data && zRes.data.skipped_count) || 0);
+        }
+      } else {
+        throw new Error('Trình tải gói .ZIP chưa sẵn sàng.');
       }
-      const res = await fetch(`/api/v1/workspaces/${WS_ID}/documents/upload`, {
-        method: 'POST',
-        body: formData
-      });
-      result = await res.json();
     }
 
-    if (result && result.success) {
-      showToast(`Đã tải lên ${result.data.uploaded_count} tệp!`);
+    if (regularFiles.length > 0) {
+      let result;
+      if (window.VNExtractUpload && typeof window.VNExtractUpload.uploadFiles === 'function') {
+        result = await window.VNExtractUpload.uploadFiles({
+          workspaceId: WS_ID,
+          files: regularFiles,
+          folderId: currentFolderId,
+          categoryHint,
+          autoExtract,
+        });
+      } else {
+        const formData = new FormData();
+        if (currentFolderId) formData.append('folder_id', currentFolderId);
+        formData.append('auto_extract', autoExtract ? 'true' : 'false');
+        formData.append('category_hint', categoryHint);
+        for (let i = 0; i < regularFiles.length; i++) {
+          formData.append('files', regularFiles[i]);
+        }
+        const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(WS_ID)}/documents/upload`, {
+          method: 'POST',
+          body: formData
+        });
+        result = await res.json();
+      }
+      if (!result || !result.success) {
+        throw new Error((result && result.error && result.error.message) || 'Lỗi khi tải tệp');
+      }
+      totalUploaded += Number((result.data && result.data.uploaded_count) || 0);
+    }
+
+    const parts = [];
+    if (totalFastDone > 0) parts.push(`${totalFastDone} fast-lane xong ngay`);
+    if (totalSkipped > 0) parts.push(`bỏ qua ${totalSkipped}`);
+    const detail = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+    showToast(`Đã tải lên ${totalUploaded} chứng từ!${detail}`, totalSkipped > 0 ? 'warn' : 'success');
+  } catch (err) {
+    const partialPrefix = totalUploaded > 0 ? `Đã tải trước đó ${totalUploaded} chứng từ. ` : '';
+    showToast(`${partialPrefix}Lỗi khi tải tệp: ${err.message}`, 'danger');
+  } finally {
+    if (totalUploaded > 0 || totalSkipped > 0) {
       loadDocuments();
       loadFolders();
-    } else {
-      showToast(result?.error?.message || 'Lỗi khi tải tệp', 'danger');
     }
-  } catch (err) {
-    showToast('Lỗi kết nối khi tải tệp: ' + err.message, 'danger');
   }
 }
 
@@ -533,14 +581,16 @@ function renderFolderTree() {
       const hasChildren = children.length > 0;
       const isExpanded = expandedFolderIds.has(f.id) || (currentFolderId && isDescendantOrSelf(currentFolderId, f.id));
       const padLeft = 4 + depth * 12;
+      const safeId = escapeHtml(f.id);
       const safeName = escapeHtml(f.name);
+      const safePath = escapeHtml(f.path || '');
       const countVal = Number(f.documents_count || 0);
 
       let html = `
-        <div class="folder-tree-row ${currentFolderId === f.id ? 'active' : ''}" style="padding-left:${padLeft}px;" onclick="selectFolder('${f.id}')">
+        <div class="folder-tree-row ${currentFolderId === f.id ? 'active' : ''}" style="padding-left:${padLeft}px;" data-action="select-folder" data-folder-id="${safeId}">
           <div style="display:flex; align-items:center; gap:5px; min-width:0; flex:1;">
             ${hasChildren ? `
-              <button class="folder-chevron-btn" onclick="toggleFolderExpand('${f.id}', event)" title="Mở / Thu gọn nhánh">
+              <button type="button" class="folder-chevron-btn" data-action="toggle-folder" data-folder-id="${safeId}" title="Mở / Thu gọn nhánh">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transform:${isExpanded ? 'rotate(90deg)' : 'rotate(0deg)'}; transition:transform 0.15s;">
                   <polyline points="9 18 15 12 9 6"></polyline>
                 </svg>
@@ -549,17 +599,17 @@ function renderFolderTree() {
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" style="flex-shrink:0;">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
             </svg>
-            <span class="nav-item-text" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${f.path}">${safeName}</span>
+            <span class="nav-item-text" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${safePath}">${safeName}</span>
           </div>
           <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
             <span class="nav-badge" style="font-size:0.68rem; min-width:18px; padding:1px 5px;">${countVal}</span>
-            <button class="folder-add-sub-btn" onclick="event.stopPropagation(); openNewFolderModal('${f.id}')" title="Tạo thư mục con trong '${safeName}'">
+            <button type="button" class="folder-add-sub-btn" data-action="add-subfolder" data-folder-id="${safeId}" title="Tạo thư mục con trong '${safeName}'">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <line x1="12" y1="5" x2="12" y2="19"></line>
                 <line x1="5" y1="12" x2="19" y2="12"></line>
               </svg>
             </button>
-            <button class="folder-add-sub-btn" onclick="event.stopPropagation(); deleteFolder('${f.id}', '${safeName}')" title="Xóa thư mục '${safeName}'" style="color:var(--text-muted);">
+            <button type="button" class="folder-add-sub-btn" data-action="delete-folder" data-folder-id="${safeId}" data-folder-name="${safeName}" title="Xóa thư mục '${safeName}'" style="color:var(--text-muted);">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="18" y1="6" x2="6" y2="18"></line>
                 <line x1="6" y1="18" x2="18" y2="6"></line>
@@ -577,6 +627,28 @@ function renderFolderTree() {
   }
 
   container.innerHTML = renderLevel('__root__', 0);
+  if (!container.dataset.delegatedBound) {
+    container.dataset.delegatedBound = '1';
+    container.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-action]');
+      if (!btn || !container.contains(btn)) return;
+      const action = btn.dataset.action;
+      const fid = btn.dataset.folderId || '';
+      const fname = btn.dataset.folderName || '';
+      if (action === 'toggle-folder') {
+        ev.stopPropagation();
+        toggleFolderExpand(fid, ev);
+      } else if (action === 'add-subfolder') {
+        ev.stopPropagation();
+        openNewFolderModal(fid);
+      } else if (action === 'delete-folder') {
+        ev.stopPropagation();
+        deleteFolder(fid, fname);
+      } else if (action === 'select-folder') {
+        selectFolder(fid);
+      }
+    });
+  }
 }
 
 function isDescendantOrSelf(targetId, ancestorId) {
@@ -602,26 +674,48 @@ function renderSubfolderStrip() {
   }
 
   strip.style.display = 'block';
-  grid.innerHTML = children.map(f => `
-    <button type="button" class="subfolder-chip" onclick="selectFolder('${f.id}')">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" style="color:var(--primary-color);">
-        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-      </svg>
-      <span>${escapeHtml(f.name)}</span>
-      <span style="font-size:0.7rem; color:var(--text-muted); font-family:var(--font-mono);">${f.documents_count || 0}</span>
-    </button>
-  `).join('');
+  grid.innerHTML = '';
+  const svgMarkup = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" style="color:var(--primary-color);"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>';
+  children.forEach(f => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'subfolder-chip';
+    btn.addEventListener('click', () => selectFolder(String(f.id || '')));
+
+    const iconWrap = document.createElement('span');
+    iconWrap.style.display = 'inline-flex';
+    iconWrap.innerHTML = svgMarkup;
+
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = String(f.name || '');
+
+    const countSpan = document.createElement('span');
+    countSpan.style.cssText = 'font-size:0.7rem; color:var(--text-muted); font-family:var(--font-mono);';
+    countSpan.textContent = String(Number(f.documents_count || 0));
+
+    btn.appendChild(iconWrap);
+    btn.appendChild(nameSpan);
+    btn.appendChild(countSpan);
+    grid.appendChild(btn);
+  });
 }
 
 function updateFolderSelectOptions() {
-  const optionsHtml = '<option value="">Thư mục gốc (Cấp cao nhất)</option>' +
-    allFoldersList.map(f => `<option value="${f.id}">${escapeHtml(f.path || f.name)}</option>`).join('');
-
-  const parentSelect = document.getElementById('new-folder-parent-select');
-  if (parentSelect) parentSelect.innerHTML = optionsHtml;
-
-  const targetSelect = document.getElementById('target-folder-select');
-  if (targetSelect) targetSelect.innerHTML = optionsHtml;
+  ['new-folder-parent-select', 'target-folder-select'].forEach(selectId => {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    sel.innerHTML = '';
+    const rootOpt = document.createElement('option');
+    rootOpt.value = '';
+    rootOpt.textContent = 'Thư mục gốc (Cấp cao nhất)';
+    sel.appendChild(rootOpt);
+    allFoldersList.forEach(f => {
+      const opt = document.createElement('option');
+      opt.value = String(f.id || '');
+      opt.textContent = String(f.path || f.name || '');
+      sel.appendChild(opt);
+    });
+  });
 }
 
 function updateBreadcrumbTrail() {
@@ -629,8 +723,12 @@ function updateBreadcrumbTrail() {
   const btnLabel = document.getElementById('btn-new-subfolder-label');
   if (!trail) return;
 
+  trail.innerHTML = '';
   if (!currentFolderId) {
-    trail.innerHTML = `<span class="breadcrumb-item-active">Hóa đơn &amp; Tài liệu</span>`;
+    const active = document.createElement('span');
+    active.className = 'breadcrumb-item-active';
+    active.textContent = 'Hóa đơn & Tài liệu';
+    trail.appendChild(active);
     if (btnLabel) btnLabel.textContent = 'Tạo thư mục';
     return;
   }
@@ -644,16 +742,40 @@ function updateBreadcrumbTrail() {
     curr = curr.parent_id ? allFoldersList.find(f => f.id === curr.parent_id) : null;
   }
 
-  let html = `<a href="#" class="breadcrumb-link" onclick="event.preventDefault(); selectAllDocuments();">Hóa đơn &amp; Tài liệu</a>`;
+  const rootLink = document.createElement('a');
+  rootLink.href = '#';
+  rootLink.className = 'breadcrumb-link';
+  rootLink.textContent = 'Hóa đơn & Tài liệu';
+  rootLink.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    selectAllDocuments();
+  });
+  trail.appendChild(rootLink);
+
   chain.forEach((node, idx) => {
-    html += `<span class="breadcrumb-sep">/</span>`;
+    const sep = document.createElement('span');
+    sep.className = 'breadcrumb-sep';
+    sep.textContent = '/';
+    trail.appendChild(sep);
+
     if (idx === chain.length - 1) {
-      html += `<span class="breadcrumb-item-active">${escapeHtml(node.name)}</span>`;
+      const active = document.createElement('span');
+      active.className = 'breadcrumb-item-active';
+      active.textContent = String(node.name || '');
+      trail.appendChild(active);
     } else {
-      html += `<a href="#" class="breadcrumb-link" onclick="event.preventDefault(); selectFolder('${node.id}');">${escapeHtml(node.name)}</a>`;
+      const link = document.createElement('a');
+      link.href = '#';
+      link.className = 'breadcrumb-link';
+      link.textContent = String(node.name || '');
+      const nodeId = String(node.id || '');
+      link.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        selectFolder(nodeId);
+      });
+      trail.appendChild(link);
     }
   });
-  trail.innerHTML = html;
 }
 
 function selectAllDocuments() {
@@ -774,10 +896,10 @@ async function loadDocuments() {
         autoPollTimer = setTimeout(loadDocuments, 3500);
       }
     } else {
-      tbody.innerHTML = `<tr><td colspan="7" style="padding:24px; text-align:center; color:var(--color-danger);">${result.error?.message || 'Lỗi khi tải dữ liệu'}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" style="padding:24px; text-align:center; color:var(--color-danger);">${escapeHtml(result.error?.message || 'Lỗi khi tải dữ liệu')}</td></tr>`;
     }
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="7" style="padding:24px; text-align:center; color:var(--color-danger);">Lỗi kết nối: ${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="padding:24px; text-align:center; color:var(--color-danger);">Lỗi kết nối: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
@@ -788,7 +910,12 @@ function cleanDisplayStr(str) {
 
 function escapeHtml(str) {
   if (!str) return '';
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function renderDocumentsTable(items) {

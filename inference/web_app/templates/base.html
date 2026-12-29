@@ -367,7 +367,7 @@
           Danh sách thành viên
         </div>
 
-        <div style="max-height:180px; overflow-y:auto; border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
+        <div style="max-height:180px; overflow-y:auto; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:18px;">
           <table style="width:100%; border-collapse:collapse; text-align:left;">
             <thead>
               <tr style="background:var(--bg-canvas); font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; border-bottom:1px solid var(--border-subtle);">
@@ -384,6 +384,46 @@
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <!-- Role-Scoped Invite Links (Phase 3 / M07) -->
+        <div id="invite-links-section" style="padding-top:14px; border-top:1px solid var(--border-subtle);">
+          <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px; letter-spacing:0.4px;">
+            Liên kết mời theo vai trò (Chief / Admin)
+          </div>
+          <div style="font-size:0.73rem; color:var(--text-muted); margin-bottom:10px;">
+            Giới hạn lượt dùng, thời hạn và có thể thu hồi bất cứ lúc nào. Không cấp quyền Admin qua liên kết.
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+            <select id="invite-link-role" class="form-control" style="height:32px; font-size:0.76rem; flex:1; min-width:120px;">
+              <option value="accountant" selected>Kế toán viên</option>
+              <option value="viewer">Người xem</option>
+              <option value="auditor">Kiểm toán nội bộ</option>
+              <option value="chief">Kế toán trưởng</option>
+            </select>
+            <input type="number" id="invite-link-max-uses" class="form-control" min="1" max="500" value="10" style="width:76px; height:32px; font-size:0.76rem;" title="Số lượt dùng tối đa" />
+            <input type="number" id="invite-link-hours" class="form-control" min="1" max="720" value="72" style="width:76px; height:32px; font-size:0.76rem;" title="Hiệu lực (giờ)" />
+            <button type="button" class="btn btn-sm btn-primary" style="height:32px;" onclick="createWorkspaceInviteLink()">Tạo liên kết</button>
+          </div>
+          <div id="invite-link-created-box" style="display:none; padding:9px 12px; background:var(--primary-subtle); border:1px solid var(--primary-border); border-radius:var(--radius-md); margin-bottom:10px; gap:8px; align-items:center; flex-wrap:wrap;">
+            <code id="invite-link-created-url" style="font-size:0.74rem; color:var(--primary-color); flex:1; word-break:break-all;"></code>
+            <button type="button" class="btn btn-sm" onclick="copyCreatedInviteLink()">Sao chép</button>
+          </div>
+          <div style="max-height:140px; overflow-y:auto; border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:0.74rem;">
+              <thead>
+                <tr style="background:var(--bg-canvas); color:var(--text-muted); border-bottom:1px solid var(--border-subtle);">
+                  <th style="padding:6px 8px;">Vai trò</th>
+                  <th style="padding:6px 8px;">Lượt dùng</th>
+                  <th style="padding:6px 8px;">Trạng thái</th>
+                  <th style="padding:6px 8px; text-align:right;">Thu hồi</th>
+                </tr>
+              </thead>
+              <tbody id="invite-links-tbody">
+                <tr><td colspan="4" style="text-align:center; padding:10px; color:var(--text-muted);">Chưa có liên kết nào.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -457,6 +497,12 @@
   function toggleSidebar() {
     const sidebar = document.getElementById('app-sidebar');
     if (!sidebar) return;
+    if (window.innerWidth <= 768) {
+      sidebar.classList.remove('collapsed');
+      sidebar.classList.toggle('mobile-open');
+      return;
+    }
+    sidebar.classList.remove('mobile-open');
     sidebar.classList.toggle('collapsed');
     localStorage.setItem('vninvoice_sidebar_collapsed', sidebar.classList.contains('collapsed') ? '1' : '0');
   }
@@ -490,6 +536,20 @@
     if (localStorage.getItem('vninvoice_sidebar_collapsed') === '1') {
       sb.classList.add('collapsed');
     }
+    const syncSidebarForViewport = () => {
+      if (window.innerWidth > 768) {
+        sb.classList.remove('mobile-open');
+        if (localStorage.getItem('vninvoice_sidebar_collapsed') === '1') {
+          sb.classList.add('collapsed');
+        } else {
+          sb.classList.remove('collapsed');
+        }
+      } else {
+        sb.classList.remove('collapsed');
+      }
+    };
+    syncSidebarForViewport();
+    window.addEventListener('resize', syncSidebarForViewport);
     document.querySelectorAll('.sidebar-section[data-section]').forEach(sec => {
       const key = sec.getAttribute('data-section');
       if (localStorage.getItem(`vninvoice_sec_${key}`) === '1') {
@@ -546,6 +606,7 @@
 
     if (tab === 'members') {
       loadWorkspaceMembers();
+      loadWorkspaceInviteLinks();
     }
   }
 
@@ -591,13 +652,184 @@
     }
   }
 
+  function _escBase(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  let _lastCreatedInviteId = null;
+
+  function _inviteStatusLabel(it) {
+    const raw = String((it && it.status) || '').toLowerCase();
+    if (raw === 'revoked' || (it && it.revoked_at)) return { key: 'revoked', label: 'Đã thu hồi' };
+    if (raw === 'expired') return { key: 'expired', label: 'Hết hạn' };
+    if (raw === 'exhausted' || (Number(it && it.max_uses) > 0 && Number(it && it.used_count) >= Number(it && it.max_uses))) {
+      return { key: 'exhausted', label: 'Đã hết lượt' };
+    }
+    return { key: 'active', label: 'Đang hoạt động' };
+  }
+
+  function _renderTableMessage(tbody, colSpan, text) {
+    tbody.innerHTML = '';
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = colSpan;
+    td.style.cssText = 'text-align:center; padding:12px; color:var(--text-muted); font-size:0.78rem;';
+    td.textContent = text;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  async function loadWorkspaceInviteLinks() {
+    const tbody = document.getElementById('invite-links-tbody');
+    if (!CURRENT_WS_ID || !tbody) return;
+    try {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(CURRENT_WS_ID)}/invite-links`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        const msg = (json.error && json.error.message) || 'Chỉ Chief / Admin xem được liên kết mời.';
+        _renderTableMessage(tbody, 4, msg);
+        return;
+      }
+      const items = (json.data && json.data.items) || [];
+      if (items.length === 0) {
+        _renderTableMessage(tbody, 4, 'Chưa có liên kết mời nào.');
+        return;
+      }
+      tbody.innerHTML = '';
+      items.forEach(it => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid var(--border-subtle)';
+
+        const tdRole = document.createElement('td');
+        tdRole.style.cssText = 'padding:6px 8px; font-weight:600;';
+        tdRole.textContent = String(it.role || '');
+
+        const tdUses = document.createElement('td');
+        tdUses.style.padding = '6px 8px';
+        tdUses.textContent = `${Number(it.used_count || 0)}/${Number(it.max_uses || 0)}`;
+
+        const st = _inviteStatusLabel(it);
+        const tdStatus = document.createElement('td');
+        tdStatus.style.padding = '6px 8px';
+        tdStatus.textContent = st.label;
+
+        const tdAction = document.createElement('td');
+        tdAction.style.cssText = 'padding:6px 8px; text-align:right;';
+        const inviteId = String(it.invite_id || it.id || '').trim();
+        if (st.key === 'active' && inviteId) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-sm';
+          btn.dataset.inviteId = inviteId;
+          btn.style.cssText = 'color:var(--danger-color); padding:2px 6px;';
+          btn.textContent = 'Thu hồi';
+          btn.addEventListener('click', () => revokeWorkspaceInviteLink(inviteId));
+          tdAction.appendChild(btn);
+        } else {
+          const span = document.createElement('span');
+          span.style.color = 'var(--text-muted)';
+          span.textContent = '—';
+          tdAction.appendChild(span);
+        }
+
+        tr.appendChild(tdRole);
+        tr.appendChild(tdUses);
+        tr.appendChild(tdStatus);
+        tr.appendChild(tdAction);
+        tbody.appendChild(tr);
+      });
+    } catch (_) {
+      _renderTableMessage(tbody, 4, 'Lỗi tải danh sách liên kết mời.');
+    }
+  }
+
+  async function createWorkspaceInviteLink() {
+    if (!CURRENT_WS_ID) return;
+    const role = document.getElementById('invite-link-role')?.value || 'accountant';
+    const maxUsesEl = document.getElementById('invite-link-max-uses');
+    const hoursEl = document.getElementById('invite-link-hours');
+    if (maxUsesEl && typeof maxUsesEl.reportValidity === 'function' && !maxUsesEl.reportValidity()) return;
+    if (hoursEl && typeof hoursEl.reportValidity === 'function' && !hoursEl.reportValidity()) return;
+
+    const maxUses = maxUsesEl ? maxUsesEl.valueAsNumber : 10;
+    const hours = hoursEl ? hoursEl.valueAsNumber : 72;
+    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 500) {
+      showToast('Số lượt dùng phải là số nguyên từ 1 đến 500.', 'danger');
+      return;
+    }
+    if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+      showToast('Thời hạn phải là số nguyên từ 1 đến 720 giờ.', 'danger');
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(CURRENT_WS_ID)}/invite-links`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role, max_uses: maxUses, expires_hours: hours }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        showToast((json.error && json.error.message) || 'Không thể tạo liên kết mời.', 'danger');
+        return;
+      }
+      const token = json.data && json.data.raw_token;
+      _lastCreatedInviteId = (json.data && (json.data.invite_id || json.data.id)) || null;
+      const box = document.getElementById('invite-link-created-box');
+      const urlEl = document.getElementById('invite-link-created-url');
+      if (token && box && urlEl) {
+        urlEl.textContent = `${window.location.origin}/invites/${encodeURIComponent(token)}`;
+        box.style.display = 'flex';
+      }
+      showToast('Đã tạo liên kết mời mới (chỉ hiển thị một lần).');
+      loadWorkspaceInviteLinks();
+    } catch (_) {
+      showToast('Lỗi kết nối khi tạo liên kết mời.', 'danger');
+    }
+  }
+
+  function copyCreatedInviteLink() {
+    const el = document.getElementById('invite-link-created-url');
+    if (el && el.textContent.trim()) {
+      navigator.clipboard.writeText(el.textContent.trim());
+      showToast('Đã sao chép liên kết mời.');
+    }
+  }
+
+  async function revokeWorkspaceInviteLink(inviteId) {
+    if (!CURRENT_WS_ID || !inviteId) return;
+    try {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(CURRENT_WS_ID)}/invite-links/${encodeURIComponent(inviteId)}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        showToast((json.error && json.error.message) || 'Không thể thu hồi liên kết.', 'danger');
+        return;
+      }
+      if (_lastCreatedInviteId && _lastCreatedInviteId === inviteId) {
+        const box = document.getElementById('invite-link-created-box');
+        const urlEl = document.getElementById('invite-link-created-url');
+        if (urlEl) urlEl.textContent = '';
+        if (box) box.style.display = 'none';
+        _lastCreatedInviteId = null;
+      }
+      showToast('Đã thu hồi liên kết mời.');
+      loadWorkspaceInviteLinks();
+    } catch (_) {
+      showToast('Lỗi kết nối khi thu hồi liên kết.', 'danger');
+    }
+  }
+
   async function loadWorkspaceMembers() {
     const tbody = document.getElementById('members-list-tbody');
     const inviteEl = document.getElementById('display-workspace-invite');
     if (!CURRENT_WS_ID || !tbody) return;
 
     try {
-      const res = await fetch(`/api/v1/workspaces/${CURRENT_WS_ID}/members`);
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(CURRENT_WS_ID)}/members`);
       const json = await res.json();
       if (json.status === 'success' && json.data) {
         if (inviteEl && json.data.invite_code) {
@@ -605,42 +837,74 @@
         }
         const members = json.data.members || [];
         if (members.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; padding:14px; color:var(--text-muted); font-size:0.78rem;">Chưa có thành viên nào.</td></tr>';
+          _renderTableMessage(tbody, 3, 'Chưa có thành viên nào.');
           return;
         }
-        tbody.innerHTML = members.map(m => `
-          <tr style="border-bottom:1px solid var(--border-subtle); font-size:0.78rem;">
-            <td style="padding:8px 10px;">
-              <div style="font-weight:600; color:var(--text-primary);">${m.full_name || 'Thành viên'}</div>
-              <div style="font-size:0.72rem; color:var(--text-muted);">${m.email}</div>
-            </td>
-            <td style="padding:8px 10px;">
-              <select class="form-control" style="font-size:0.74rem; padding:2px 6px; height:28px;" onchange="changeMemberRole('${m.id}', this.value)">
-                <option value="admin" ${(m.role === 'admin' || m.role === 'director') ? 'selected' : ''}>Quản trị viên</option>
-                <option value="chief" ${(m.role === 'chief' || m.role === 'auditor') ? 'selected' : ''}>Kế toán trưởng</option>
-                <option value="accountant" ${m.role === 'accountant' ? 'selected' : ''}>Kế toán viên</option>
-                <option value="viewer" ${m.role === 'viewer' ? 'selected' : ''}>Người xem</option>
-              </select>
-            </td>
-            <td style="padding:8px 10px; text-align:right;">
-              <button class="btn btn-sm" style="color:var(--danger-color); padding:3px 6px;" onclick="removeMember('${m.id}')" title="Xóa thành viên">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-              </button>
-            </td>
-          </tr>
-        `).join('');
+        tbody.innerHTML = '';
+        members.forEach(m => {
+          const tr = document.createElement('tr');
+          tr.style.cssText = 'border-bottom:1px solid var(--border-subtle); font-size:0.78rem;';
+
+          const tdInfo = document.createElement('td');
+          tdInfo.style.padding = '8px 10px';
+          const nameDiv = document.createElement('div');
+          nameDiv.style.cssText = 'font-weight:600; color:var(--text-primary);';
+          nameDiv.textContent = m.full_name || 'Thành viên';
+          const emailDiv = document.createElement('div');
+          emailDiv.style.cssText = 'font-size:0.72rem; color:var(--text-muted);';
+          emailDiv.textContent = m.email || '';
+          tdInfo.appendChild(nameDiv);
+          tdInfo.appendChild(emailDiv);
+
+          const tdRole = document.createElement('td');
+          tdRole.style.padding = '8px 10px';
+          const sel = document.createElement('select');
+          sel.className = 'form-control';
+          sel.style.cssText = 'font-size:0.74rem; padding:2px 6px; height:28px;';
+          [
+            ['admin', 'Quản trị viên', m.role === 'admin' || m.role === 'director'],
+            ['chief', 'Kế toán trưởng', m.role === 'chief'],
+            ['auditor', 'Kiểm toán viên', m.role === 'auditor'],
+            ['accountant', 'Kế toán viên', m.role === 'accountant'],
+            ['viewer', 'Người xem', m.role === 'viewer'],
+          ].forEach(([val, lbl, isSel]) => {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = lbl;
+            if (isSel) opt.selected = true;
+            sel.appendChild(opt);
+          });
+          sel.addEventListener('change', () => changeMemberRole(String(m.id || ''), sel.value));
+          tdRole.appendChild(sel);
+
+          const tdAct = document.createElement('td');
+          tdAct.style.cssText = 'padding:8px 10px; text-align:right;';
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn btn-sm';
+          delBtn.style.cssText = 'color:var(--danger-color); padding:3px 6px;';
+          delBtn.title = 'Xóa thành viên';
+          delBtn.textContent = 'Xóa';
+          delBtn.addEventListener('click', () => removeMember(String(m.id || '')));
+          tdAct.appendChild(delBtn);
+
+          tr.appendChild(tdInfo);
+          tr.appendChild(tdRole);
+          tr.appendChild(tdAct);
+          tbody.appendChild(tr);
+        });
       } else {
-        tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding:14px; color:var(--text-muted); font-size:0.78rem;">${json.message || 'Không thể tải thành viên'}</td></tr>`;
+        _renderTableMessage(tbody, 3, json.message || 'Không thể tải thành viên');
       }
     } catch (e) {
-      tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; padding:14px; color:var(--text-muted); font-size:0.78rem;">Lỗi kết nối khi tải thành viên.</td></tr>';
+      _renderTableMessage(tbody, 3, 'Lỗi kết nối khi tải thành viên.');
     }
   }
 
   async function changeMemberRole(targetUserId, newRole) {
-    if (!CURRENT_WS_ID) return;
+    if (!CURRENT_WS_ID || !targetUserId) return;
     try {
-      const res = await fetch(`/api/v1/workspaces/${CURRENT_WS_ID}/members/${targetUserId}`, {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(CURRENT_WS_ID)}/members/${encodeURIComponent(targetUserId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: newRole })
@@ -658,10 +922,10 @@
   }
 
   async function removeMember(targetUserId) {
-    if (!CURRENT_WS_ID) return;
+    if (!CURRENT_WS_ID || !targetUserId) return;
     if (!confirm('Bạn có chắc chắn muốn xóa thành viên này khỏi Không gian làm việc?')) return;
     try {
-      const res = await fetch(`/api/v1/workspaces/${CURRENT_WS_ID}/members/${targetUserId}`, {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(CURRENT_WS_ID)}/members/${encodeURIComponent(targetUserId)}`, {
         method: 'DELETE'
       });
       const json = await res.json();

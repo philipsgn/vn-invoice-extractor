@@ -6,12 +6,22 @@
 <style>
   .rag-grid {
     display: grid;
-    grid-template-columns: 340px 1fr;
+    grid-template-columns: 320px minmax(0, 1fr);
     gap: 20px;
     height: calc(100vh - var(--header-height) - 48px);
+    min-width: 0;
+    max-width: 100%;
   }
-  @media (max-width: 960px) {
+  .rag-grid > section { min-width: 0; max-width: 100%; }
+  @media (max-width: 1024px) {
     .rag-grid { grid-template-columns: 1fr; height: auto; }
+  }
+  @media (max-width: 640px) {
+    .rag-chat-header, .rag-chat-header > div { flex-wrap: wrap !important; min-width: 0; max-width: 100%; }
+    #chat-scope-select { max-width: 100%; min-width: 0; width: 100%; }
+    .rag-chat-input-bar { flex-direction: column; align-items: stretch !important; }
+    .rag-chat-input-bar .btn { width: 100%; }
+    .chat-bubble { max-width: 92%; }
   }
   .chat-messages {
     flex: 1;
@@ -124,8 +134,8 @@
 
     <!-- RIGHT: ACCOUNTING ASSISTANT CHAT -->
     <section class="bento-card" style="padding:0; display:flex; flex-direction:column; overflow:hidden;">
-      <div style="padding:14px 18px; border-bottom:1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between; gap:10px;">
-        <div style="display:flex; align-items:center; gap:12px; flex-wrap:nowrap;">
+      <div class="rag-chat-header" style="padding:14px 18px; border-bottom:1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; min-width:0; max-width:100%;">
           <span style="font-weight:700; font-size:0.94rem; color:var(--text-primary); white-space:nowrap;">Trợ lý Tài chính &amp; Thuế</span>
           <select id="chat-scope-select" class="form-control" style="height:30px; font-size:0.75rem; line-height:28px;">
             <option value="workspace" selected>Toàn bộ hồ sơ doanh nghiệp</option>
@@ -153,7 +163,7 @@
         <div class="sugg-chip" onclick="askSuggestion('Quy định ngưỡng 5 triệu từ 01/07/2025 (NĐ 181 & NĐ 320) là gì?')">Quy định ngưỡng 5 triệu?</div>
       </div>
 
-      <div style="padding:12px 18px; border-top:1px solid var(--border-color); display:flex; gap:10px; align-items:center; background:var(--bg-surface);">
+      <div class="rag-chat-input-bar" style="padding:12px 18px; border-top:1px solid var(--border-color); display:flex; gap:10px; align-items:center; background:var(--bg-surface);">
         <input type="text" id="chat-input" class="form-control" style="flex:1; height:38px;" placeholder="Nhập câu hỏi về số liệu chi tiêu, mặt hàng, hoặc quy định thuế..." onkeydown="if(event.key==='Enter') sendChatMessage()" />
         <button class="btn btn-primary" style="height:38px; padding:0 18px;" id="btn-send" onclick="sendChatMessage()">Gửi câu hỏi</button>
         <button class="btn" id="btn-stop" style="display:none; color:var(--color-danger); height:38px;" onclick="stopStreaming()">Dừng</button>

@@ -3813,9 +3813,9 @@ def _before():
         g.user_id = None
         g.user = None
 
-    # Public endpoint whitelist
+    # Public endpoint whitelist (single-segment /invites/<token> landing page only; /api/v1/invites/* stays protected)
     public_prefixes = ("/static/", "/api/v1/auth/", "/api/v1/guest/", "/docs")
-    public_paths = ("/login", "/register", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/health", "/api/v1/ready")
+    public_paths = ("/", "/quick-scan", "/login", "/register", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/health", "/api/v1/ready")
     path = request.path
 
     if (
@@ -3823,6 +3823,7 @@ def _before():
         and (
             path in public_paths
             or any(path.startswith(p) for p in public_prefixes)
+            or (path.startswith("/invites/") and path.count("/") == 2 and bool(path[len("/invites/"):].strip()))
             or (path.startswith("/api/v1/jobs/") and path.endswith("/callback") and path.count("/") == 5)
         )
     ):
@@ -3842,7 +3843,18 @@ def _before():
 @app.context_processor
 def inject_user_context():
     """Injects current accountant profile into every Jinja2 template."""
-    user_id = getattr(g, "user_id", "usr_admin_default")
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return {
+            "current_user": {
+                "id": None,
+                "full_name": "Khách",
+                "email": "",
+                "role": "guest",
+                "role_label": "Quét nhanh",
+                "initials": "KH",
+            }
+        }
     user_info = {
         "id": user_id,
         "full_name": "Kế toán viên",
@@ -3933,7 +3945,18 @@ from src.services.document_service import DocumentService
 
 @app.route("/")
 def index():
-    user_id = getattr(g, "user_id", "usr_admin_default")
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        resp = make_response(
+            render_template(
+                "quick_scan.html",
+                is_authenticated=False,
+                workspaces=[],
+                auto_claim=False,
+            )
+        )
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        return resp
     try:
         workspaces = WorkspaceService.list_workspaces(user_id)
         if not workspaces:
@@ -3941,6 +3964,48 @@ def index():
         return redirect(f"/workspaces/{workspaces[0]['id']}/explorer")
     except Exception:
         return redirect("/workspaces")
+
+
+@app.route("/quick-scan")
+def quick_scan_page():
+    user_id = getattr(g, "user_id", None)
+    workspaces = []
+    if user_id:
+        try:
+            workspaces = WorkspaceService.list_workspaces(user_id)
+        except Exception:
+            workspaces = []
+    resp = make_response(
+        render_template(
+            "quick_scan.html",
+            is_authenticated=bool(user_id),
+            workspaces=workspaces,
+            auto_claim=request.args.get("claim") == "1",
+        )
+    )
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
+
+@app.route("/invites/<raw_token>")
+def invite_accept_page(raw_token: str):
+    """Public landing page for role-scoped workspace invite links (never leaks workspace metadata before auth)."""
+    import re as _re
+
+    token_clean = (raw_token or "").strip()
+    token_valid_shape = bool(_re.fullmatch(r"[A-Za-z0-9_\-]{12,128}", token_clean))
+    user_id = getattr(g, "user_id", None)
+    resp = make_response(
+        render_template(
+            "auth/invite_accept.html",
+            raw_token=token_clean,
+            token_valid_shape=token_valid_shape,
+            is_authenticated=bool(user_id),
+            next_url=f"/invites/{token_clean}" if token_valid_shape else "/workspaces",
+        )
+    )
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
 
 @app.route("/workspaces")
 def workspaces_page():
