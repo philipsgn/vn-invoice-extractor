@@ -3710,7 +3710,14 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.getenv("VNEXTRACT_ENV", "").lower() == "production"
 try:
     from werkzeug.middleware.proxy_fix import ProxyFix
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+    _proxied_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
+    def _capture_raw_remote_addr(environ, start_response):
+        # Preserve peer IP before ProxyFix rewrites REMOTE_ADDR from X-Forwarded-For.
+        environ["vnextract.raw_remote_addr"] = environ.get("REMOTE_ADDR") or "unknown"
+        return _proxied_app(environ, start_response)
+
+    app.wsgi_app = _capture_raw_remote_addr
 except Exception:
     pass
 
@@ -3728,6 +3735,7 @@ from inference.web_app.blueprints.auth import auth_bp
 from inference.web_app.blueprints.verification import verification_bp
 from inference.web_app.blueprints.period_close import period_close_bp
 from inference.web_app.blueprints.expense_policy import expense_policy_bp
+from inference.web_app.blueprints.guest import guest_bp
 
 app.register_blueprint(workspaces_bp)
 app.register_blueprint(folders_bp)
@@ -3742,6 +3750,7 @@ app.register_blueprint(auth_bp)
 app.register_blueprint(verification_bp)
 app.register_blueprint(period_close_bp)
 app.register_blueprint(expense_policy_bp)
+app.register_blueprint(guest_bp)
 
 # Initialize Database migrations on startup
 try:
@@ -3805,14 +3814,17 @@ def _before():
         g.user = None
 
     # Public endpoint whitelist
-    public_prefixes = ("/static/", "/api/v1/auth/", "/docs")
+    public_prefixes = ("/static/", "/api/v1/auth/", "/api/v1/guest/", "/docs")
     public_paths = ("/login", "/register", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/health", "/api/v1/ready")
     path = request.path
 
     if (
-        path in public_paths
-        or any(path.startswith(p) for p in public_prefixes)
-        or (path.startswith("/api/v1/jobs/") and path.endswith("/callback") and path.count("/") == 5)
+        path != "/api/v1/auth/claim-guest"
+        and (
+            path in public_paths
+            or any(path.startswith(p) for p in public_prefixes)
+            or (path.startswith("/api/v1/jobs/") and path.endswith("/callback") and path.count("/") == 5)
+        )
     ):
         return None
 
@@ -3821,7 +3833,8 @@ def _before():
         if path.startswith("/api/"):
             return jsonify({
                 "error": "UNAUTHENTICATED",
-                "message": "Phiên làm việc đã hết hạn hoặc chưa đăng nhập. Vui lòng đăng nhập lại."
+                "message": "Phiên làm việc đã hết hạn hoặc chưa đăng nhập. Vui lòng đăng nhập lại.",
+                "request_id": g.request_id,
             }), 401
         return redirect(f"/login?next={request.path}")
 

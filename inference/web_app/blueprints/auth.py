@@ -18,6 +18,14 @@ import urllib.parse
 import urllib.request
 from flask import Blueprint, request, jsonify, render_template, redirect, url_for, g, make_response, current_app
 from src.services.auth_service import AuthService, AuthError
+from src.services.guest_scan_service import (
+    GUEST_COOKIE_NAME,
+    GuestScanError,
+    GuestScanService,
+    resolve_guest_signing_secret,
+    verify_guest_token,
+)
+from src.services.invite_service import InviteError, InviteService
 from src.services.workspace_service import WorkspaceService, WorkspaceError
 
 auth_bp = Blueprint("auth", __name__)
@@ -25,6 +33,51 @@ auth_bp = Blueprint("auth", __name__)
 COOKIE_NAME = "vninvoice_session"
 COOKIE_MAX_AGE = 7 * 24 * 3600  # 7 days
 OAUTH_STATE_COOKIE = "vninvoice_oauth_state"
+
+
+def _req_id() -> str:
+    return getattr(g, "request_id", None) or f"req_{secrets.token_hex(5)}"
+
+
+def _guest_signing_secret() -> str:
+    return resolve_guest_signing_secret(str(getattr(current_app, "secret_key", "") or ""))
+
+
+def _has_pending_guest_scans() -> bool:
+    """Boolean-only check for post-login UI prompt; never transfers data automatically."""
+    raw_cookie = request.cookies.get(GUEST_COOKIE_NAME)
+    if not raw_cookie:
+        return False
+    try:
+        verified = verify_guest_token(raw_cookie, _guest_signing_secret())
+        if not verified:
+            return False
+        return GuestScanService.has_unclaimed_scans(verified["sid"])
+    except Exception:
+        return False
+
+
+def _verify_cookie_csrf_or_same_origin() -> bool:
+    """Protect cookie-authenticated state-changing endpoints against CSRF (strict scheme + host)."""
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        return True
+    origin = (request.headers.get("Origin") or "").strip()
+    referer = (request.headers.get("Referer") or "").strip()
+    expected = urllib.parse.urlparse(request.host_url)
+    expected_pair = (expected.scheme.lower(), expected.netloc.lower())
+    if origin:
+        parsed = urllib.parse.urlparse(origin)
+        return (parsed.scheme.lower(), parsed.netloc.lower()) == expected_pair
+    if referer:
+        parsed = urllib.parse.urlparse(referer)
+        return (parsed.scheme.lower(), parsed.netloc.lower()) == expected_pair
+    csrf_header = (request.headers.get("X-CSRF-Token") or "").strip()
+    session_user = getattr(g, "user", None) or {}
+    expected_csrf = str(session_user.get("csrf_token") or "").strip()
+    if csrf_header and expected_csrf and hmac.compare_digest(csrf_header, expected_csrf):
+        return True
+    return bool(current_app.testing and request.headers.get("X-User-ID"))
 
 
 def _oauth_signing_key() -> bytes:
@@ -213,7 +266,8 @@ def api_login():
             "user": auth_res["user"],
             "token": auth_res["token"],
             "csrf_token": auth_res["csrf_token"],
-            "expires_at": auth_res["expires_at"]
+            "expires_at": auth_res["expires_at"],
+            "has_pending_guest_scans": _has_pending_guest_scans(),
         }))
         # Set HttpOnly, SameSite=Lax cookie
         resp.set_cookie(
@@ -254,7 +308,8 @@ def api_register():
             "user": reg_res["user"],
             "workspace": reg_res["workspace"],
             "token": reg_res["token"],
-            "csrf_token": reg_res["csrf_token"]
+            "csrf_token": reg_res["csrf_token"],
+            "has_pending_guest_scans": _has_pending_guest_scans(),
         }), 201)
         resp.set_cookie(
             COOKIE_NAME,
@@ -364,3 +419,147 @@ def remove_member(workspace_id: str, target_user_id: str):
         return jsonify({"error": "FORBIDDEN", "message": str(e)}), 403
     except Exception as e:
         return jsonify({"error": "INTERNAL_ERROR", "message": str(e)}), 500
+
+
+# --- Guest Quick-Scan Claim & Role-Scoped Workspace Invite Links (Phase 2) ---
+
+def _parse_json_object_body(*, allow_empty: bool = False):
+    """Strictly parse a JSON object body; reject malformed JSON, whitespace-only, null, arrays, and scalars."""
+    raw_bytes = request.get_data(cache=True) or b""
+    if len(raw_bytes) == 0:
+        if allow_empty:
+            return {}
+        raise ValueError("INVALID_JSON_OBJECT")
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("INVALID_JSON_OBJECT") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("INVALID_JSON_OBJECT")
+    return parsed
+
+
+@auth_bp.route("/api/v1/auth/claim-guest", methods=["POST"])
+def claim_guest_scans_endpoint():
+    """Explicitly transfer unclaimed quick-scan documents into a user-selected workspace."""
+    req_id = _req_id()
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": "Vui lòng đăng nhập để lưu kết quả quét nhanh."}, "request_id": req_id}), 401
+
+    if not _verify_cookie_csrf_or_same_origin():
+        return jsonify({"success": False, "data": None, "error": {"code": "CSRF_FAILED", "message": "Yêu cầu không vượt qua kiểm tra CSRF / Same-Origin."}, "request_id": req_id}), 403
+
+    try:
+        secret = _guest_signing_secret()
+    except GuestScanError as exc:
+        return jsonify({"success": False, "data": None, "error": {"code": exc.code, "message": exc.message}, "request_id": req_id}), exc.status_code
+
+    raw_cookie = request.cookies.get(GUEST_COOKIE_NAME)
+    verified = verify_guest_token(raw_cookie, secret)
+    if not verified:
+        return jsonify({"success": False, "data": None, "error": {"code": "NO_GUEST_SESSION", "message": "Không tìm thấy phiên khách hợp lệ để chuyển dữ liệu."}, "request_id": req_id}), 400
+
+    try:
+        data = _parse_json_object_body(allow_empty=False)
+    except ValueError:
+        return jsonify({"success": False, "data": None, "error": {"code": "INVALID_PARAMS", "message": "Payload phải là JSON object hợp lệ."}, "request_id": req_id}), 400
+    target_ws = str(data.get("workspace_id") or "").strip()
+    if not target_ws:
+        return jsonify({"success": False, "data": None, "error": {"code": "MISSING_WORKSPACE_ID", "message": "Vui lòng chọn rõ workspace đích để chuyển chứng từ."}, "request_id": req_id}), 400
+
+    try:
+        res = GuestScanService.claim_guest_scans(verified["sid"], user_id, target_ws)
+        resp = make_response(jsonify({"success": True, "data": res, "error": None, "request_id": req_id}), 200)
+        if bool(res.get("session_revoked")):
+            resp.delete_cookie(GUEST_COOKIE_NAME)
+        return resp
+    except GuestScanError as exc:
+        return jsonify({"success": False, "data": None, "error": {"code": exc.code, "message": exc.message}, "request_id": req_id}), exc.status_code
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": req_id}), 403
+    except Exception:
+        current_app.logger.exception("claim-guest failed for user %s (request_id=%s)", user_id, req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể chuyển chứng từ khách vào workspace."}, "request_id": req_id}), 500
+
+
+@auth_bp.route("/api/v1/workspaces/<workspace_id>/invite-links", methods=["POST"])
+def create_invite_link_endpoint(workspace_id: str):
+    """Create a role-scoped, revocable invite link for a workspace (Chief/Admin only)."""
+    req_id = _req_id()
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": "Chưa xác thực phiên đăng nhập."}, "request_id": req_id}), 401
+    try:
+        data = _parse_json_object_body(allow_empty=True)
+    except ValueError:
+        return jsonify({"success": False, "data": None, "error": {"code": "INVALID_PARAMS", "message": "Payload phải là JSON object hợp lệ."}, "request_id": req_id}), 400
+    try:
+        res = InviteService.create_invite_link(
+            workspace_id=workspace_id,
+            created_by=user_id,
+            role=data.get("role", "accountant"),
+            max_uses=data.get("max_uses", 10),
+            expires_hours=data.get("expires_hours", 72),
+        )
+        return jsonify({"success": True, "data": res, "error": None, "request_id": req_id}), 201
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": req_id}), 403
+    except InviteError as ie:
+        return jsonify({"success": False, "data": None, "error": {"code": ie.code, "message": ie.message}, "request_id": req_id}), ie.status_code
+    except Exception:
+        current_app.logger.exception("create_invite_link failed (request_id=%s)", req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể tạo liên kết mời."}, "request_id": req_id}), 500
+
+
+@auth_bp.route("/api/v1/workspaces/<workspace_id>/invite-links", methods=["GET"])
+def list_invite_links_endpoint(workspace_id: str):
+    """List workspace invite links (Chief/Admin only, never exposes raw tokens)."""
+    req_id = _req_id()
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": "Chưa xác thực phiên đăng nhập."}, "request_id": req_id}), 401
+    try:
+        items = InviteService.list_invite_links(workspace_id, user_id)
+        return jsonify({"success": True, "data": {"items": items, "count": len(items)}, "error": None, "request_id": req_id}), 200
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": req_id}), 403
+    except Exception:
+        current_app.logger.exception("list_invite_links failed (request_id=%s)", req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể tải danh sách liên kết mời."}, "request_id": req_id}), 500
+
+
+@auth_bp.route("/api/v1/workspaces/<workspace_id>/invite-links/<invite_id>", methods=["DELETE"])
+def revoke_invite_link_endpoint(workspace_id: str, invite_id: str):
+    """Revoke a workspace invite link (Chief/Admin only)."""
+    req_id = _req_id()
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": "Chưa xác thực phiên đăng nhập."}, "request_id": req_id}), 401
+    try:
+        res = InviteService.revoke_invite_link(workspace_id, invite_id, user_id)
+        return jsonify({"success": True, "data": res, "error": None, "request_id": req_id}), 200
+    except WorkspaceError as we:
+        return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}, "request_id": req_id}), 403
+    except InviteError as ie:
+        return jsonify({"success": False, "data": None, "error": {"code": ie.code, "message": ie.message}, "request_id": req_id}), ie.status_code
+    except Exception:
+        current_app.logger.exception("revoke_invite_link failed (request_id=%s)", req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể thu hồi liên kết mời."}, "request_id": req_id}), 500
+
+
+@auth_bp.route("/api/v1/invites/<raw_token>/accept", methods=["POST"])
+def accept_invite_link_endpoint(raw_token: str):
+    """Accept a role-scoped workspace invite link (requires authenticated session)."""
+    req_id = _req_id()
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"success": False, "data": None, "error": {"code": "UNAUTHENTICATED", "message": "Vui lòng đăng nhập để tham gia workspace."}, "request_id": req_id}), 401
+    try:
+        res = InviteService.accept_invite_link(raw_token, user_id)
+        return jsonify({"success": True, "data": res, "error": None, "request_id": req_id}), 200
+    except InviteError as ie:
+        return jsonify({"success": False, "data": None, "error": {"code": ie.code, "message": ie.message}, "request_id": req_id}), ie.status_code
+    except Exception:
+        current_app.logger.exception("accept_invite_link failed (request_id=%s)", req_id)
+        return jsonify({"success": False, "data": None, "error": {"code": "INTERNAL_ERROR", "message": "Không thể chấp nhận liên kết mời."}, "request_id": req_id}), 500

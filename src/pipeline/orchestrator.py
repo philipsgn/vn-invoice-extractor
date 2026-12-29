@@ -335,6 +335,8 @@ class PipelineOrchestrator:
         job_id: Optional[str] = None,
         progress_cb: Optional[Callable[[str, int, str], None]] = None,
         skip_auto_index: bool = False,
+        pre_commit_guard: Optional[Callable[[Any], None]] = None,
+        post_persist_in_tx: Optional[Callable[[Any], None]] = None,
     ) -> Dict[str, Any]:
         """Run Rule Pack 2026 validations, Semantic Verifier, Data Analyst & save to DB."""
         with get_db_cursor(commit=False) as cur:
@@ -429,6 +431,8 @@ class PipelineOrchestrator:
             skip_auto_index=skip_auto_index,
             doc_type=doc_type,
             page_count=int(page_count or 1),
+            pre_commit_guard=pre_commit_guard,
+            post_persist_in_tx=post_persist_in_tx,
         )
         return {
             "doc_type": doc_type,
@@ -699,6 +703,9 @@ class PipelineOrchestrator:
         skip_auto_index: bool = False,
         doc_type: Optional[str] = None,
         page_count: Optional[int] = None,
+        *,
+        pre_commit_guard: Optional[Callable[[Any], None]] = None,
+        post_persist_in_tx: Optional[Callable[[Any], None]] = None,
     ):
         """Saves extraction record, line items, validations, and semantic audit into SQLite."""
         ext = normalize_extraction_date(ext)
@@ -708,6 +715,8 @@ class PipelineOrchestrator:
         )
         with get_db_cursor(commit=True) as cur:
             begin_write_lock(cur, lock_key=f"doc_lock:{document_id}")
+            if pre_commit_guard is not None:
+                pre_commit_guard(cur)
             cur.execute("SELECT status FROM documents WHERE id = ?", (document_id,))
             doc_status_row = cur.fetchone()
             if doc_status_row and doc_status_row["status"] in ("approved", "exported"):
@@ -815,6 +824,8 @@ class PipelineOrchestrator:
                     cur, workspace["workspace_id"], document_id,
                     previous=dict(previous) if previous else None,
                 )
+            if post_persist_in_tx is not None:
+                post_persist_in_tx(cur)
 
         # Auto-index into Knowledge Base upon extraction (deferred for high-speed ZIP Fast-Lane)
         if not skip_auto_index:
