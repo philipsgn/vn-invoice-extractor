@@ -25,8 +25,6 @@ os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("MKL_NUM_THREADS", "2")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 os.environ.setdefault("NUMEXPR_NUM_THREADS", "2")
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
-os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 import argparse
 import json
@@ -307,7 +305,9 @@ def main() -> int:
     )
     print(f"[R2] Running baseline on {len(subset)} sealed_test images (CPU threads=2)...", flush=True)
 
-    # Ensure LayoutLMv3 FP32 backend is active
+    # Ensure LayoutLMv3 FP32 backend is active (offline mode scoped strictly to local CLI run)
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
     os.environ["VNEXTRACT_EXTRACTION_BACKEND"] = "layoutlmv3"
     from inference.web_app import app as web_app_mod
     from src.pipeline.orchestrator import PipelineOrchestrator
@@ -393,6 +393,20 @@ def main() -> int:
             "seller_name": ext_flat.get("vendor_name") or ext_flat.get("seller_name"),
         }
 
+        raw_totals = raw_capture.get("totals") if isinstance(raw_capture.get("totals"), dict) else {}
+        tier1_fields = {
+            "invoice_number": ext_flat.get("invoice_number"),
+            "invoice_date": ext_flat.get("invoice_date"),
+            "seller_name": ext_flat.get("vendor_name") or ext_flat.get("seller_name"),
+            "seller_tax_id": ext_flat.get("vendor_tax_id") or ext_flat.get("seller_tax_id"),
+            "subtotal": ext_flat.get("net_amount") if ext_flat.get("net_amount") is not None else raw_totals.get("subtotal"),
+            "vat_amount": ext_flat.get("vat_amount") if ext_flat.get("vat_amount") is not None else raw_totals.get("vat_amount"),
+            "vat_rate": ext_flat.get("vat_rate") or raw_totals.get("vat_rate") or "",
+            "vat_treatment": ext_flat.get("vat_treatment") or raw_capture.get("vat_treatment") or raw_totals.get("vat_treatment") or "",
+            "total_amount": ext_flat.get("total_amount"),
+            "line_items": res.get("line_items") or raw_capture.get("items") or [],
+        }
+
         conf_sum = ext_flat.get("confidence_summary") or {}
         if isinstance(conf_sum, str):
             try:
@@ -448,6 +462,7 @@ def main() -> int:
             "ocr_words_count": len(captured_ocr_words),
             "quality_flags": quality_flags,
             "doc_tier": doc_tier,
+            "tier1_fields": tier1_fields,
             "fields": doc_field_results,
         })
         print(f"  [{idx}/{len(subset)}] {rec['id']} ({cohort}) {elapsed:.1f}s ocr_words={len(captured_ocr_words)} status={status}", flush=True)
