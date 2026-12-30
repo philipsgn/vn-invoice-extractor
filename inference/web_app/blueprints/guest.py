@@ -150,7 +150,8 @@ def guest_scan():
             raise GuestScanError(f"Chế độ dùng thử chỉ hỗ trợ tệp tối đa {max_mb} MB.", code="FILE_TOO_LARGE", status_code=400)
 
         result = GuestScanService.quick_scan_bytes(sid, ip_addr, secret, filename, file_bytes)
-        resp = make_response(jsonify({"success": True, "data": result, "error": None, "request_id": req_id}), 201)
+        http_status = 202 if result.get("status") == "extracting" else 201
+        resp = make_response(jsonify({"success": True, "data": result, "error": None, "request_id": req_id}), http_status)
         return _attach_guest_cookie(resp, signed_token)
     except RequestEntityTooLarge:
         max_mb = GUEST_MAX_FILE_BYTES // (1024 * 1024)
@@ -192,3 +193,51 @@ def guest_get_scan(scan_id: str):
         return _guest_err("NOT_FOUND", "Không tìm thấy kết quả quét nhanh.", 404, req_id, signed_token)
     resp = make_response(jsonify({"success": True, "data": scan, "error": None, "request_id": req_id}), 200)
     return _attach_guest_cookie(resp, signed_token)
+
+
+@guest_bp.route("/api/v1/guest/scans/<scan_id>/callback", methods=["POST"])
+def guest_scan_callback(scan_id: str):
+    """HMAC-SHA256 authenticated callback from stateless HF ZeroGPU Worker for Guest Quick-Scan."""
+    from src.jobs.remote_worker import (
+        HMAC_SIGNATURE_HEADER,
+        HMAC_TIMESTAMP_HEADER,
+        get_ai_worker_secret,
+        verify_signature,
+    )
+
+    req_id = _req_id()
+    worker_secret = get_ai_worker_secret()
+    if not worker_secret:
+        return _guest_err("WORKER_SECRET_NOT_CONFIGURED", "AI_WORKER_SECRET chưa được cấu hình.", 503, req_id)
+
+    raw_body = request.get_data(cache=True) or b""
+    ok, reason = verify_signature(
+        raw_body,
+        request.headers.get(HMAC_TIMESTAMP_HEADER),
+        request.headers.get(HMAC_SIGNATURE_HEADER),
+        worker_secret,
+    )
+    if not ok:
+        return _guest_err("INVALID_SIGNATURE", f"Chữ ký callback không hợp lệ ({reason}).", 401, req_id)
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return _guest_err("INVALID_PAYLOAD", "Payload callback phải là JSON object.", 400, req_id)
+
+    doc_id = str(payload.get("document_id") or "")
+    ws_id = str(payload.get("workspace_id") or "")
+    if doc_id != scan_id or not ws_id.startswith("guest:"):
+        return _guest_err("INVALID_PAYLOAD", "document_id hoặc workspace_id callback không khớp phiên quét khách.", 400, req_id)
+
+    guest_session_id = ws_id.split("guest:", 1)[1].strip()
+    if not guest_session_id.startswith("gst_"):
+        return _guest_err("INVALID_PAYLOAD", "workspace_id callback không hợp lệ.", 400, req_id)
+
+    try:
+        outcome = GuestScanService.apply_remote_callback(guest_session_id, scan_id, payload)
+        return make_response(jsonify({"success": True, "data": outcome, "error": None, "request_id": req_id}), 200)
+    except GuestScanError as exc:
+        return _guest_err(exc.code, exc.message, exc.status_code, req_id)
+    except Exception:
+        current_app.logger.exception("guest_scan_callback failed (request_id=%s, scan_id=%s)", req_id, scan_id)
+        return _guest_err("INTERNAL_ERROR", "Không thể xử lý callback quét nhanh lúc này.", 500, req_id)

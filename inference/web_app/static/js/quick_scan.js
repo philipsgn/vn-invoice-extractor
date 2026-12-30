@@ -39,6 +39,15 @@
     const reqId = (payload && payload.request_id) || '';
     const suffix = reqId ? ` (Mã: ${reqId})` : '';
 
+    if (code === 'REMOTE_WORKER_DISPATCH_FAILED') {
+      return {
+        code: 'REMOTE_WORKER_DISPATCH_FAILED',
+        tone: 'warn',
+        message:
+          (err.message || 'Không thể gửi ảnh tới AI Worker lúc này. Vui lòng thử lại sau ít phút.') +
+          suffix,
+      };
+    }
     if (status === 503 || code === 'LOCAL_AI_UNAVAILABLE') {
       return {
         code: 'LOCAL_AI_UNAVAILABLE',
@@ -234,6 +243,52 @@
     return { ok: true, status: res.status, data: payload.data, payload };
   }
 
+  async function pollGuestScanStatus(scanId, opts) {
+    const options = opts || {};
+    const fn = options.fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
+    if (!fn) throw new Error('Fetch API is unavailable');
+    const intervalMs = Number.isFinite(Number(options.intervalMs)) ? Math.max(0, Number(options.intervalMs)) : 2500;
+    const maxAttempts = Number.isFinite(Number(options.maxAttempts)) ? Math.max(1, Math.floor(Number(options.maxAttempts))) : 48;
+    const onTick = typeof options.onTick === 'function' ? options.onTick : null;
+    const url = `/api/v1/guest/scans/${encodeURIComponent(String(scanId || ''))}`;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (onTick) onTick(attempt, maxAttempts);
+      try {
+        const res = await fn(url, { credentials: 'same-origin' });
+        if (res && res.ok) {
+          const payload = await res.json().catch(() => ({}));
+          if (payload && payload.success && payload.data) {
+            const st = String(payload.data.status || '');
+            if (st === 'done') {
+              return { ok: true, status: 'done', data: payload.data };
+            }
+            if (st === 'failed') {
+              return {
+                ok: false,
+                status: 'failed',
+                error:
+                  payload.data.error_message ||
+                  'AI Worker không thể trích xuất chứng từ này. Lượt quét ảnh đã được hoàn lại.',
+                data: payload.data,
+              };
+            }
+          }
+        }
+      } catch (_) {
+        // Ignore transient network errors and retry until maxAttempts
+      }
+      if (attempt < maxAttempts && intervalMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      }
+    }
+    return {
+      ok: false,
+      status: 'timeout',
+      error: 'AI Worker đang phản hồi chậm hơn dự kiến. Vui lòng đợi ít giây rồi tải lại trang để kiểm tra kết quả.',
+    };
+  }
+
   function initQuickScanPage() {
     if (typeof document === 'undefined') return;
     const cfg = window.__QS_CONFIG__ || {};
@@ -351,7 +406,25 @@
           return;
         }
         if (json.data && json.data.quota) applyQuota(json.data.quota);
-        selectedId = json.data ? json.data.scan_id : null;
+        const scanData = json.data || {};
+        selectedId = scanData.scan_id || null;
+        if (res.status === 202 || scanData.status === 'extracting') {
+          showAlert('info', 'Ảnh đã được gửi tới AI Worker (ZeroGPU). Đang trích xuất, vui lòng chờ 10–30 giây...');
+          if (statusText) statusText.textContent = 'Đang trích xuất trên AI Worker...';
+          const polled = await pollGuestScanStatus(scanData.scan_id);
+          if (polled.ok) {
+            showAlert('success', `Đã trích xuất xong "${file.name}". Kết quả tạm giữ 24 giờ.`);
+            await loadScans();
+            await loadQuota();
+          } else if (polled.status === 'failed') {
+            showAlert('danger', polled.error);
+            await loadQuota();
+          } else {
+            showAlert('warn', polled.error);
+            await loadQuota();
+          }
+          return;
+        }
         showAlert('success', `Đã trích xuất xong "${file.name}". Kết quả tạm giữ 24 giờ.`);
         await loadScans();
       } catch (_) {
@@ -650,6 +723,7 @@
     renderScanDetailHtml,
     formatClaimOutcome,
     claimGuestScans,
+    pollGuestScanStatus,
     initQuickScanPage,
   };
 });

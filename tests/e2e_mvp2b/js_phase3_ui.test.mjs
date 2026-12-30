@@ -402,3 +402,57 @@ test('P3-JS-12: stale play() does not terminate session B; playback NotAllowedEr
   assert.match(sb2.els['qs-alert'].className, /warn/);
   assert.equal(sb2.els['qs-alert'].style.display, 'block');
 });
+
+test('P3-JS-13: pollGuestScanStatus handles extracting->done, failed, and timeout', async () => {
+  const eDisp = qs.mapGuestError(503, { error: { code: 'REMOTE_WORKER_DISPATCH_FAILED', message: 'Worker bận.' }, request_id: 'd1' });
+  assert.equal(eDisp.code, 'REMOTE_WORKER_DISPATCH_FAILED');
+  assert.equal(eDisp.tone, 'warn');
+  assert.match(eDisp.message, /Worker bận/);
+  assert.doesNotMatch(eDisp.message, /serverless nhẹ/);
+
+  // extracting -> done
+  let calls1 = 0;
+  const resDone = await qs.pollGuestScanStatus('gsc_abc123', {
+    intervalMs: 0,
+    maxAttempts: 5,
+    fetchImpl: async () => {
+      calls1 += 1;
+      const status = calls1 < 2 ? 'extracting' : 'done';
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: { scan_id: 'gsc_abc123', status } }),
+      };
+    },
+  });
+  assert.equal(resDone.ok, true);
+  assert.equal(resDone.status, 'done');
+  assert.equal(calls1, 2);
+
+  // extracting -> failed
+  const resFail = await qs.pollGuestScanStatus('gsc_fail', {
+    intervalMs: 0,
+    maxAttempts: 3,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: { scan_id: 'gsc_fail', status: 'failed', error_message: 'OCR failed' } }),
+    }),
+  });
+  assert.equal(resFail.ok, false);
+  assert.equal(resFail.status, 'failed');
+  assert.match(resFail.error, /OCR failed/);
+
+  // timeout
+  const resTimeout = await qs.pollGuestScanStatus('gsc_slow', {
+    intervalMs: 0,
+    maxAttempts: 2,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: { scan_id: 'gsc_slow', status: 'extracting' } }),
+    }),
+  });
+  assert.equal(resTimeout.ok, false);
+  assert.equal(resTimeout.status, 'timeout');
+});

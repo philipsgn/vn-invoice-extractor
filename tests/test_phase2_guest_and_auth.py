@@ -1785,3 +1785,177 @@ def test_r12_01_image_lane_returns_503_without_local_ai(monkeypatch):
         )
         assert r_xml.status_code == 201
         assert r_xml.get_json()["data"]["lane"] == "fast_lane"
+
+
+def test_guest_image_scan_remote_worker_dispatch_callback_and_refund(monkeypatch):
+    """Serverless image upload proxies to HF ZeroGPU Worker via signed callback with idempotency & refund on failure."""
+    import json
+    import sys
+    import fitz
+    from src.jobs import remote_worker as rw
+    from src.services import guest_scan_service as gss
+    from src.services.storage import StorageService
+
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 800, 1000), False)
+    pix.clear_with(255)
+    png_bytes = pix.tobytes("png")
+
+    worker_secret = "test-guest-worker-secret-2026"
+    saved_objs = {}
+    deleted_objs = []
+    dispatched_jobs = []
+
+    def fake_upload_object(bucket, obj_path, data, content_type=""):
+        uri = f"supabase://{bucket}/{obj_path}"
+        saved_objs[uri] = data
+        return uri
+
+    def fake_signed_url(uri, *, expires_in=120):
+        return f"https://storage.example.test/signed?uri={uri}&exp={expires_in}"
+
+    def fake_delete_object(uri):
+        deleted_objs.append(uri)
+        saved_objs.pop(uri, None)
+        return True
+
+    def fake_dispatch(**kwargs):
+        dispatched_jobs.append(kwargs)
+        return {"accepted": True, "job_id": kwargs["job_id"]}
+
+    web_app_mod = sys.modules["app"]
+    monkeypatch.setenv("VNEXTRACT_SERVERLESS", "1")
+    monkeypatch.setenv("AI_WORKER_URL", "https://worker.example.test")
+    monkeypatch.setenv("AI_WORKER_SECRET", worker_secret)
+    monkeypatch.setenv("APP_PUBLIC_URL", "https://app.example.test")
+    monkeypatch.setenv("SUPABASE_URL", "https://proj.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "srv-role-test")
+    monkeypatch.setattr(web_app_mod, "LOCAL_AI_AVAILABLE", False)
+    monkeypatch.setattr(web_app_mod, "cv2", None)
+    monkeypatch.setattr(gss, "is_supabase_storage", lambda: True)
+    monkeypatch.setattr(StorageService, "upload_object", staticmethod(fake_upload_object))
+    monkeypatch.setattr(StorageService, "create_signed_download_url", classmethod(lambda cls, uri, *, expires_in=120: fake_signed_url(uri, expires_in=expires_in)))
+    monkeypatch.setattr(StorageService, "delete_object", staticmethod(fake_delete_object))
+    monkeypatch.setattr(rw, "dispatch_extraction_job", fake_dispatch)
+
+    client = app.test_client()
+    ip_env = {"REMOTE_ADDR": "192.0.2.155"}
+
+    # 1. Dispatch image scan -> 202 extracting
+    r_up = client.post(
+        "/api/v1/guest/scan",
+        data={"file": (io.BytesIO(png_bytes), "receipt_remote.png")},
+        content_type="multipart/form-data",
+        environ_overrides=ip_env,
+    )
+    assert r_up.status_code == 202
+    up_data = r_up.get_json()["data"]
+    assert up_data["status"] == "extracting"
+    assert up_data["lane"] == "image"
+    scan_id = up_data["scan_id"]
+    assert len(dispatched_jobs) == 1
+    assert dispatched_jobs[0]["workspace_id"].startswith("guest:gst_")
+    assert dispatched_jobs[0]["callback_url"] == f"https://app.example.test/api/v1/guest/scans/{scan_id}/callback"
+    guest_ws_id = dispatched_jobs[0]["workspace_id"]
+
+    # 2. Polling GET returns 200 extracting
+    r_poll_1 = client.get(f"/api/v1/guest/scans/{scan_id}", environ_overrides=ip_env)
+    assert r_poll_1.status_code == 200
+    assert r_poll_1.get_json()["data"]["status"] == "extracting"
+
+    # 3. Invalid HMAC callback is rejected with 401
+    bad_cb = json.dumps({"job_id": scan_id, "workspace_id": guest_ws_id, "document_id": scan_id, "status": "done"}).encode("utf-8")
+    r_bad = client.post(
+        f"/api/v1/guest/scans/{scan_id}/callback",
+        data=bad_cb,
+        content_type="application/json",
+        headers={rw.HMAC_TIMESTAMP_HEADER: "1000", rw.HMAC_SIGNATURE_HEADER: "sha256=deadbeef"},
+    )
+    assert r_bad.status_code == 401
+
+    # 4. Valid HMAC callback marks scan done with extracted fields & line items
+    ok_payload = {
+        "job_id": scan_id,
+        "workspace_id": guest_ws_id,
+        "document_id": scan_id,
+        "status": "done",
+        "doc_type": "invoice_image",
+        "page_count": 1,
+        "extraction": {"seller_name": "Cong ty Remote OCR", "invoice_number": "000999", "total_amount": 3300000},
+        "line_items": [{"description": "Van phong pham", "total_amount": 3000000}],
+    }
+    ok_bytes = json.dumps(ok_payload).encode("utf-8")
+    r_ok = client.post(
+        f"/api/v1/guest/scans/{scan_id}/callback",
+        data=ok_bytes,
+        content_type="application/json",
+        headers=rw.sign_payload(ok_bytes, worker_secret),
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.get_json()["data"]["status"] == "done"
+
+    # 5. Duplicate callback is idempotent 200
+    r_dup = client.post(
+        f"/api/v1/guest/scans/{scan_id}/callback",
+        data=ok_bytes,
+        content_type="application/json",
+        headers=rw.sign_payload(ok_bytes, worker_secret),
+    )
+    assert r_dup.status_code == 200
+    assert r_dup.get_json()["data"]["idempotent"] is True
+
+    r_poll_2 = client.get(f"/api/v1/guest/scans/{scan_id}", environ_overrides=ip_env)
+    assert r_poll_2.status_code == 200
+    assert r_poll_2.get_json()["data"]["status"] == "done"
+    assert r_poll_2.get_json()["data"]["extraction"]["seller_name"] == "Cong ty Remote OCR"
+    assert len(r_poll_2.get_json()["data"]["line_items"]) == 1
+
+    # 6. Worker failure callback transitions to failed, deletes object, and refunds quota
+    r_up2 = client.post(
+        "/api/v1/guest/scan",
+        data={"file": (io.BytesIO(png_bytes), "receipt_fail.png")},
+        content_type="multipart/form-data",
+        environ_overrides=ip_env,
+    )
+    assert r_up2.status_code == 202
+    scan_id_2 = r_up2.get_json()["data"]["scan_id"]
+    fail_payload = {
+        "job_id": scan_id_2,
+        "workspace_id": guest_ws_id,
+        "document_id": scan_id_2,
+        "status": "failed",
+        "error_message": "OCR timeout",
+    }
+    fail_bytes = json.dumps(fail_payload).encode("utf-8")
+    r_fail_cb = client.post(
+        f"/api/v1/guest/scans/{scan_id_2}/callback",
+        data=fail_bytes,
+        content_type="application/json",
+        headers=rw.sign_payload(fail_bytes, worker_secret),
+    )
+    assert r_fail_cb.status_code == 200
+    assert r_fail_cb.get_json()["data"]["status"] == "failed"
+    r_poll_fail = client.get(f"/api/v1/guest/scans/{scan_id_2}", environ_overrides=ip_env)
+    assert r_poll_fail.status_code == 200
+    assert r_poll_fail.get_json()["data"]["status"] == "failed"
+    assert "OCR timeout" in r_poll_fail.get_json()["data"]["error_message"]
+    assert any(scan_id_2 in u for u in deleted_objs)
+    with get_db_cursor(commit=False) as cur:
+        cur.execute("SELECT image_scans_used FROM guest_sessions WHERE id = ?", (guest_ws_id.split("guest:", 1)[1],))
+        assert cur.fetchone()["image_scans_used"] == 1
+
+    # 7. Dispatch failure cleans up storage, refunds quota, and returns 503 REMOTE_WORKER_DISPATCH_FAILED
+    def boom_dispatch(**kwargs):
+        raise rw.RemoteWorkerError("Worker unreachable")
+
+    monkeypatch.setattr(rw, "dispatch_extraction_job", boom_dispatch)
+    r_up3 = client.post(
+        "/api/v1/guest/scan",
+        data={"file": (io.BytesIO(png_bytes), "receipt_disp_err.png")},
+        content_type="multipart/form-data",
+        environ_overrides=ip_env,
+    )
+    assert r_up3.status_code == 503
+    assert r_up3.get_json()["error"]["code"] == "REMOTE_WORKER_DISPATCH_FAILED"
+    with get_db_cursor(commit=False) as cur:
+        cur.execute("SELECT image_scans_used FROM guest_sessions WHERE id = ?", (guest_ws_id.split("guest:", 1)[1],))
+        assert cur.fetchone()["image_scans_used"] == 1

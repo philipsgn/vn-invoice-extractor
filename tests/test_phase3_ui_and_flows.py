@@ -266,11 +266,28 @@ def test_p1_02_safe_next_url_and_p3_01_single_segment_invite(monkeypatch):
 
 
 def test_landing_and_quick_scan_copy_tooltip_and_live_camera(monkeypatch):
-    # Hình 1: docs/index.html removes '04 / DÙNG THỬ' and renames nav link
+    # Hình 2 & Hình 4: docs/index.html removes '#demo' credentials section and renames GitHub link to 'Mã nguồn ↗'
     landing_html = (PROJECT_ROOT / "docs/index.html").read_text(encoding="utf-8")
     assert "04 / DÙNG THỬ" not in landing_html
     assert ">Dùng thử<" not in landing_html
-    assert ">Trải nghiệm<" in landing_html
+    assert ">Trải nghiệm<" not in landing_html
+    assert 'id="demo"' not in landing_html
+    assert "admin@vnextract.vn" not in landing_html
+    assert "chief@vnextract.vn" not in landing_html
+    assert "accountant@vnextract.vn" not in landing_html
+    assert ">Giới thiệu dự án<" not in landing_html
+    assert ">Mã nguồn ↗<" in landing_html
+
+    # Hình 3: exact green 'V' SVG favicon synced across web app templates
+    favicon_snippet = "viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23087f70'/%3E"
+    for tpl_rel in (
+        "inference/web_app/templates/quick_scan.html",
+        "inference/web_app/templates/base.html",
+        "inference/web_app/templates/auth/login.html",
+        "inference/web_app/templates/auth/invite_accept.html",
+    ):
+        tpl_html = (PROJECT_ROOT / tpl_rel).read_text(encoding="utf-8")
+        assert 'rel="icon"' in tpl_html and favicon_snippet in tpl_html, f"Missing V favicon in {tpl_rel}"
 
     # Hình 2, 3, 4, 5: /quick-scan polish
     monkeypatch.setattr(app, "testing", False)
@@ -278,6 +295,10 @@ def test_landing_and_quick_scan_copy_tooltip_and_live_camera(monkeypatch):
     r = client.get("/quick-scan")
     assert r.status_code == 200
     html = r.get_data(as_text=True)
+    assert 'rel="icon"' in html and favicon_snippet in html
+    r_login = client.get("/login")
+    assert r_login.status_code == 200
+    assert favicon_snippet in r_login.get_data(as_text=True)
 
     # Hình 3: Clean heading + info tooltip (no pill, no "không cần đăng nhập")
     assert "Quét nhanh miễn phí" not in html

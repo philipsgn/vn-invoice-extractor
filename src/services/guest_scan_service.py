@@ -38,6 +38,7 @@ GUEST_MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB per quick-scan file
 GUEST_DAILY_IMAGE_LIMIT = 5
 GUEST_DAILY_FAST_LANE_LIMIT = 15
 GUEST_ALLOWED_EXTENSIONS = {"xml", "pdf", "png", "jpg", "jpeg"}
+GUEST_REMOTE_TIMEOUT_SECONDS = 180
 _DEV_FALLBACK_SECRET = "vnextract-guest-dev-fallback-key"
 
 _last_purge_mono = 0.0
@@ -558,6 +559,13 @@ class GuestScanService:
                 return False
         return bool(getattr(mod, "LOCAL_AI_AVAILABLE", False) and getattr(mod, "cv2", None) is not None)
 
+    @staticmethod
+    def _is_remote_image_worker_available() -> bool:
+        """Return True when remote HF ZeroGPU worker, Supabase Storage, and public callback URL are configured."""
+        from src.jobs.remote_worker import get_app_public_url, is_remote_worker_enabled
+
+        return bool(is_remote_worker_enabled() and is_supabase_storage() and get_app_public_url())
+
     @classmethod
     def quick_scan_bytes(
         cls,
@@ -567,7 +575,12 @@ class GuestScanService:
         filename: str,
         file_bytes: bytes,
     ) -> Dict[str, Any]:
-        """Validate, quota-gate, extract, and persist a temporary 24h Guest Quick-Scan."""
+        """Validate, quota-gate, extract (or dispatch to HF ZeroGPU Worker), and persist a temporary 24h Guest Quick-Scan."""
+        from src.jobs.remote_worker import (
+            dispatch_extraction_job,
+            get_app_public_url,
+            sanitize_worker_error,
+        )
         from src.pipeline.classifier import DocumentClassifier
         from src.pipeline.orchestrator import PipelineOrchestrator
 
@@ -596,8 +609,10 @@ class GuestScanService:
 
         doc_type, _page_count = DocumentClassifier.classify(clean_name, file_bytes)
         is_image_lane = doc_type not in ("invoice_xml_hddt", "invoice_pdf_digital")
-        # R12-01: Reject image/scanned-PDF uploads cleanly with 503 BEFORE reserving quota in lightweight serverless mode.
-        if is_image_lane and not cls._is_local_image_ai_available():
+        use_remote_worker = is_image_lane and not cls._is_local_image_ai_available()
+        # R12-01: Reject image/scanned-PDF uploads cleanly with 503 BEFORE reserving quota
+        # when neither local OCR stack nor remote HF ZeroGPU worker is available.
+        if use_remote_worker and not cls._is_remote_image_worker_available():
             raise GuestScanError(
                 "Chức năng quét ảnh/PDF scan tạm tắt ở chế độ serverless nhẹ. Hãy dùng XML/PDF điện tử hoặc đăng nhập vào Workspace để xử lý qua AI Worker.",
                 code="LOCAL_AI_UNAVAILABLE",
@@ -610,6 +625,7 @@ class GuestScanService:
         storage_uri = ""
         quota_refunded = False
         quota_daily_date = _today_utc()
+        remote_dispatched_attempted = False
         quota_res = cls._reserve_quota(guest_session_id, ip_hash, is_image_lane=is_image_lane)
         try:
             quota_daily_date = str(quota_res.get("daily_date") or quota_daily_date)
@@ -653,6 +669,88 @@ class GuestScanService:
                     code="GUEST_SESSION_EXPIRED",
                     status_code=410,
                 )
+
+            if use_remote_worker:
+                storage_uri = _build_guest_storage_uri(guest_session_id, scan_id, ext)
+                storage_uri = _save_guest_object(guest_session_id, scan_id, ext, file_bytes)
+                pre_dispatch_rejected = False
+                with get_db_cursor(commit=True) as cur:
+                    begin_write_lock(cur, lock_key=f"guest_claim:{guest_session_id}")
+                    cur.execute(
+                        "SELECT claimed_by_user_id, expires_at FROM guest_sessions WHERE id = ?",
+                        (guest_session_id,),
+                    )
+                    sess_pre = cur.fetchone()
+                    exp_pre = _parse_utc(sess_pre["expires_at"]) if sess_pre else None
+                    cur.execute(
+                        "SELECT status FROM guest_scans WHERE id = ? AND guest_session_id = ?",
+                        (scan_id, guest_session_id),
+                    )
+                    scan_pre = cur.fetchone()
+                    if (
+                        not sess_pre
+                        or sess_pre["claimed_by_user_id"] is not None
+                        or (exp_pre is not None and exp_pre <= _utc_now())
+                        or not scan_pre
+                        or scan_pre["status"] != "extracting"
+                    ):
+                        _refund_quota_in_tx(cur, guest_session_id, ip_hash, quota_daily_date, is_image_lane=is_image_lane)
+                        pre_dispatch_rejected = True
+                    else:
+                        cur.execute(
+                            """
+                            UPDATE guest_scans
+                            SET storage_uri = ?
+                            WHERE id = ? AND guest_session_id = ? AND status = 'extracting'
+                            """,
+                            (storage_uri, scan_id, guest_session_id),
+                        )
+                        if cur.rowcount == 0:
+                            _refund_quota_in_tx(cur, guest_session_id, ip_hash, quota_daily_date, is_image_lane=is_image_lane)
+                            pre_dispatch_rejected = True
+                if pre_dispatch_rejected:
+                    quota_refunded = True
+                    if _delete_guest_object(storage_uri):
+                        storage_uri = ""
+                    raise GuestScanError(
+                        "Phiên quét tạm đã hết hạn trong quá trình xử lý.",
+                        code="GUEST_SESSION_EXPIRED",
+                        status_code=410,
+                    )
+
+                file_download_url = StorageService.create_signed_download_url(storage_uri, expires_in=600)
+                callback_url = f"{get_app_public_url()}/api/v1/guest/scans/{scan_id}/callback"
+                remote_dispatched_attempted = True
+                try:
+                    dispatch_extraction_job(
+                        job_id=scan_id,
+                        workspace_id=f"guest:{guest_session_id}",
+                        document_id=scan_id,
+                        filename=clean_name,
+                        file_download_url=file_download_url,
+                        callback_url=callback_url,
+                        enable_cloud_ai=False,
+                    )
+                except Exception as disp_exc:
+                    logger.warning("Guest remote worker dispatch failed for %s: %s", scan_id, sanitize_worker_error(disp_exc))
+                    raise GuestScanError(
+                        "Không thể gửi ảnh tới AI Worker lúc này. Vui lòng thử lại sau ít phút.",
+                        code="REMOTE_WORKER_DISPATCH_FAILED",
+                        status_code=503,
+                    ) from disp_exc
+
+                quota = cls.get_quota_status(guest_session_id, ip_addr, secret)
+                return {
+                    "scan_id": scan_id,
+                    "filename": clean_name,
+                    "doc_type": doc_type,
+                    "lane": "image",
+                    "status": "extracting",
+                    "extraction": {},
+                    "line_items": [],
+                    "expires_at": expires_at,
+                    "quota": quota,
+                }
 
             if doc_type == "invoice_xml_hddt":
                 extracted = PipelineOrchestrator.extract_stateless_bytes(clean_name, file_bytes, enable_cloud_ai=False)
@@ -750,6 +848,45 @@ class GuestScanService:
                     status_code=410,
                 )
         except Exception:
+            # If remote dispatch was already attempted, check atomically whether an early callback
+            # already moved the row to a terminal state before refunding or deleting the object.
+            if remote_dispatched_attempted:
+                already_terminal = False
+                with get_db_cursor(commit=True) as cur:
+                    begin_write_lock(cur, lock_key=f"guest_claim:{guest_session_id}")
+                    cur.execute(
+                        "SELECT status FROM guest_scans WHERE id = ? AND guest_session_id = ?",
+                        (scan_id, guest_session_id),
+                    )
+                    cur_row = cur.fetchone()
+                    if cur_row and cur_row["status"] != "extracting":
+                        already_terminal = True
+                    elif cur_row and cur_row["status"] == "extracting":
+                        if not quota_refunded:
+                            _refund_quota_in_tx(cur, guest_session_id, ip_hash, quota_daily_date, is_image_lane=is_image_lane)
+                            quota_refunded = True
+                        cur.execute(
+                            """
+                            UPDATE guest_scans
+                            SET status = 'failed',
+                                extraction_json = ?
+                            WHERE id = ? AND guest_session_id = ? AND status = 'extracting'
+                            """,
+                            (
+                                json.dumps({"error": "Không thể gửi ảnh tới AI Worker lúc này."}, ensure_ascii=False),
+                                scan_id,
+                                guest_session_id,
+                            ),
+                        )
+                if not already_terminal and storage_uri:
+                    if _delete_guest_object(storage_uri):
+                        with get_db_cursor(commit=True) as cur:
+                            cur.execute(
+                                "UPDATE guest_scans SET storage_uri = '' WHERE id = ? AND guest_session_id = ? AND status = 'failed'",
+                                (scan_id, guest_session_id),
+                            )
+                raise
+
             retained_uri = ""
             if storage_uri:
                 if not _delete_guest_object(storage_uri):
@@ -812,6 +949,115 @@ class GuestScanService:
         }
 
     @classmethod
+    def apply_remote_callback(
+        cls,
+        guest_session_id: str,
+        scan_id: str,
+        payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Atomically apply an HMAC-verified HF ZeroGPU Worker callback to a guest scan."""
+        from src.jobs.remote_worker import sanitize_worker_error
+
+        uri_to_delete = ""
+        outcome: Dict[str, Any]
+        now_dt = _utc_now()
+        with get_db_cursor(commit=True) as cur:
+            begin_write_lock(cur, lock_key=f"guest_claim:{guest_session_id}")
+            cur.execute(
+                """
+                SELECT id, filename, doc_type, page_count, storage_uri, status, expires_at
+                FROM guest_scans
+                WHERE id = ? AND guest_session_id = ?
+                """,
+                (scan_id, guest_session_id),
+            )
+            scan = cur.fetchone()
+            if not scan:
+                raise GuestScanError("Không tìm thấy phiên quét khách.", code="NOT_FOUND", status_code=404)
+
+            cur_status = str(scan["status"] or "")
+            if cur_status in ("done", "failed", "claimed", "claim_failed"):
+                return {"scan_id": scan_id, "status": cur_status, "idempotent": True}
+
+            cur.execute(
+                """
+                SELECT claimed_by_user_id, expires_at, ip_hash, daily_date
+                FROM guest_sessions
+                WHERE id = ?
+                """,
+                (guest_session_id,),
+            )
+            sess = cur.fetchone()
+            sess_exp = _parse_utc(sess["expires_at"]) if sess else None
+            scan_exp = _parse_utc(scan["expires_at"])
+            is_expired = (
+                not sess
+                or sess["claimed_by_user_id"] is not None
+                or (sess_exp is not None and sess_exp <= now_dt)
+                or (scan_exp is not None and scan_exp <= now_dt)
+            )
+            if is_expired:
+                if sess:
+                    _refund_quota_in_tx(cur, guest_session_id, sess["ip_hash"], str(sess["daily_date"]), is_image_lane=True)
+                cur.execute(
+                    """
+                    UPDATE guest_scans
+                    SET status = 'failed', extraction_json = ?
+                    WHERE id = ? AND guest_session_id = ? AND status = 'extracting'
+                    """,
+                    (json.dumps({"error": "Phiên quét tạm đã hết hạn trong quá trình xử lý."}, ensure_ascii=False), scan_id, guest_session_id),
+                )
+                uri_to_delete = str(scan["storage_uri"] or "")
+                outcome = {"scan_id": scan_id, "status": "failed", "expired": True}
+            elif str(payload.get("status") or "").lower() == "done":
+                ext_data = payload.get("extraction") if isinstance(payload.get("extraction"), dict) else {}
+                line_items = payload.get("line_items") if isinstance(payload.get("line_items"), list) else []
+                final_doc_type = str(payload.get("doc_type") or scan["doc_type"] or "invoice_image")
+                try:
+                    final_page_count = max(1, int(payload.get("page_count") or scan["page_count"] or 1))
+                except (TypeError, ValueError):
+                    final_page_count = max(1, int(scan["page_count"] or 1))
+                cur.execute(
+                    """
+                    UPDATE guest_scans
+                    SET doc_type = ?, page_count = ?, status = 'done',
+                        extraction_json = ?, line_items_json = ?
+                    WHERE id = ? AND guest_session_id = ? AND status = 'extracting'
+                    """,
+                    (
+                        final_doc_type,
+                        final_page_count,
+                        json.dumps(ext_data, ensure_ascii=False, default=str),
+                        json.dumps(line_items, ensure_ascii=False, default=str),
+                        scan_id,
+                        guest_session_id,
+                    ),
+                )
+                outcome = {"scan_id": scan_id, "status": "done"}
+            else:
+                raw_err = payload.get("error_message") or payload.get("error") or "AI Worker không thể trích xuất chứng từ này."
+                err_msg = sanitize_worker_error(raw_err)
+                _refund_quota_in_tx(cur, guest_session_id, sess["ip_hash"], str(sess["daily_date"]), is_image_lane=True)
+                cur.execute(
+                    """
+                    UPDATE guest_scans
+                    SET status = 'failed', extraction_json = ?
+                    WHERE id = ? AND guest_session_id = ? AND status = 'extracting'
+                    """,
+                    (json.dumps({"error": err_msg}, ensure_ascii=False), scan_id, guest_session_id),
+                )
+                uri_to_delete = str(scan["storage_uri"] or "")
+                outcome = {"scan_id": scan_id, "status": "failed", "error": err_msg}
+
+        if uri_to_delete and _delete_guest_object(uri_to_delete):
+            with get_db_cursor(commit=True) as cur:
+                cur.execute(
+                    "UPDATE guest_scans SET storage_uri = '' WHERE id = ? AND guest_session_id = ? AND status = 'failed'",
+                    (scan_id, guest_session_id),
+                )
+        return outcome
+
+    @classmethod
     def has_unclaimed_scans(cls, guest_session_id: str) -> bool:
         """Boolean-only check (no document data leaked) for post-login claim prompts."""
         now_dt = _utc_now()
@@ -871,6 +1117,7 @@ class GuestScanService:
     @classmethod
     def get_scan(cls, guest_session_id: str, scan_id: str) -> Optional[Dict[str, Any]]:
         now_dt = _utc_now()
+        timed_out_uri = ""
         with get_db_cursor(commit=False) as cur:
             cur.execute("SELECT claimed_by_user_id FROM guest_sessions WHERE id = ?", (guest_session_id,))
             srow = cur.fetchone()
@@ -878,10 +1125,10 @@ class GuestScanService:
                 return None
             cur.execute(
                 """
-                SELECT id, filename, file_size, doc_type, status, extraction_json, line_items_json,
+                SELECT id, filename, file_size, doc_type, status, storage_uri, extraction_json, line_items_json,
                        claimed_document_id, expires_at, created_at
                 FROM guest_scans
-                WHERE id = ? AND guest_session_id = ? AND status IN ('done', 'claim_failed')
+                WHERE id = ? AND guest_session_id = ? AND status IN ('extracting', 'done', 'claim_failed', 'failed')
                 """,
                 (scan_id, guest_session_id),
             )
@@ -891,18 +1138,76 @@ class GuestScanService:
         exp_dt = _parse_utc(r["expires_at"])
         if exp_dt and exp_dt <= now_dt:
             return None
-        return {
+
+        status_val = str(r["status"] or "")
+        doc_type_val = r["doc_type"]
+        extraction_obj = json.loads(r["extraction_json"] or "{}")
+        if not isinstance(extraction_obj, dict):
+            extraction_obj = {}
+        line_items_val = json.loads(r["line_items_json"] or "[]")
+
+        if status_val == "extracting":
+            created_dt = _parse_utc(r["created_at"])
+            if created_dt and (now_dt - created_dt).total_seconds() >= GUEST_REMOTE_TIMEOUT_SECONDS:
+                timeout_msg = f"Quá thời gian chờ phản hồi từ AI Worker ({GUEST_REMOTE_TIMEOUT_SECONDS} giây). Lượt quét ảnh đã được hoàn lại."
+                did_timeout = False
+                with get_db_cursor(commit=True) as cur:
+                    begin_write_lock(cur, lock_key=f"guest_claim:{guest_session_id}")
+                    cur.execute(
+                        "SELECT ip_hash, daily_date FROM guest_sessions WHERE id = ?",
+                        (guest_session_id,),
+                    )
+                    sess_to = cur.fetchone()
+                    cur.execute(
+                        "SELECT status, storage_uri, doc_type, extraction_json, line_items_json FROM guest_scans WHERE id = ? AND guest_session_id = ?",
+                        (scan_id, guest_session_id),
+                    )
+                    scan_to = cur.fetchone()
+                    if scan_to and scan_to["status"] == "extracting":
+                        if sess_to:
+                            _refund_quota_in_tx(cur, guest_session_id, sess_to["ip_hash"], str(sess_to["daily_date"]), is_image_lane=True)
+                        cur.execute(
+                            """
+                            UPDATE guest_scans
+                            SET status = 'failed', extraction_json = ?
+                            WHERE id = ? AND guest_session_id = ? AND status = 'extracting'
+                            """,
+                            (json.dumps({"error": timeout_msg}, ensure_ascii=False), scan_id, guest_session_id),
+                        )
+                        if cur.rowcount:
+                            did_timeout = True
+                            timed_out_uri = str(scan_to["storage_uri"] or "")
+                    elif scan_to:
+                        status_val = str(scan_to["status"] or status_val)
+                        doc_type_val = scan_to["doc_type"]
+                        fresh_ext = json.loads(scan_to["extraction_json"] or "{}")
+                        extraction_obj = fresh_ext if isinstance(fresh_ext, dict) else {}
+                        line_items_val = json.loads(scan_to["line_items_json"] or "[]")
+                if did_timeout:
+                    status_val = "failed"
+                    extraction_obj = {"error": timeout_msg}
+                    if timed_out_uri and _delete_guest_object(timed_out_uri):
+                        with get_db_cursor(commit=True) as cur:
+                            cur.execute(
+                                "UPDATE guest_scans SET storage_uri = '' WHERE id = ? AND guest_session_id = ? AND status = 'failed'",
+                                (scan_id, guest_session_id),
+                            )
+
+        out: Dict[str, Any] = {
             "scan_id": r["id"],
             "filename": r["filename"],
             "file_size": int(r["file_size"] or 0),
-            "doc_type": r["doc_type"],
-            "status": r["status"],
-            "extraction": json.loads(r["extraction_json"] or "{}"),
-            "line_items": json.loads(r["line_items_json"] or "[]"),
+            "doc_type": doc_type_val,
+            "status": status_val,
+            "extraction": extraction_obj,
+            "line_items": line_items_val,
             "claimed_document_id": None,
             "expires_at": str(r["expires_at"]),
             "created_at": str(r["created_at"]),
         }
+        if status_val == "failed":
+            out["error_message"] = str(extraction_obj.get("error") or "AI Worker không thể trích xuất chứng từ này.")
+        return out
 
     @classmethod
     def claim_guest_scans(
