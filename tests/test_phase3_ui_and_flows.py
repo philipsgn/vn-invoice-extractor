@@ -263,3 +263,50 @@ def test_p1_02_safe_next_url_and_p3_01_single_segment_invite(monkeypatch):
     # design_system.css defines mobile-open rule
     ds_css = (PROJECT_ROOT / "inference/web_app/static/css/design_system.css").read_text(encoding="utf-8")
     assert ".app-sidebar.mobile-open" in ds_css
+
+
+def test_landing_and_quick_scan_copy_tooltip_and_live_camera(monkeypatch):
+    # Hình 1: docs/index.html removes '04 / DÙNG THỬ' and renames nav link
+    landing_html = (PROJECT_ROOT / "docs/index.html").read_text(encoding="utf-8")
+    assert "04 / DÙNG THỬ" not in landing_html
+    assert ">Dùng thử<" not in landing_html
+    assert ">Trải nghiệm<" in landing_html
+
+    # Hình 2, 3, 4, 5: /quick-scan polish
+    monkeypatch.setattr(app, "testing", False)
+    client = app.test_client()
+    r = client.get("/quick-scan")
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+
+    # Hình 3: Clean heading + info tooltip (no pill, no "không cần đăng nhập")
+    assert "Quét nhanh miễn phí" not in html
+    assert "không cần đăng nhập" not in html.lower()
+    assert "Thử quét hóa đơn ngay" in html
+    assert 'id="qs-info-btn"' in html
+    assert 'id="qs-info-tooltip"' in html
+    assert "tự xóa sau 24 giờ cho tới khi bạn chọn lưu vào Workspace" in html
+
+    # Hình 2: Quota caption clarifies remaining 24h allowance
+    assert "Hạn mức còn lại trong 24 giờ" in html
+    assert 'id="qs-quota-fast"' in html
+    assert 'id="qs-quota-image"' in html
+
+    # Hình 4: Clearly notes single-file Quick-Scan vs .ZIP batch in Workspace
+    assert ".ZIP hàng loạt trong Workspace" in html
+
+    # Hình 5: Live camera modal button + preserved capture fallback input
+    assert 'id="qs-camera-btn"' in html
+    assert "Chụp ảnh trực tiếp" in html
+    assert 'id="qs-camera-modal"' in html
+    assert 'id="qs-camera-video"' in html
+    assert 'id="qs-camera-snap"' in html
+    assert 'id="qs-camera-input"' in html
+    assert 'capture="environment"' in html
+
+    # quick_scan.js stops camera tracks cleanly and handles fallback
+    qs_js = (PROJECT_ROOT / "inference/web_app/static/js/quick_scan.js").read_text(encoding="utf-8")
+    assert "getUserMedia" in qs_js
+    assert "track.stop()" in qs_js
+    assert "pagehide" in qs_js
+    assert "setInfoOpen" in qs_js

@@ -240,6 +240,14 @@
     const dropzone = document.getElementById('qs-dropzone');
     const fileInput = document.getElementById('qs-file-input');
     const cameraInput = document.getElementById('qs-camera-input');
+    const cameraBtn = document.getElementById('qs-camera-btn');
+    const cameraModal = document.getElementById('qs-camera-modal');
+    const cameraVideo = document.getElementById('qs-camera-video');
+    const cameraCanvas = document.getElementById('qs-camera-canvas');
+    const cameraSnap = document.getElementById('qs-camera-snap');
+    const cameraClose = document.getElementById('qs-camera-close');
+    const infoWrap = document.getElementById('qs-info-wrap');
+    const infoBtn = document.getElementById('qs-info-btn');
     const alertBox = document.getElementById('qs-alert');
     const listEl = document.getElementById('qs-scans-list');
     const detailEl = document.getElementById('qs-detail-panel');
@@ -384,6 +392,219 @@
         if (files && files.length > 0) uploadSingleFile(files[0]);
         e.target.value = '';
       });
+    }
+
+    // Info tooltip single state source (hover, focus, click, outside click & Escape always sync aria-expanded)
+    let infoPinned = false;
+    let infoSuppressed = false;
+    function setInfoOpen(open, { pin = null } = {}) {
+      if (!infoWrap || !infoBtn) return;
+      if (pin !== null) infoPinned = Boolean(pin);
+      infoWrap.classList.toggle('is-open', Boolean(open));
+      infoBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (infoBtn && infoWrap) {
+      infoBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        infoSuppressed = false;
+        const willOpen = !(infoPinned && infoWrap.classList.contains('is-open'));
+        setInfoOpen(willOpen, { pin: willOpen });
+      });
+      infoWrap.addEventListener('mouseenter', () => {
+        if (!infoSuppressed) setInfoOpen(true);
+      });
+      infoWrap.addEventListener('mouseleave', () => {
+        infoSuppressed = false;
+        if (!infoPinned) setInfoOpen(false);
+      });
+      infoBtn.addEventListener('focus', () => {
+        if (!infoSuppressed) setInfoOpen(true);
+      });
+      infoBtn.addEventListener('blur', () => {
+        infoSuppressed = false;
+        if (!infoPinned) setInfoOpen(false);
+      });
+      document.addEventListener('click', (e) => {
+        if (infoWrap.classList.contains('is-open') && !infoWrap.contains(e.target)) {
+          infoSuppressed = false;
+          setInfoOpen(false, { pin: false });
+        }
+      });
+    }
+
+    // Live camera capture modal (single-flight request seq, guaranteed cleanup, focus trap & safe fallback)
+    let activeStream = null;
+    let cameraRequestSeq = 0;
+    let cameraOpening = false;
+    let cameraModalOpen = false;
+    let cameraCaptureBusy = false;
+
+    function stopStreamTracks(stream) {
+      if (stream && typeof stream.getTracks === 'function') {
+        stream.getTracks().forEach((track) => {
+          try { track.stop(); } catch (_) {}
+        });
+      }
+    }
+    function stopCameraStream() {
+      stopStreamTracks(activeStream);
+      activeStream = null;
+      if (cameraVideo) {
+        try { cameraVideo.srcObject = null; } catch (_) {}
+      }
+    }
+    function closeCameraModal({ restoreFocus = true } = {}) {
+      cameraRequestSeq += 1; // invalidate any in-flight getUserMedia promise
+      cameraOpening = false;
+      cameraCaptureBusy = false;
+      const wasOpen = cameraModalOpen || Boolean(cameraModal && cameraModal.classList.contains('is-open'));
+      cameraModalOpen = false;
+      stopCameraStream();
+      if (cameraSnap) cameraSnap.disabled = false;
+      if (cameraModal) cameraModal.classList.remove('is-open');
+      if (restoreFocus && wasOpen && cameraBtn && typeof cameraBtn.focus === 'function') {
+        try { cameraBtn.focus(); } catch (_) {}
+      }
+    }
+    async function openLiveCamera() {
+      if (cameraOpening || cameraModalOpen) return;
+      const canGetMedia =
+        typeof navigator !== 'undefined' &&
+        navigator.mediaDevices &&
+        typeof navigator.mediaDevices.getUserMedia === 'function';
+      if (!canGetMedia || !cameraModal || !cameraVideo) {
+        if (cameraInput) cameraInput.click();
+        return;
+      }
+      const reqId = ++cameraRequestSeq;
+      cameraOpening = true;
+      let acquiredStream = null;
+      try {
+        acquiredStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+        if (reqId !== cameraRequestSeq) {
+          stopStreamTracks(acquiredStream);
+          return;
+        }
+        activeStream = acquiredStream;
+        cameraVideo.srcObject = activeStream;
+        if (typeof cameraVideo.play === 'function') {
+          await cameraVideo.play();
+        }
+        if (reqId !== cameraRequestSeq) {
+          stopStreamTracks(acquiredStream);
+          return;
+        }
+        cameraOpening = false;
+        cameraModalOpen = true;
+        cameraCaptureBusy = false;
+        if (cameraSnap) cameraSnap.disabled = false;
+        cameraModal.classList.add('is-open');
+        const initialFocus = cameraClose || cameraSnap;
+        if (initialFocus && typeof initialFocus.focus === 'function') {
+          try { initialFocus.focus(); } catch (_) {}
+        }
+      } catch (err) {
+        stopStreamTracks(acquiredStream);
+        const isCurrent = reqId === cameraRequestSeq;
+        if (isCurrent) {
+          cameraOpening = false;
+          closeCameraModal({ restoreFocus: false });
+          if (!acquiredStream && err && (err.name === 'NotAllowedError' || err.name === 'NotFoundError' || err.name === 'PermissionDeniedError')) {
+            if (cameraInput) cameraInput.click();
+          } else {
+            showAlert('warn', 'Không thể khởi động camera trực tiếp. Vui lòng chọn tệp ảnh hoặc thử lại.');
+          }
+        }
+      }
+    }
+    if (cameraBtn) {
+      cameraBtn.addEventListener('click', openLiveCamera);
+    }
+    if (cameraClose) {
+      cameraClose.addEventListener('click', () => closeCameraModal({ restoreFocus: true }));
+    }
+    if (cameraModal) {
+      cameraModal.addEventListener('click', (e) => {
+        if (e.target === cameraModal) closeCameraModal({ restoreFocus: true });
+      });
+    }
+    if (cameraSnap && cameraVideo && cameraCanvas) {
+      cameraSnap.addEventListener('click', () => {
+        if (cameraCaptureBusy || !cameraModalOpen) return;
+        const vw = cameraVideo.videoWidth || 0;
+        const vh = cameraVideo.videoHeight || 0;
+        if (!vw || !vh) {
+          showAlert('warn', 'Camera chưa sẵn sàng. Vui lòng đợi hình ảnh hiển thị rồi thử chụp lại.');
+          return;
+        }
+        cameraCaptureBusy = true;
+        cameraSnap.disabled = true;
+        const snapSeq = cameraRequestSeq;
+        try {
+          cameraCanvas.width = vw;
+          cameraCanvas.height = vh;
+          const ctx2d = cameraCanvas.getContext('2d');
+          if (!ctx2d) {
+            closeCameraModal({ restoreFocus: true });
+            showAlert('danger', 'Trình duyệt không hỗ trợ chụp khung hình. Vui lòng chọn tệp ảnh.');
+            return;
+          }
+          ctx2d.drawImage(cameraVideo, 0, 0, vw, vh);
+          cameraCanvas.toBlob(
+            (blob) => {
+              if (snapSeq !== cameraRequestSeq) return;
+              closeCameraModal({ restoreFocus: true });
+              if (!blob) {
+                showAlert('danger', 'Không thể tạo ảnh từ camera. Vui lòng thử lại.');
+                return;
+              }
+              const fileName = `camera_invoice_${Date.now()}.jpg`;
+              const capturedFile = typeof File === 'function'
+                ? new File([blob], fileName, { type: 'image/jpeg' })
+                : blob;
+              uploadSingleFile(capturedFile);
+            },
+            'image/jpeg',
+            0.92
+          );
+        } catch (_) {
+          closeCameraModal({ restoreFocus: true });
+          showAlert('danger', 'Không thể chụp ảnh từ camera. Vui lòng chọn tệp ảnh.');
+        }
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (cameraOpening || cameraModalOpen || (cameraModal && cameraModal.classList.contains('is-open'))) {
+          closeCameraModal({ restoreFocus: true });
+        }
+        if (infoWrap && infoWrap.classList.contains('is-open')) {
+          infoSuppressed = true;
+          setInfoOpen(false, { pin: false });
+        }
+        return;
+      }
+      if (e.key === 'Tab' && cameraModalOpen && cameraModal && cameraModal.classList.contains('is-open')) {
+        const focusables = [cameraClose, cameraSnap].filter((el) => el && !el.disabled);
+        if (focusables.length >= 2) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement;
+          if (e.shiftKey && (active === first || !cameraModal.contains(active))) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && (active === last || !cameraModal.contains(active))) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', () => closeCameraModal({ restoreFocus: false }));
     }
 
     if (claimBtn && claimWs) {

@@ -150,3 +150,255 @@ test('P3-JS-08: auto-claim prompt does not overwrite partial claim warning on re
   assert.match(src, /cfg\.autoClaim\s*&&\s*!autoClaimPromptShown\s*&&\s*scansCache\.length\s*>\s*0/);
   assert.match(src, /const\s+outcome\s*=\s*formatClaimOutcome\(out\.data\);\s*autoClaimPromptShown\s*=\s*true;/);
 });
+
+function createQuickScanDomSandbox({ getUserMedia, toBlobImpl } = {}) {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const makeEl = (id) => {
+    const classes = new Set();
+    const listeners = {};
+    const attrs = {};
+    const el = {
+      id,
+      disabled: false,
+      value: '',
+      textContent: '',
+      innerHTML: '',
+      style: {},
+      videoWidth: 640,
+      videoHeight: 480,
+      srcObject: null,
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+        toggle: (c, force) => {
+          if (force === true) classes.add(c);
+          else if (force === false) classes.delete(c);
+          else if (classes.has(c)) classes.delete(c);
+          else classes.add(c);
+        },
+      },
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      getAttribute: (k) => attrs[k] ?? null,
+      addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+      dispatch: (ev, evtObj = {}) => {
+        const event = { target: el, preventDefault() {}, stopPropagation() {}, ...evtObj };
+        (listeners[ev] || []).forEach((fn) => fn(event));
+      },
+      querySelectorAll: () => [],
+      contains: (node) => node === el || (el._children || []).includes(node),
+      focus: () => { doc.activeElement = el; },
+      click: () => { el.clickCount = (el.clickCount || 0) + 1; el.dispatch('click'); },
+      play: async () => {},
+      getContext: () => ({ drawImage: () => {} }),
+      toBlob: toBlobImpl || ((cb) => setTimeout(() => cb({ type: 'image/jpeg', size: 100 }), 0)),
+      clickCount: 0,
+    };
+    return el;
+  };
+
+  const els = {};
+  [
+    'qs-dropzone', 'qs-file-input', 'qs-camera-input', 'qs-camera-btn',
+    'qs-camera-modal', 'qs-camera-video', 'qs-camera-canvas',
+    'qs-camera-snap', 'qs-camera-close', 'qs-info-wrap', 'qs-info-btn',
+    'qs-alert', 'qs-scans-list', 'qs-detail-panel', 'qs-claim-bar',
+    'qs-claim-ws', 'qs-claim-btn', 'qs-status-text',
+  ].forEach((id) => { els[id] = makeEl(id); });
+  els['qs-info-wrap']._children = [els['qs-info-btn']];
+  els['qs-camera-modal']._children = [els['qs-camera-close'], els['qs-camera-snap']];
+
+  const docListeners = {};
+  const winListeners = {};
+  const uploads = [];
+  const doc = {
+    activeElement: els['qs-camera-btn'],
+    getElementById: (id) => els[id] || null,
+    addEventListener: (ev, fn) => { (docListeners[ev] = docListeners[ev] || []).push(fn); },
+    dispatch: (ev, evtObj = {}) => {
+      const event = { target: doc, preventDefault() {}, stopPropagation() {}, ...evtObj };
+      (docListeners[ev] || []).forEach((fn) => fn(event));
+    },
+  };
+  const win = {
+    __QS_CONFIG__: { isAuthenticated: false, autoClaim: false },
+    addEventListener: (ev, fn) => { (winListeners[ev] = winListeners[ev] || []).push(fn); },
+    dispatch: (ev, evtObj = {}) => { (winListeners[ev] || []).forEach((fn) => fn(evtObj)); },
+  };
+  const sandbox = {
+    window: win,
+    document: doc,
+    navigator: getUserMedia ? { mediaDevices: { getUserMedia } } : {},
+    FormData: class { constructor() { this.items = []; } append(k, v) { this.items.push([k, v]); } },
+    File: class { constructor(parts, name, opts) { this.parts = parts; this.name = name; this.type = opts?.type || ''; } },
+    fetch: async (url, opts) => {
+      if (url === '/api/v1/guest/scan') uploads.push(opts.body);
+      return { ok: true, status: 200, json: async () => ({ success: true, data: { items: [], scan_id: 'gsc_cam' } }) };
+    },
+    setTimeout,
+    clearTimeout,
+    Promise,
+    Date,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Intl,
+    Math,
+  };
+  const ctx = vm.createContext(sandbox);
+  const src = fs.readFileSync(new URL('../../inference/web_app/static/js/quick_scan.js', import.meta.url), 'utf8');
+  vm.runInContext(src, ctx);
+  win.VNExtractQuickScan.initQuickScanPage();
+  return { els, doc, win, uploads };
+}
+
+test('P3-JS-09: overlapping camera requests and Escape while pending leave zero live tracks', async () => {
+  const resolvers = [];
+  const trackStates = [];
+  const makeStream = () => {
+    const t = { state: 'live', stop() { this.state = 'ended'; } };
+    trackStates.push(t);
+    return { getTracks: () => [t] };
+  };
+  const { els, doc } = createQuickScanDomSandbox({
+    getUserMedia: () => new Promise((res) => resolvers.push(res)),
+  });
+
+  // Trigger two clicks before first resolves -> only 1 getUserMedia request issued
+  els['qs-camera-btn'].dispatch('click');
+  els['qs-camera-btn'].dispatch('click');
+  assert.equal(resolvers.length, 1);
+
+  // Dismiss via Escape while permission prompt is pending
+  doc.dispatch('keydown', { key: 'Escape' });
+
+  // Resolve late -> stream must be stopped immediately and modal must stay closed
+  resolvers[0](makeStream());
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(trackStates[0].state, 'ended');
+  assert.equal(els['qs-camera-modal'].classList.contains('is-open'), false);
+});
+
+test('P3-JS-10: rapid double snap uploads only once and toBlob error cleans up tracks & modal', async () => {
+  let blobCb = null;
+  const track = { state: 'live', stop() { this.state = 'ended'; } };
+  const sb1 = createQuickScanDomSandbox({
+    getUserMedia: async () => ({ getTracks: () => [track] }),
+    toBlobImpl: (cb) => { blobCb = cb; },
+  });
+  sb1.els['qs-camera-btn'].dispatch('click');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(sb1.els['qs-camera-modal'].classList.contains('is-open'), true);
+  assert.equal(sb1.doc.activeElement, sb1.els['qs-camera-close']);
+
+  sb1.els['qs-camera-snap'].dispatch('click');
+  sb1.els['qs-camera-snap'].dispatch('click');
+  assert.equal(sb1.els['qs-camera-snap'].disabled, true);
+  blobCb({ type: 'image/jpeg', size: 120 });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(sb1.uploads.length, 1);
+  assert.equal(track.state, 'ended');
+  assert.equal(sb1.els['qs-camera-modal'].classList.contains('is-open'), false);
+  assert.equal(sb1.doc.activeElement, sb1.els['qs-camera-btn']);
+
+  // Synchronous toBlob error closes modal, stops track, and shows danger alert
+  const errTrack = { state: 'live', stop() { this.state = 'ended'; } };
+  const sb2 = createQuickScanDomSandbox({
+    getUserMedia: async () => ({ getTracks: () => [errTrack] }),
+    toBlobImpl: () => { throw new Error('encode boom'); },
+  });
+  sb2.els['qs-camera-btn'].dispatch('click');
+  await new Promise((r) => setTimeout(r, 10));
+  sb2.els['qs-camera-snap'].dispatch('click');
+  assert.equal(errTrack.state, 'ended');
+  assert.equal(sb2.els['qs-camera-modal'].classList.contains('is-open'), false);
+  assert.match(sb2.els['qs-alert'].className, /danger/);
+});
+
+test('P3-JS-11: pagehide closes modal & stops tracks; tooltip Escape syncs aria-expanded', async () => {
+  const track = { state: 'live', stop() { this.state = 'ended'; } };
+  const { els, doc, win } = createQuickScanDomSandbox({
+    getUserMedia: async () => ({ getTracks: () => [track] }),
+  });
+
+  // Tooltip open -> Escape closes and syncs aria-expanded="false"
+  els['qs-info-btn'].dispatch('focus');
+  assert.equal(els['qs-info-wrap'].classList.contains('is-open'), true);
+  assert.equal(els['qs-info-btn'].getAttribute('aria-expanded'), 'true');
+  doc.dispatch('keydown', { key: 'Escape' });
+  assert.equal(els['qs-info-wrap'].classList.contains('is-open'), false);
+  assert.equal(els['qs-info-btn'].getAttribute('aria-expanded'), 'false');
+
+  // pagehide closes modal and stops stream
+  els['qs-camera-btn'].dispatch('click');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(els['qs-camera-modal'].classList.contains('is-open'), true);
+  win.dispatch('pagehide');
+  assert.equal(track.state, 'ended');
+  assert.equal(els['qs-camera-modal'].classList.contains('is-open'), false);
+});
+
+test('P3-JS-12: stale play() does not terminate session B; playback NotAllowedError shows alert', async () => {
+  // Part A (R2-01): delayed play() from dismissed session A must NOT stop session B
+  const tracks = [];
+  const playResolvers = [];
+  const streams = [];
+  const makeStream = () => {
+    const t = { state: 'live', stop() { this.state = 'ended'; } };
+    tracks.push(t);
+    const s = { getTracks: () => [t] };
+    streams.push(s);
+    return s;
+  };
+  const sb = createQuickScanDomSandbox({
+    getUserMedia: async () => makeStream(),
+  });
+  let playIdx = 0;
+  sb.els['qs-camera-video'].play = () => {
+    const idx = playIdx++;
+    if (idx === 0) return new Promise((res) => playResolvers.push(res));
+    return Promise.resolve();
+  };
+
+  // Start session A, wait for getUserMedia, cancel while play() is still pending
+  sb.els['qs-camera-btn'].dispatch('click');
+  await new Promise((r) => setTimeout(r, 10));
+  sb.doc.dispatch('keydown', { key: 'Escape' });
+  assert.equal(tracks[0].state, 'ended');
+
+  // Start session B and confirm live
+  sb.els['qs-camera-btn'].dispatch('click');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(tracks[1].state, 'live');
+  assert.equal(sb.els['qs-camera-video'].srcObject, streams[1]);
+  assert.equal(sb.els['qs-camera-modal'].classList.contains('is-open'), true);
+
+  // Now resolve stale session A play() -> B MUST remain live and attached
+  playResolvers[0]();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(tracks[0].state, 'ended');
+  assert.equal(tracks[1].state, 'live');
+  assert.equal(sb.els['qs-camera-video'].srcObject, streams[1]);
+  assert.equal(sb.els['qs-camera-modal'].classList.contains('is-open'), true);
+
+  // Part B (R2-02): video.play() rejecting with NotAllowedError shows warning alert (no silent fallback)
+  const deniedTrack = { state: 'live', stop() { this.state = 'ended'; } };
+  const sb2 = createQuickScanDomSandbox({
+    getUserMedia: async () => ({ getTracks: () => [deniedTrack] }),
+  });
+  sb2.els['qs-camera-video'].play = () => {
+    const e = new Error('blocked');
+    e.name = 'NotAllowedError';
+    return Promise.reject(e);
+  };
+  sb2.els['qs-camera-btn'].dispatch('click');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(deniedTrack.state, 'ended');
+  assert.equal(sb2.els['qs-camera-modal'].classList.contains('is-open'), false);
+  assert.equal(sb2.els['qs-camera-input'].clickCount, 0);
+  assert.match(sb2.els['qs-alert'].className, /warn/);
+  assert.equal(sb2.els['qs-alert'].style.display, 'block');
+});

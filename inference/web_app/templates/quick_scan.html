@@ -130,18 +130,126 @@
       gap: 20px;
       align-items: center;
     }
+    .qs-title-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
     .qs-title {
-      margin: 0 0 8px;
+      margin: 0;
       font-size: clamp(1.55rem, 3vw, 2.2rem);
       font-weight: 500;
       letter-spacing: -0.025em;
       line-height: 1.2;
     }
-    .qs-subtitle {
-      margin: 0;
+    .qs-info-wrap {
+      position: static;
+      display: inline-flex;
+      align-items: center;
+    }
+    .qs-info-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--glass-strong);
       color: var(--muted);
-      font-size: 0.94rem;
-      max-width: 60ch;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .qs-info-btn:hover,
+    .qs-info-btn:focus-visible,
+    .qs-info-wrap.is-open .qs-info-btn {
+      color: var(--green);
+      border-color: var(--green);
+      background: var(--green-soft);
+      outline: none;
+    }
+    .qs-info-tooltip {
+      position: absolute;
+      top: calc(100% + 10px);
+      left: 0;
+      z-index: 40;
+      width: min(340px, 100%);
+      max-width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--glass-strong);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 12px 32px rgba(32, 36, 31, 0.12);
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.5;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(-4px);
+      transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+      pointer-events: none;
+    }
+    .qs-info-wrap.is-open .qs-info-tooltip {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    .qs-quota-caption {
+      font-size: 0.74rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--quiet);
+      text-transform: uppercase;
+    }
+    .qs-camera-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(20, 24, 20, 0.52);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    .qs-camera-modal.is-open { display: flex; }
+    .qs-camera-dialog {
+      width: min(560px, 100%);
+      padding: 16px;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: var(--glass-strong);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+      display: grid;
+      gap: 12px;
+    }
+    .qs-camera-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .qs-camera-head strong { font-size: 0.96rem; font-weight: 600; }
+    .qs-camera-video {
+      width: 100%;
+      max-height: 62vh;
+      border-radius: 12px;
+      background: #111411;
+      object-fit: cover;
+    }
+    .qs-camera-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
     }
     .qs-glass {
       background: var(--glass);
@@ -438,7 +546,6 @@
     <header class="qs-header">
       <a href="/" class="qs-brand-wrap">
         <span class="qs-brand">VNExtract</span>
-        <span class="qs-pill">Quét nhanh miễn phí</span>
       </a>
       <nav class="qs-nav" aria-label="Điều hướng chính">
         <a href="https://philipsgn.github.io/vn-invoice-extractor/" target="_blank" rel="noopener">Giới thiệu ↗</a>
@@ -452,23 +559,42 @@
 
     <section class="qs-hero">
       <div>
-        <h1 class="qs-title">Thử quét hóa đơn ngay, không cần đăng nhập.</h1>
-        <p class="qs-subtitle">
-          Tải lên XML TT78, PDF điện tử hoặc chụp ảnh chứng từ để trích xuất nhanh trong vài giây.
-          Kết quả được tách biệt riêng và tự xóa sau 24 giờ cho tới khi bạn chọn lưu vào Workspace.
-        </p>
+        <div class="qs-title-row">
+          <h1 class="qs-title">Thử quét hóa đơn ngay</h1>
+          <div class="qs-info-wrap" id="qs-info-wrap">
+            <button
+              type="button"
+              id="qs-info-btn"
+              class="qs-info-btn"
+              aria-label="Thông tin chế độ quét nhanh"
+              aria-expanded="false"
+              aria-describedby="qs-info-tooltip"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="16" x2="12" y2="12"></line>
+                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+              </svg>
+            </button>
+            <div id="qs-info-tooltip" class="qs-info-tooltip" role="tooltip">
+              Tải lên XML TT78, PDF điện tử hoặc chụp ảnh chứng từ để trích xuất nhanh trong vài giây.
+              Kết quả được tách biệt riêng và tự xóa sau 24 giờ cho tới khi bạn chọn lưu vào Workspace.
+            </div>
+          </div>
+        </div>
       </div>
       <div class="qs-glass qs-quota-card" aria-label="Hạn mức quét nhanh hôm nay">
+        <div class="qs-quota-caption">Hạn mức còn lại trong 24 giờ</div>
         <div class="qs-quota-row">
           <div class="qs-quota-head">
-            <span>Hóa đơn XML / PDF điện tử</span>
+            <span>Hóa đơn XML / PDF điện tử (còn lại)</span>
             <strong id="qs-quota-fast">15/15 XML · PDF</strong>
           </div>
           <div class="qs-bar-track"><div class="qs-bar-fill" id="qs-quota-fast-bar"></div></div>
         </div>
         <div class="qs-quota-row">
           <div class="qs-quota-head">
-            <span>Ảnh chụp / PDF scan</span>
+            <span>Ảnh chụp / PDF scan (còn lại)</span>
             <strong id="qs-quota-image">5/5 Ảnh</strong>
           </div>
           <div class="qs-bar-track"><div class="qs-bar-fill" id="qs-quota-image-bar"></div></div>
@@ -485,12 +611,26 @@
         </svg>
       </div>
       <p class="qs-drop-title" id="qs-status-text">Kéo thả hóa đơn vào đây hoặc chọn tệp</p>
-      <p class="qs-drop-hint">Hỗ trợ XML, PDF, PNG, JPG · Tối đa 10 MB/tệp · Xử lý độc lập theo phiên khách</p>
+      <p class="qs-drop-hint">Hỗ trợ từng tệp XML, PDF, PNG, JPG · Tối đa 10 MB/tệp · Xử lý .ZIP hàng loạt trong Workspace</p>
       <div class="qs-drop-actions">
         <label class="qs-btn qs-btn-primary" for="qs-file-input">Chọn tệp chứng từ</label>
         <input id="qs-file-input" type="file" accept=".xml,.pdf,.png,.jpg,.jpeg" hidden>
-        <label class="qs-btn" for="qs-camera-input">Chụp ảnh (Mobile)</label>
+        <button type="button" id="qs-camera-btn" class="qs-btn">Chụp ảnh trực tiếp</button>
         <input id="qs-camera-input" type="file" accept="image/*" capture="environment" hidden>
+      </div>
+    </div>
+
+    <div id="qs-camera-modal" class="qs-camera-modal" role="dialog" aria-modal="true" aria-labelledby="qs-camera-title">
+      <div class="qs-camera-dialog">
+        <div class="qs-camera-head">
+          <strong id="qs-camera-title">Chụp hóa đơn trực tiếp</strong>
+          <button type="button" id="qs-camera-close" class="qs-btn">Đóng</button>
+        </div>
+        <video id="qs-camera-video" class="qs-camera-video" playsinline autoplay muted></video>
+        <canvas id="qs-camera-canvas" hidden></canvas>
+        <div class="qs-camera-actions">
+          <button type="button" id="qs-camera-snap" class="qs-btn qs-btn-primary">Chụp &amp; trích xuất</button>
+        </div>
       </div>
     </div>
 
