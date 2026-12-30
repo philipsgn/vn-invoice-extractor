@@ -46,6 +46,7 @@ inference/tmp/
 inference/real_invoices/_normalized_tmp/
 inference/web_app/.env
 data/cache/
+data/research_corpus/
 src/layoutlmv3-base/.cache/
 
 # OS

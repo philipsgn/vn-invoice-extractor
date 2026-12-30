@@ -41,6 +41,15 @@ BANK_LINE_INDICATORS = re.compile(
     re.IGNORECASE,
 )
 
+PROVIDER_FOOTER_INDICATORS = re.compile(
+    r"(?:đơn\s*vị\s*cung\s*cấp\s*giải\s*pháp|cung\s*cấp\s*giải\s*pháp\s*hóa\s*đơn|"
+    r"giải\s*pháp\s*hóa\s*đơn\s*điện\s*tử|tích\s*hợp\s*công\s*nghệ|"
+    r"hóa\s*đơn\s*điện\s*tử\s*được\s*tra\s*cứu\s*tại|"
+    r"phát\s*hành\s*bởi\s*(?:vnpt|misa|viettel|bkav|softdreams|vnisc)|"
+    r"vnpt[\s\-]*invoice|meinvoice|s[\s\-]*invoice|ehoadon|easyinvoice)",
+    re.IGNORECASE,
+)
+
 COMPANY_INDICATORS = [
     "CÔNG TY", "TNHH", "CỔ PHẦN", "CP", "DOANH NGHIỆP", "DNTN",
     "TẬP ĐOÀN", "CHI NHÁNH", "VĂN PHÒNG", "HTX", "HỢP TÁC XÃ",
@@ -303,9 +312,25 @@ class HeuristicAnchorRefiner:
         buyer_mst = None
         mst_clean_pat = re.compile(r"(\d{13}|\d{10}(?:-\d{3})?)")
 
+        def _assign_mst(is_seller: bool, entry: Dict[str, Any]) -> None:
+            nonlocal seller_mst, buyer_mst
+            cur = seller_mst if is_seller else buyer_mst
+            code = entry["code"]
+            if cur is None:
+                if is_seller:
+                    seller_mst = entry
+                else:
+                    buyer_mst = entry
+            elif len(cur["code"]) == 10 and len(code) == 13 and code.startswith(cur["code"]):
+                # Upgrade parent 10-digit MST to 13-digit branch MST matching the same prefix
+                if is_seller:
+                    seller_mst = entry
+                else:
+                    buyer_mst = entry
+
         for line in header_lines:
             text = line.text.replace("~", " ")
-            if BANK_LINE_INDICATORS.search(text):
+            if BANK_LINE_INDICATORS.search(text) or PROVIDER_FOOTER_INDICATORS.search(text):
                 continue
             is_mst_line = bool(re.search(r"\bMST\b|Mã\s*số\s*thuế|Tax\s*code|Mã\s*số", text, re.IGNORECASE))
 
@@ -324,10 +349,7 @@ class HeuristicAnchorRefiner:
                             bbox = t["bbox"]
                             break
                     entry = {"code": code, "bbox": bbox}
-                    if line.y_center < buyer_y and not seller_mst:
-                        seller_mst = entry
-                    elif line.y_center >= buyer_y and not buyer_mst:
-                        buyer_mst = entry
+                    _assign_mst(line.y_center < buyer_y, entry)
                 continue
 
             if m:
@@ -339,10 +361,7 @@ class HeuristicAnchorRefiner:
                         bbox = t["bbox"]
                         break
                 entry = {"code": code, "bbox": bbox}
-                if line.y_center < buyer_y and not seller_mst:
-                    seller_mst = entry
-                elif line.y_center >= buyer_y and not buyer_mst:
-                    buyer_mst = entry
+                _assign_mst(line.y_center < buyer_y, entry)
 
         return seller_mst, buyer_mst
 
@@ -570,6 +589,18 @@ class HeuristicAnchorRefiner:
             return None
 
     @classmethod
+    def _extract_line_money_values(cls, text: str) -> List[float]:
+        """Extract all monetary values on a summary line, stripping percentage tokens first."""
+        cleaned = re.sub(r"\(\s*\d+(?:[.,]\d+)?\s*%\s*\)", " ", text or "")
+        cleaned = re.sub(r"\b\d+(?:[.,]\d+)?\s*%", " ", cleaned)
+        vals: List[float] = []
+        for raw in re.findall(r"(?<![\d%])(\d[\d.,]{2,})(?!\s*%)", cleaned):
+            v = cls._parse_vn_money(raw)
+            if v is not None and v >= 0:
+                vals.append(v)
+        return vals
+
+    @classmethod
     def _extract_footer_summary(cls, footer_lines: List[OCRLine]) -> Dict[str, Any]:
         """Extracts Subtotal, VAT Rate, VAT Amount, and Grand Total from the Footer Zone."""
         out: Dict[str, Any] = {
@@ -626,9 +657,35 @@ class HeuristicAnchorRefiner:
 
             m_tot = total_pat.search(text)
             if m_tot:
+                line_vals = cls._extract_line_money_values(text[m_tot.start():])
+                if len(line_vals) >= 3:
+                    a_val, b_val, c_val = line_vals[-3], line_vals[-2], line_vals[-1]
+                    if a_val > 0 and b_val >= 0 and c_val >= a_val and abs((a_val + b_val) - c_val) <= max(1000.0, 0.01 * c_val):
+                        if out["subtotal"] is None or (out["total_amount"] is not None and abs(out["total_amount"] - a_val) <= 1.0):
+                            out["subtotal"] = a_val
+                            out["subtotal_bbox"] = line.bbox
+                        if out["vat_amount"] is None:
+                            out["vat_amount"] = b_val
+                            out["vat_amount_bbox"] = line.bbox
+                        out["total_amount"] = c_val
+                        out["total_amount_bbox"] = line.bbox
+                        continue
+                if len(line_vals) == 2 and line_vals[1] >= line_vals[0] > 0:
+                    out["total_amount"] = line_vals[1]
+                    out["total_amount_bbox"] = line.bbox
+                    continue
                 val = cls._parse_vn_money(m_tot.group(1))
                 if val is not None and val > 0:
                     out["total_amount"] = val
                     out["total_amount_bbox"] = line.bbox
+
+        # Post-loop arithmetic guard: if VAT > 0 and total_amount equals subtotal (pre-tax) or is missing,
+        # prefer the arithmetically consistent grand total (subtotal + vat_amount).
+        sub_v = out["subtotal"]
+        vat_v = out["vat_amount"]
+        tot_v = out["total_amount"]
+        if sub_v is not None and vat_v is not None and vat_v > 0:
+            if tot_v is None or abs(tot_v - sub_v) <= 1.0:
+                out["total_amount"] = round(sub_v + vat_v, 2)
 
         return out
