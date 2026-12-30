@@ -689,6 +689,11 @@ async function loadDocumentPreview(pageOverride = null) {
     InspectorState.currentPage = targetPage;
     InspectorState.renderedPreviewDocumentId = docId;
     updatePageIndicator();
+    if (InspectorState.entitiesBBox && InspectorState.entitiesBBoxDocId === docId) {
+      renderDynamicBoundingBoxes(InspectorState.entitiesBBox, targetPage + 1);
+    } else {
+      renderDynamicBoundingBoxes(null, targetPage + 1);
+    }
 
     if (img) {
       if (blob) {
@@ -1158,11 +1163,60 @@ function toggleBBoxOverlay() {
   }
 }
 
-function renderDynamicBoundingBoxes(entitiesBBox) {
+function _validateNormalizedBBoxArray(coords) {
+  if (!Array.isArray(coords) || coords.length !== 4) return null;
+  for (let i = 0; i < 4; i++) {
+    if (typeof coords[i] !== 'number' || !Number.isFinite(coords[i])) return null;
+  }
+  const [x1, y1, x2, y2] = coords;
+  if (x1 < 0 || y1 < 0 || x2 > 1000 || y2 > 1000) return null;
+  if (x2 <= x1 || y2 <= y1) return null;
+  return [x1, y1, x2, y2];
+}
+
+function resolveBBoxForPage(boxOrLocator, activePage) {
+  const pageNum = (typeof activePage === 'number' && Number.isInteger(activePage) && activePage >= 1)
+    ? activePage
+    : ((typeof InspectorState !== 'undefined' && typeof InspectorState.currentPage === 'number' && Number.isInteger(InspectorState.currentPage) && InspectorState.currentPage >= 0)
+      ? InspectorState.currentPage + 1
+      : 1);
+
+  if (!boxOrLocator) return null;
+
+  // Legacy 4-tuple array defaults to page 1
+  if (Array.isArray(boxOrLocator)) {
+    if (pageNum !== 1) return null;
+    return _validateNormalizedBBoxArray(boxOrLocator);
+  }
+
+  // Multipage evidence locator contract: { kind: 'bbox', page: N, bbox_0_1000: [x1, y1, x2, y2] }
+  if (typeof boxOrLocator === 'object' && boxOrLocator.kind === 'bbox') {
+    const locPage = boxOrLocator.page;
+    if (typeof locPage !== 'number' || !Number.isInteger(locPage) || locPage < 1 || locPage !== pageNum) return null;
+    return _validateNormalizedBBoxArray(boxOrLocator.bbox_0_1000);
+  }
+
+  return null;
+}
+window.resolveBBoxForPage = resolveBBoxForPage;
+
+function renderDynamicBoundingBoxes(entitiesBBox, activePage) {
   const svg = document.getElementById('dynamic-bbox-svg');
+  if (svg) svg.innerHTML = '';
+  if (!entitiesBBox || typeof entitiesBBox !== 'object') {
+    InspectorState.entitiesBBox = null;
+    InspectorState.entitiesBBoxDocId = null;
+    return;
+  }
+  InspectorState.entitiesBBox = entitiesBBox;
+  InspectorState.entitiesBBoxDocId = InspectorState.previewDocumentId || null;
   if (!svg) return;
-  svg.innerHTML = '';
-  if (!entitiesBBox || typeof entitiesBBox !== 'object') return;
+
+  const pageNum = (Number.isInteger(activePage) && activePage >= 1)
+    ? activePage
+    : ((typeof InspectorState !== 'undefined' && Number.isInteger(InspectorState.currentPage))
+      ? InspectorState.currentPage + 1
+      : 1);
 
   const fieldConfigs = [
     { key: 'vendor_name', label: 'Đơn vị bán', inputId: 'disp-vendor-name', cls: 'bbox-vendor-rect' },
@@ -1173,8 +1227,8 @@ function renderDynamicBoundingBoxes(entitiesBBox) {
   ];
 
   fieldConfigs.forEach(cfg => {
-    const box = entitiesBBox[cfg.key];
-    if (box && Array.isArray(box) && box.length === 4) {
+    const box = resolveBBoxForPage(entitiesBBox[cfg.key], pageNum);
+    if (box) {
       const [x1, y1, x2, y2] = box;
       const w = Math.max(x2 - x1, 10);
       const h = Math.max(y2 - y1, 8);
@@ -1187,6 +1241,7 @@ function renderDynamicBoundingBoxes(entitiesBBox) {
       rect.setAttribute('height', h);
       rect.setAttribute('class', `dynamic-bbox-rect ${cfg.cls}`);
       rect.setAttribute('data-field-key', cfg.key);
+      rect.setAttribute('data-page', String(pageNum));
       rect.setAttribute('data-target-input', cfg.inputId);
       rect.setAttribute('data-label', cfg.label);
 
@@ -1207,8 +1262,9 @@ function renderDynamicBoundingBoxes(entitiesBBox) {
   // Render items bounding boxes
   const itemsBBox = entitiesBBox.items || [];
   if (Array.isArray(itemsBBox)) {
-    itemsBBox.forEach((box, idx) => {
-      if (box && Array.isArray(box) && box.length === 4) {
+    itemsBBox.forEach((rawBox, idx) => {
+      const box = resolveBBoxForPage(rawBox, pageNum);
+      if (box) {
         const [x1, y1, x2, y2] = box;
         const w = Math.max(x2 - x1, 10);
         const h = Math.max(y2 - y1, 8);
@@ -1221,6 +1277,7 @@ function renderDynamicBoundingBoxes(entitiesBBox) {
         rect.setAttribute('height', h);
         rect.setAttribute('class', 'dynamic-bbox-rect bbox-item-rect');
         rect.setAttribute('data-field-key', `item_${idx}`);
+        rect.setAttribute('data-page', String(pageNum));
         rect.setAttribute('data-target-input', `item-name-${idx}`);
         rect.setAttribute('data-label', `Dòng hàng ${idx + 1}`);
 
@@ -1239,6 +1296,7 @@ function renderDynamicBoundingBoxes(entitiesBBox) {
   // Wire form fields hover/focus back to SVG pulse
   wireFormFieldsToBBox();
 }
+window.renderDynamicBoundingBoxes = renderDynamicBoundingBoxes;
 
 function wireFormFieldsToBBox() {
   const binds = [

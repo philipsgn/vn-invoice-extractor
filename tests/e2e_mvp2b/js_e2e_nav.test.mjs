@@ -803,7 +803,8 @@ function createInspectorVmSandbox({
   vm.runInContext(navCode, ctx, { filename: EVIDENCE_NAV_PATH });
   vm.runInContext(inspCode, ctx, { filename: INSPECTOR_JS_PATH });
 
-  return { ctx, doc, fetchCalls, toastCalls };
+  const readInspectorState = () => vm.runInContext("InspectorState", ctx);
+  return { ctx, doc, fetchCalls, toastCalls, readInspectorState };
 }
 
 async function flushMicrotasks(rounds = 8, doc = null) {
@@ -1525,4 +1526,72 @@ test("Text navigation selects the declared paragraph and falls back for unknown 
   const source = { full_text: "whole document", paragraphs: ["first", "second 📊"] };
   assert.equal(nav.resolveScopeText(source, {text_scope: "paragraph_text", paragraph_id: "p_2"}), "second 📊");
   assert.equal(nav.resolveScopeText(source, {text_scope: "draft_override"}), "");
+});
+
+test("Inspector resolves legacy and multipage bbox locators strictly for the active page", async () => {
+  const { ctx, doc, readInspectorState } = createInspectorVmSandbox({
+    runId: null,
+    fetchImpl: async () => ({ ok: true, headers: { get: () => null }, json: async () => ({ success: true, data: {} }) }),
+  });
+
+  const entitiesBBox = {
+    vendor_name: [10, 20, 300, 80], // legacy 4-tuple -> page 1 only
+    total_amount: { kind: "bbox", page: 2, bbox_0_1000: [500, 700, 900, 760] },
+    items: [
+      [50, 200, 900, 250], // page 1
+      { kind: "bbox", page: 2, bbox_0_1000: [50, 120, 900, 180] }, // page 2
+      { kind: "bbox", page: 2, bbox_0_1000: [900, 120, 50, 180] }, // inverted -> rejected
+    ],
+  };
+
+  assert.deepEqual(Array.from(ctx.resolveBBoxForPage(entitiesBBox.vendor_name, 1)), [10, 20, 300, 80]);
+  assert.equal(ctx.resolveBBoxForPage(entitiesBBox.vendor_name, 2), null);
+  assert.equal(ctx.resolveBBoxForPage(entitiesBBox.total_amount, 1), null);
+  assert.deepEqual(Array.from(ctx.resolveBBoxForPage(entitiesBBox.total_amount, 2)), [500, 700, 900, 760]);
+  assert.equal(ctx.resolveBBoxForPage(entitiesBBox.items[2], 2), null);
+
+  // P4B-R1-006: Reject JS coercion tricks, non-numeric coords, boolean page, out-of-bounds [0..1000]
+  assert.equal(ctx.resolveBBoxForPage([null, false, 3, 4], 1), null);
+  assert.equal(ctx.resolveBBoxForPage({ kind: "bbox", page: true, bbox_0_1000: [1, 2, 30, 40] }, 1), null);
+  assert.equal(ctx.resolveBBoxForPage([1, 2, 9999, 4], 1), null);
+  assert.equal(ctx.resolveBBoxForPage(["10", "20", "30", "40"], 1), null);
+
+  // P4B-R1-007 & P4B-R2-004: Verify REAL lexical InspectorState cache lifecycle across clear, reload, and doc switch
+  const state = readInspectorState();
+  state.previewDocumentId = "doc_A";
+
+  ctx.renderDynamicBoundingBoxes(entitiesBBox, 1);
+  const svg = doc.getElementById("dynamic-bbox-svg");
+  const p1Ids = svg.children.map((el) => el.getAttribute("id"));
+  assert.deepEqual(p1Ids, ["svg-bbox-vendor_name", "svg-bbox-item-0"]);
+  assert.equal(state.entitiesBBoxDocId, "doc_A");
+  assert.ok(state.entitiesBBox !== null);
+
+  ctx.renderDynamicBoundingBoxes(entitiesBBox, 2);
+  const p2Ids = svg.children.map((el) => el.getAttribute("id"));
+  assert.deepEqual(p2Ids, ["svg-bbox-total_amount", "svg-bbox-item-1"]);
+  assert.equal(svg.children[0].getAttribute("data-page"), "2");
+
+  // Explicit clear wipes both SVG and lexical cache fields
+  ctx.renderDynamicBoundingBoxes(null, 2);
+  assert.equal(svg.children.length, 0);
+  assert.equal(state.entitiesBBox, null);
+  assert.equal(state.entitiesBBoxDocId, null);
+
+  // Same-doc reload does NOT resurrect cleared overlay
+  state.previewDocumentId = "doc_A";
+  await ctx.loadDocumentPreview(0);
+  assert.equal(svg.children.length, 0);
+  assert.equal(state.entitiesBBox, null);
+  assert.equal(state.entitiesBBoxDocId, null);
+
+  // Reseed on doc_A, then switch to doc_B -> stale doc_A boxes cleared
+  ctx.renderDynamicBoundingBoxes(entitiesBBox, 1);
+  assert.equal(svg.children.length, 2);
+  assert.equal(state.entitiesBBoxDocId, "doc_A");
+  state.previewDocumentId = "doc_B";
+  await ctx.loadDocumentPreview(0);
+  assert.equal(svg.children.length, 0);
+  assert.equal(state.entitiesBBox, null);
+  assert.equal(state.entitiesBBoxDocId, null);
 });

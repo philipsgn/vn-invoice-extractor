@@ -3539,21 +3539,38 @@ def run_full_pipeline(
                 raw_result = None
 
         # --- Local Model Extraction Logic (Fallback / Default) ---
+        preprocessed_page = None
+        _map_bbox_to_original = None
+        _preprocess_invoice_image = None
+        is_digital_pdf = False
         if raw_result is None:
             log.info("Executing local %s pipeline (Stage 2, 3, 4)...", "OCR/rules" if _ocr_rules_backend_enabled() else "LayoutLMv3")
             from src.pipeline.pdf_fastpath import extract_digital_pdf_pages, deskew_image_bgr
             digital_pages = extract_digital_pdf_pages(image_bytes) if ext == ".pdf" else []
+            is_digital_pdf = bool(digital_pages)
 
             with inference_lock:
                 safe_img_bgr = img_bgr.copy()
-                #        Stage 2: Digital PDF Fast-Path OR Deskew + PaddleOCR/VietOCR
+                #        Stage 2: Digital PDF Fast-Path OR Geometry-Tracked Preprocessing + PaddleOCR/VietOCR
                 t = time.monotonic()
                 if digital_pages:
                     words, bboxes = digital_pages[0]
                     log.info("Stage 2   ... [DIGITAL PDF FAST-PATH] page=1/%d words=%d (skipped OCR)", len(digital_pages), len(words))
                 else:
-                    safe_img_bgr = deskew_image_bgr(safe_img_bgr)
-                    _, words, bboxes = stage2_ocr(mm, safe_img_bgr, w, h, temp_dir, uid, log)
+                    try:
+                        from inference.image_preprocessor import (
+                            preprocess_invoice_image as _preprocess_invoice_image,
+                            map_bbox_to_original as _map_bbox_to_original,
+                        )
+                        preprocessed_page = _preprocess_invoice_image(safe_img_bgr, page_index=0)
+                        safe_img_bgr = preprocessed_page.image_bgr
+                        ocr_w, ocr_h = preprocessed_page.processed_width, preprocessed_page.processed_height
+                    except Exception as _prep_err:
+                        log.warning("Stage 2   ... preprocess_invoice_image fallback to legacy deskew: %s", _prep_err)
+                        preprocessed_page = None
+                        safe_img_bgr = deskew_image_bgr(safe_img_bgr)
+                        ocr_w, ocr_h = w, h
+                    _, words, bboxes = stage2_ocr(mm, safe_img_bgr, ocr_w, ocr_h, temp_dir, uid, log)
                 met.record_stage("2_ocr", (time.monotonic() - t) * 1000)
                 log.info("Stage 2   ... ocr  words=%d", len(words))
 
@@ -3633,12 +3650,22 @@ def run_full_pipeline(
                     if _ocr_rules_backend_enabled():
                         raw_result["extraction_engine"] = "ocr_rules"
                     # Multi-page PDF continuation: append items from pages 2..N & update footer from last page
+                    # Preserve page identity via multipage locators for BOTH digital and scanned PDFs
+                    # (never apply OCR inverse geometry mapping to digital PDF coordinates).
                     if digital_pages and len(digital_pages) > 1 and isinstance(raw_result, dict):
                         from src.rules.column_table_extractor import ColumnTableExtractor
                         from src.rules.heuristic_anchor_refiner import HeuristicAnchorRefiner
                         for p_idx, (p_words, p_bboxes) in enumerate(digital_pages[1:], start=2):
                             p_items = ColumnTableExtractor.extract_items(p_words, p_bboxes)
                             if p_items:
+                                for _pit in p_items:
+                                    if isinstance(_pit, dict) and isinstance(_pit.get("bbox"), (list, tuple)) and len(_pit["bbox"]) == 4:
+                                        _pit["bbox"] = {
+                                            "kind": "bbox",
+                                            "page": p_idx,
+                                            "bbox_0_1000": list(_pit["bbox"]),
+                                        }
+                                        _pit["_bbox_mapped"] = True
                                 raw_result.setdefault("items", []).extend(p_items)
                                 raw_result.setdefault("entities_bbox", {}).setdefault("items", []).extend(
                                     [it.get("bbox") for it in p_items if it.get("bbox")]
@@ -3648,16 +3675,54 @@ def run_full_pipeline(
                                 for hk in ("subtotal", "vat_amount", "vat_rate", "total_amount"):
                                     if p_heur.get(hk) is not None:
                                         raw_result.setdefault("invoice", {})[hk] = make_field(p_heur[hk], 0.96)
-                                if p_heur.get("total_amount_bbox"):
-                                    raw_result.setdefault("entities_bbox", {})["total_amount"] = p_heur["total_amount_bbox"]
+                                for hk_b, eb_k in [
+                                    ("subtotal_bbox", "subtotal"),
+                                    ("vat_rate_bbox", "vat_rate"),
+                                    ("vat_amount_bbox", "vat_amount"),
+                                    ("total_amount_bbox", "total_amount"),
+                                ]:
+                                    if p_heur.get(hk_b):
+                                        raw_result.setdefault("entities_bbox", {})[eb_k] = {
+                                            "kind": "bbox",
+                                            "page": p_idx,
+                                            "bbox_0_1000": list(p_heur[hk_b]),
+                                        }
                     elif not digital_pages and len(pages) > 1 and isinstance(raw_result, dict):
                         from src.rules.column_table_extractor import ColumnTableExtractor
                         from src.rules.heuristic_anchor_refiner import HeuristicAnchorRefiner
                         for p_idx, (p_img, p_w, p_h) in enumerate(pages[1:], start=2):
-                            p_deskewed = deskew_image_bgr(p_img.copy())
-                            _, p_words, p_bboxes = stage2_ocr(mm, p_deskewed, p_w, p_h, temp_dir, f"{uid}_p{p_idx}", log)
+                            p_prep = None
+                            if _preprocess_invoice_image is not None:
+                                try:
+                                    p_prep = _preprocess_invoice_image(p_img.copy(), page_index=p_idx - 1)
+                                    p_proc_img, p_ocr_w, p_ocr_h = p_prep.image_bgr, p_prep.processed_width, p_prep.processed_height
+                                except Exception:
+                                    p_prep = None
+                                    p_proc_img, p_ocr_w, p_ocr_h = deskew_image_bgr(p_img.copy()), p_w, p_h
+                            else:
+                                p_proc_img, p_ocr_w, p_ocr_h = deskew_image_bgr(p_img.copy()), p_w, p_h
+                            _, p_words, p_bboxes = stage2_ocr(mm, p_proc_img, p_ocr_w, p_ocr_h, temp_dir, f"{uid}_p{p_idx}", log)
                             p_items = ColumnTableExtractor.extract_items(p_words, p_bboxes)
                             if p_items:
+                                for _pit in p_items:
+                                    if isinstance(_pit, dict) and _pit.get("bbox"):
+                                        _raw_pb = _pit.get("bbox")
+                                        if p_prep is not None and _map_bbox_to_original is not None:
+                                            _mapped_pb = _map_bbox_to_original(_raw_pb, p_prep)
+                                        elif isinstance(_raw_pb, (list, tuple)) and len(_raw_pb) == 4:
+                                            _mapped_pb = list(_raw_pb)
+                                        else:
+                                            _mapped_pb = None
+                                        _pit["bbox"] = (
+                                            {
+                                                "kind": "bbox",
+                                                "page": p_idx,
+                                                "bbox_0_1000": _mapped_pb,
+                                            }
+                                            if _mapped_pb
+                                            else None
+                                        )
+                                        _pit["_bbox_mapped"] = True
                                 raw_result.setdefault("items", []).extend(p_items)
                                 raw_result.setdefault("entities_bbox", {}).setdefault("items", []).extend(
                                     [it.get("bbox") for it in p_items if it.get("bbox")]
@@ -3674,7 +3739,15 @@ def run_full_pipeline(
                                     ("total_amount_bbox", "total_amount"),
                                 ]:
                                     if p_heur.get(hk_b):
-                                        raw_result.setdefault("entities_bbox", {})[eb_k] = p_heur[hk_b]
+                                        _bval = p_heur[hk_b]
+                                        if p_prep is not None and _map_bbox_to_original is not None:
+                                            _bval = _map_bbox_to_original(_bval, p_prep)
+                                        if _bval:
+                                            raw_result.setdefault("entities_bbox", {})[eb_k] = {
+                                                "kind": "bbox",
+                                                "page": p_idx,
+                                                "bbox_0_1000": _bval,
+                                            }
 
                     met.record_stage("4_postprocess", (time.monotonic() - t) * 1000)
                     log.info("Stage 4   ... postprocess done")
@@ -3693,6 +3766,12 @@ def run_full_pipeline(
         # Canonical entry point for consistent JSON structure (Bug 3 fixed)
 
         # 1. Base Serialization (Financial logic + Base Confidence)
+        _pre_ser_mapped_flags = [
+            bool(it.get("_bbox_mapped"))
+            for it in ((raw_result or {}).get("items") or [])
+            if isinstance(it, dict)
+        ]
+        _pre_ser_header_vr = extract_field_value(((raw_result or {}).get("invoice") or {}).get("vat_rate"))
         final = serialize_invoice_result(raw_result)
         if raw_result and raw_result.get("doc_category"):
             final["doc_category"] = raw_result["doc_category"]
@@ -3701,6 +3780,28 @@ def run_full_pipeline(
                 final["invoice"]["type"] = orig_type
         if raw_result and "entities_bbox" in raw_result:
             final["entities_bbox"] = raw_result["entities_bbox"]
+            if (
+                not is_digital_pdf
+                and preprocessed_page is not None
+                and _map_bbox_to_original is not None
+                and isinstance(final["entities_bbox"], dict)
+            ):
+                for _eb_k, _eb_v in list(final["entities_bbox"].items()):
+                    if _eb_k == "items":
+                        continue
+                    if isinstance(_eb_v, (list, tuple)) and len(_eb_v) == 4:
+                        final["entities_bbox"][_eb_k] = _map_bbox_to_original(_eb_v, preprocessed_page)
+                for _it_idx, _it_obj in enumerate(final.get("items") or []):
+                    if not isinstance(_it_obj, dict):
+                        continue
+                    _already_mapped = (
+                        _it_idx < len(_pre_ser_mapped_flags) and _pre_ser_mapped_flags[_it_idx]
+                    ) or bool(_it_obj.get("_bbox_mapped"))
+                    _it_bbox = _it_obj.get("bbox")
+                    if _already_mapped or isinstance(_it_bbox, dict):
+                        continue
+                    if _it_bbox:
+                        _it_obj["bbox"] = _map_bbox_to_original(_it_bbox, preprocessed_page)
             if isinstance(final["entities_bbox"], dict) and isinstance(final.get("items"), list):
                 final["entities_bbox"]["items"] = [
                     it.get("bbox") for it in final["items"] if isinstance(it, dict)
@@ -3819,6 +3920,48 @@ def run_full_pipeline(
         elapsed_ms = (time.monotonic() - t_start) * 1000
         # Final formatting and enrichment (metadata, etc)
         final = stage5_format(final, filename, elapsed_ms, validation=validation)
+
+        # Phase 4B: Run quality_assessment AFTER stage5_format so VAT normalization
+        # and _vat_rate_invalid flags are guaranteed to be finalized (ADR-045 / P4B-R1-002).
+        try:
+            from src.rules.extraction_quality_guard import assess_extraction_quality
+            _src_kind = "digital_pdf" if is_digital_pdf else ("scanned_pdf" if ext == ".pdf" else "image")
+            _seller_mst_val = extract_field_value(
+                final.get("seller", {}).get("tax_code")
+                if isinstance(final.get("seller"), dict)
+                else None
+            )
+            _header_vr_invalid = (
+                _pre_ser_header_vr is not None
+                and str(_pre_ser_header_vr).strip() != ""
+                and _normalize_vat_rate(_pre_ser_header_vr) is None
+            )
+            final["quality_assessment"] = assess_extraction_quality(
+                source_kind=_src_kind,
+                page_metrics=preprocessed_page.quality_metrics if preprocessed_page is not None else None,
+                recognition_evidence={
+                    "confidence_semantics": final.get("confidence_semantics"),
+                    "ocr_confidence_hardcoded": (not is_digital_pdf and extraction_engine != "gemini"),
+                },
+                field_evidence={
+                    "seller_mst": _seller_mst_val,
+                    "has_invalid_vat_rate": _header_vr_invalid or any(
+                        isinstance(it, dict) and it.get("_vat_rate_invalid")
+                        for it in (final.get("items") or [])
+                    ),
+                },
+                table_evidence={"items": final.get("items") or []},
+            )
+            if preprocessed_page is not None:
+                final["preprocessing_meta"] = {
+                    "operations": preprocessed_page.operations,
+                    "fallback_reason": preprocessed_page.fallback_reason,
+                    "source_size": [preprocessed_page.source_width, preprocessed_page.source_height],
+                    "processed_size": [preprocessed_page.processed_width, preprocessed_page.processed_height],
+                }
+        except Exception as _qa_err:
+            log.warning("Stage 5   ... quality_assessment skipped: %s", _qa_err)
+
         log.info("Stage 5   ... format  total=%.0fms  status=%s",
                  elapsed_ms, final.get("status", "?"))
 
@@ -5011,6 +5154,7 @@ def _flatten_result(pipeline_result: dict, filename: str) -> dict:
         "audit_results":    audit_results if isinstance(audit_results, dict) else {},
         "line_items":       clean_items,
         "line_items_audit": _build_line_item_audit_view(clean_items, audit_results, document_confidence),
+        "quality_assessment": pipeline_result.get("quality_assessment"),
         "image_url":        f"/static/temp_previews/{filename}",
     }
     try:
