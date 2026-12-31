@@ -1371,6 +1371,8 @@ def test_phase2_1_notebook_cell6_gate_and_cell2_resolver_executable(tmp_path: Pa
             "EXPECTED_SALES_FIELDS": 15,
             "ARM_A_KEY": "arm_a_768",
             "ARM_B_KEY": "arm_b_1280",
+            "BUDGET_A": 768,
+            "ARM_B_BUDGET": 1280,
             "ARM_C_CAP": 8,
             "DEVICE_CEILING_GIB": 13.0,
             "ENV_INFO": {"selected_gpu": "cuda:0"},
@@ -1575,7 +1577,7 @@ def test_phase2_1_notebook_cell6_gate_and_cell2_resolver_executable(tmp_path: Pa
             "OUT_PATH": tmp_path / "report2.json",
             "TARGET_FIELDS": ("invoice_number", "seller_tax_id", "total_amount"),
             "EXPECTED_FORMAL_DOCS": 23, "EXPECTED_TOTAL_FIELDS": 69, "EXPECTED_SALES_FIELDS": 15,
-            "ARM_A_KEY": "arm_a_768", "ARM_B_KEY": "arm_b_1280", "ARM_C_CAP": 8, "DEVICE_CEILING_GIB": 13.0,
+            "ARM_A_KEY": "arm_a_768", "ARM_B_KEY": "arm_b_1280", "BUDGET_A": 768, "ARM_B_BUDGET": 1280, "ARM_C_CAP": 8, "DEVICE_CEILING_GIB": 13.0,
             "ENV_INFO": {"selected_gpu": "cuda:0"}, "BENCHMARK_CONTRACT": {"valid": True},
             "PREFLIGHT": {"gpu_nf4_valid": True, "resolution_ablation_valid": True},
             "ADJUDICATED_GT_OVERRIDES": {}, "ADJUDICATED_POLICY_NOTES": {},
@@ -1607,7 +1609,7 @@ def test_phase2_1_notebook_cell6_gate_and_cell2_resolver_executable(tmp_path: Pa
         "OUT_PATH": tmp_path / "report3.json",
         "TARGET_FIELDS": ("invoice_number", "seller_tax_id", "total_amount"),
         "EXPECTED_FORMAL_DOCS": 23, "EXPECTED_TOTAL_FIELDS": 69, "EXPECTED_SALES_FIELDS": 15,
-        "ARM_A_KEY": "arm_a_768", "ARM_B_KEY": "arm_b_1280", "ARM_C_CAP": 8, "DEVICE_CEILING_GIB": 13.0,
+        "ARM_A_KEY": "arm_a_768", "ARM_B_KEY": "arm_b_1280", "BUDGET_A": 768, "ARM_B_BUDGET": 1280, "ARM_C_CAP": 8, "DEVICE_CEILING_GIB": 13.0,
         "ENV_INFO": {"selected_gpu": "cuda:0"}, "BENCHMARK_CONTRACT": {"valid": True},
         "PREFLIGHT": {"gpu_nf4_valid": True, "resolution_ablation_valid": True},
         "ADJUDICATED_GT_OVERRIDES": {}, "ADJUDICATED_POLICY_NOTES": {},
@@ -1656,7 +1658,7 @@ def test_phase2_1_notebook_cell6_gate_and_cell2_resolver_executable(tmp_path: Pa
         "OUT_PATH": tmp_path / "report4.json",
         "TARGET_FIELDS": ("invoice_number", "seller_tax_id", "total_amount"),
         "EXPECTED_FORMAL_DOCS": 23, "EXPECTED_TOTAL_FIELDS": 69, "EXPECTED_SALES_FIELDS": 15,
-        "ARM_A_KEY": "arm_a_768", "ARM_B_KEY": "arm_b_1280", "ARM_C_CAP": 8, "DEVICE_CEILING_GIB": 13.0,
+        "ARM_A_KEY": "arm_a_768", "ARM_B_KEY": "arm_b_1280", "BUDGET_A": 768, "ARM_B_BUDGET": 1280, "ARM_C_CAP": 8, "DEVICE_CEILING_GIB": 13.0,
         "ENV_INFO": {"selected_gpu": "cuda:0"}, "BENCHMARK_CONTRACT": {"valid": True},
         "PREFLIGHT": {"gpu_nf4_valid": True, "resolution_ablation_valid": True},
         "ADJUDICATED_GT_OVERRIDES": {}, "ADJUDICATED_POLICY_NOTES": {},
@@ -1686,3 +1688,48 @@ def test_phase2_1_notebook_cell6_gate_and_cell2_resolver_executable(tmp_path: Pa
         ns_pf: Dict[str, Any] = {"mem": mem_case, "math": math, "DEVICE_CEILING_GIB": 13.0}
         exec(preflight_check_src, ns_pf)
         assert ns_pf["ok"] is exp_ok, (mem_case, ns_pf)
+
+
+def test_phase2_1_v3_per_call_images_kwargs_for_qwen_only():
+    from src.extractors.vlm_challenger import DEFAULT_MIN_PIXELS
+
+    calls: List[Dict[str, Any]] = []
+
+    class _FakeProcessor:
+        def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+            return "rendered"
+
+        def __call__(self, **kwargs):
+            calls.append(kwargs)
+            return {"input_ids": None}
+
+    qwen = VLMChallengerExtractor(
+        model_name="Qwen/Qwen2.5-VL-7B-Instruct",
+        generate_fn=lambda img, p: "{}",
+        max_pixels=768 * 28 * 28,
+        compact_mode=True,
+    )
+    qwen._processor = _FakeProcessor()
+    img = Image.new("RGB", (1654, 2339), color=(255, 255, 255))
+
+    qwen._build_processor_inputs(img, "hello")
+    assert calls[-1]["images_kwargs"] == {
+        "size": {"shortest_edge": DEFAULT_MIN_PIXELS, "longest_edge": 768 * 28 * 28},
+        "do_resize": True,
+    }
+
+    qwen.set_image_resolution(1280 * 28 * 28)
+    qwen._build_processor_inputs(img, "hello")
+    assert calls[-1]["images_kwargs"] == {
+        "size": {"shortest_edge": DEFAULT_MIN_PIXELS, "longest_edge": 1280 * 28 * 28},
+        "do_resize": True,
+    }
+
+    paddle = VLMChallengerExtractor(
+        model_name="PaddlePaddle/PaddleOCR-VL",
+        generate_fn=lambda img, p: "{}",
+        max_pixels=1024 * 28 * 28,
+    )
+    paddle._processor = _FakeProcessor()
+    paddle._build_processor_inputs(img, "hello")
+    assert "images_kwargs" not in calls[-1]

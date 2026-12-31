@@ -1111,12 +1111,31 @@ class VLMChallengerExtractor(BaseExtractor):
                 ],
             }
         ]
-        if hasattr(self._processor, "apply_chat_template"):
-            text_prompt = self._processor.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=True
-            )
-            return self._processor(text=[text_prompt], images=[image], return_tensors="pt")
-        return self._processor(images=image, text=prompt, return_tensors="pt")
+        is_qwen_vl = "Qwen2.5-VL" in self.model_name
+        extra_kwargs: Dict[str, Any] = {}
+        fallback_kwargs: Dict[str, Any] = {}
+        if is_qwen_vl:
+            size_cfg = build_qwen_image_size(self.max_pixels, self.min_pixels)
+            extra_kwargs = {"images_kwargs": {"size": size_cfg, "do_resize": True}}
+            fallback_kwargs = {"size": size_cfg}
+
+        def _invoke(kwargs: Dict[str, Any]) -> Any:
+            if hasattr(self._processor, "apply_chat_template"):
+                text_prompt = self._processor.apply_chat_template(
+                    messages, tokenize=False, add_generation_prompt=True
+                )
+                return self._processor(text=[text_prompt], images=[image], return_tensors="pt", **kwargs)
+            return self._processor(images=image, text=prompt, return_tensors="pt", **kwargs)
+
+        if not is_qwen_vl:
+            return _invoke({})
+        try:
+            return _invoke(extra_kwargs)
+        except TypeError:
+            try:
+                return _invoke(fallback_kwargs)
+            except TypeError:
+                return _invoke({})
 
     def compute_image_grid_and_tokens(self, image: Image.Image, prompt: str = VN_INVOICE_COMPACT_HEADER_PROMPT) -> Dict[str, Any]:
         """Run inexpensive processor-only preprocessing (zero token generation) to inspect `image_grid_thw`."""
@@ -1188,13 +1207,8 @@ class VLMChallengerExtractor(BaseExtractor):
         if "Qwen2.5-VL" in adapter_id:
             from transformers import Qwen2_5_VLForConditionalGeneration
 
-            size_cfg = build_qwen_image_size(self.max_pixels, self.min_pixels)
-            try:
-                self._processor = AutoProcessor.from_pretrained(model_id, size=size_cfg, **proc_kwargs)
-            except TypeError:
-                self._processor = AutoProcessor.from_pretrained(
-                    model_id, max_pixels=self.max_pixels, **proc_kwargs
-                )
+            # Load processor without init-time pixel overrides; resolution is passed explicitly per call.
+            self._processor = AutoProcessor.from_pretrained(model_id, **proc_kwargs)
             self.set_image_resolution(self.max_pixels, self.min_pixels)
             self._model = Qwen2_5_VLForConditionalGeneration.from_pretrained(model_id, **load_kwargs)
         elif "PaddleOCR-VL" in adapter_id:
