@@ -48,13 +48,22 @@
           suffix,
       };
     }
-    if (status === 503 || code === 'LOCAL_AI_UNAVAILABLE') {
+    if (code === 'LOCAL_AI_UNAVAILABLE') {
       return {
         code: 'LOCAL_AI_UNAVAILABLE',
         tone: 'warn',
         message:
           'Chế độ serverless nhẹ hiện chỉ quét nhanh XML TT78 và PDF điện tử. ' +
           'Với ảnh chụp hoặc PDF scan, vui lòng đăng nhập vào Workspace để xử lý qua AI Worker.' +
+          suffix,
+      };
+    }
+    if (status === 503) {
+      return {
+        code: code || 'SERVICE_UNAVAILABLE',
+        tone: 'danger',
+        message:
+          (err.message || 'Dịch vụ quét nhanh tạm thời chưa sẵn sàng. Vui lòng thử lại sau.') +
           suffix,
       };
     }
@@ -359,16 +368,22 @@
     async function loadQuota() {
       try {
         const res = await fetch('/api/v1/guest/quota', { credentials: 'same-origin' });
-        const json = await res.json();
-        if (json && json.success && json.data) applyQuota(json.data);
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json && json.success && json.data) applyQuota(json.data);
       } catch (_) {}
     }
 
     async function loadScans() {
       try {
         const res = await fetch('/api/v1/guest/scans', { credentials: 'same-origin' });
-        const json = await res.json();
-        if (json && json.success && json.data) {
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json || !json.success) {
+          const mapped = mapGuestError(res.status, json);
+          showAlert(mapped.tone, mapped.message);
+          listEl.innerHTML = '<div class="qs-empty">Không thể tải danh sách chứng từ lúc này.</div>';
+          return;
+        }
+        if (json.data) {
           scansCache = json.data.items || [];
           if (scansCache.length > 0 && !scansCache.some((s) => s.scan_id === selectedId)) {
             selectedId = scansCache[0].scan_id;
@@ -383,7 +398,9 @@
             showAlert('info', 'Bạn có chứng từ quét nhanh chưa lưu. Chọn Workspace và nhấn "Lưu vào Workspace" bên dưới.');
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        listEl.innerHTML = '<div class="qs-empty">Lỗi kết nối khi tải danh sách chứng từ.</div>';
+      }
     }
 
     async function uploadSingleFile(file) {

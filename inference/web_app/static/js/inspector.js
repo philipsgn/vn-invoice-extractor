@@ -27,6 +27,7 @@ const InspectorState = {
   zoomLevel: 1.0,
   rotation: 0,
   extraction: null,
+  hasExtraction: false,
   lineItems: [],
   validations: [],
   confidenceSummary: {},
@@ -57,9 +58,11 @@ async function loadExtractionData(targetDocId = null, targetVersion = null) {
       ? `?version=${encodeURIComponent(targetVersion)}`
       : '';
     const res = await fetch(`/api/v1/workspaces/${wsId}/documents/${docId}/extraction${verQuery}`);
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
 
-    if (json.success && json.data) {
+    if (res.ok && json && json.success && json.data) {
+      InspectorState.hasExtraction = true;
+      hideExtractionMissingState();
       InspectorState.extraction = json.data.extraction || {};
       InspectorState.lineItems = json.data.line_items || [];
       InspectorState.validations = json.data.validations || [];
@@ -97,11 +100,187 @@ async function loadExtractionData(targetDocId = null, targetVersion = null) {
       renderSemanticAdvisory();
       renderDynamicBoundingBoxes(json.data.entities_bbox || InspectorState.extraction.entities_bbox);
       loadAuditTrail();
+    } else if (res.status === 404) {
+      console.warn('Extraction not found:', json && json.error);
+      showExtractionMissingState(json, { status: 404, kind: 'missing' });
     } else {
-      console.warn('Extraction not found:', json.error);
+      console.error('Extraction request failed:', res.status, json && json.error);
+      showExtractionMissingState(json, { status: res.status, kind: 'error' });
     }
   } catch (err) {
     console.error('Failed to load extraction:', err);
+    showExtractionMissingState(null, { status: 0, kind: 'network' });
+  }
+}
+
+function hideExtractionMissingState() {
+  const banner = document.getElementById('extraction-failed-banner');
+  if (banner) banner.style.display = 'none';
+  const approveBtn = document.getElementById('btn-approve-doc');
+  if (approveBtn) {
+    approveBtn.disabled = false;
+    approveBtn.title = 'Phê duyệt vào sổ kế toán';
+  }
+  const confPill = document.getElementById('disp-conf-pill');
+  if (confPill) confPill.style.display = '';
+}
+
+function showExtractionMissingState(json, meta = { status: 404, kind: 'missing' }) {
+  InspectorState.hasExtraction = false;
+  const docStatus = String(window.INSPECTOR_DOC_STATUS || '').toLowerCase();
+  const isFailed = docStatus === 'failed';
+  const isActiveJob = docStatus === 'queued' || docStatus === 'processing';
+  const banner = document.getElementById('extraction-failed-banner');
+  const msgEl = document.getElementById('extraction-failed-msg');
+  const retryBtn = document.getElementById('btn-retry-extraction');
+  const statusEl = document.getElementById('disp-doc-status-text');
+  const approveBtn = document.getElementById('btn-approve-doc');
+  const invNo = document.getElementById('disp-inv-no');
+  const confPill = document.getElementById('disp-conf-pill');
+  const serverMsg = json && json.error && json.error.message ? String(json.error.message) : '';
+
+  if (approveBtn) {
+    approveBtn.disabled = true;
+    approveBtn.title = 'Không thể phê duyệt khi chưa tải được dữ liệu trích xuất';
+  }
+  if (confPill) confPill.style.display = 'none';
+
+  // Distinguish HTTP/network load failures from a real missing extraction (404)
+  if (meta.kind === 'error' || meta.kind === 'network') {
+    if (banner) {
+      banner.style.display = 'flex';
+      banner.style.background = 'var(--color-danger-bg)';
+      banner.style.borderColor = 'rgba(220,38,38,0.3)';
+      banner.style.color = 'var(--color-danger)';
+    }
+    if (msgEl) {
+      msgEl.textContent = meta.kind === 'network'
+        ? 'Lỗi kết nối khi tải dữ liệu trích xuất. Vui lòng thử tải lại.'
+        : (serverMsg || `Không thể tải dữ liệu trích xuất (HTTP ${meta.status}).`);
+    }
+    if (retryBtn) {
+      retryBtn.style.display = '';
+      retryBtn.disabled = false;
+      retryBtn.setAttribute('data-action', 'reload');
+      retryBtn.textContent = 'Tải lại';
+    }
+    return;
+  }
+
+  // HTTP 404 — genuine missing extraction: differentiate active job vs failed vs not-yet-extracted
+  if (isActiveJob) {
+    if (banner) {
+      banner.style.display = 'flex';
+      banner.style.background = 'var(--color-warning-bg)';
+      banner.style.borderColor = 'rgba(245,158,11,0.35)';
+      banner.style.color = '#92400E';
+    }
+    if (msgEl) {
+      msgEl.textContent = 'Chứng từ đang được AI Worker xử lý. Vui lòng đợi ít giây rồi tải lại trang.';
+    }
+    if (retryBtn) {
+      retryBtn.style.display = '';
+      retryBtn.disabled = false;
+      retryBtn.setAttribute('data-action', 'reload');
+      retryBtn.textContent = 'Kiểm tra lại';
+    }
+    if (statusEl) {
+      statusEl.textContent = docStatus === 'queued' ? 'Đang chờ xử lý' : 'Đang xử lý';
+      statusEl.style.color = 'var(--color-warning, #B45309)';
+    }
+    if (invNo) invNo.textContent = 'Đang xử lý';
+    return;
+  }
+
+  if (banner) {
+    banner.style.display = 'flex';
+    if (isFailed) {
+      banner.style.background = 'var(--color-danger-bg)';
+      banner.style.borderColor = 'rgba(220,38,38,0.3)';
+      banner.style.color = 'var(--color-danger)';
+    } else {
+      banner.style.background = 'var(--color-warning-bg)';
+      banner.style.borderColor = 'rgba(245,158,11,0.35)';
+      banner.style.color = '#92400E';
+    }
+  }
+  if (msgEl) {
+    msgEl.textContent = isFailed
+      ? 'Trích xuất chứng từ thất bại. Bấm "Thử trích xuất lại" để chạy lại AI Worker.'
+      : (serverMsg || 'Chứng từ chưa có dữ liệu trích xuất.');
+  }
+  if (retryBtn) {
+    retryBtn.style.display = '';
+    retryBtn.disabled = false;
+    retryBtn.setAttribute('data-action', 'retry');
+    retryBtn.textContent = isFailed ? 'Thử trích xuất lại' : 'Trích xuất ngay';
+  }
+  if (statusEl) {
+    statusEl.textContent = isFailed ? 'Trích xuất thất bại' : 'Chưa trích xuất';
+    statusEl.style.color = isFailed ? 'var(--color-danger)' : 'var(--color-warning, #B45309)';
+  }
+  if (invNo) invNo.textContent = isFailed ? 'Lỗi trích xuất' : 'Chưa trích xuất';
+}
+
+async function retryDocumentExtraction() {
+  const wsId = window.INSPECTOR_WS_ID || InspectorState.workspaceId;
+  const docId = window.INSPECTOR_DOC_ID || InspectorState.documentId;
+  const btn = document.getElementById('btn-retry-extraction');
+  const msgEl = document.getElementById('extraction-failed-msg');
+  if (!wsId || !docId) return;
+  if (btn && btn.getAttribute('data-action') === 'reload') {
+    await loadExtractionData();
+    return;
+  }
+  const idleLabel = String(window.INSPECTOR_DOC_STATUS || '').toLowerCase() === 'failed'
+    ? 'Thử trích xuất lại'
+    : 'Trích xuất ngay';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang gửi lại...';
+  }
+  try {
+    const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(wsId)}/documents/batch-extract`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_ids: [docId] }),
+    });
+    const json = await res.json().catch(() => ({}));
+    const jobs = (json && json.data && Array.isArray(json.data.jobs)) ? json.data.jobs : [];
+    const targetJob = jobs.find((j) => j && String(j.document_id) === String(docId)) || jobs[0] || null;
+    const jobStatus = targetJob ? String(targetJob.status || '').toLowerCase() : '';
+    const jobFailed = !targetJob || jobStatus === 'failed';
+
+    if (res.ok && json && json.success && !jobFailed) {
+      if (typeof notifyInspector === 'function') {
+        notifyInspector('Đã gửi yêu cầu trích xuất lại. Vui lòng đợi trong giây lát.', 'success');
+      }
+      if (msgEl) msgEl.textContent = 'Đã đưa chứng từ vào hàng đợi trích xuất lại. Bấm "Kiểm tra lại" sau ít giây để xem kết quả.';
+      if (btn) {
+        btn.disabled = false;
+        btn.setAttribute('data-action', 'reload');
+        btn.textContent = 'Kiểm tra lại';
+      }
+      return;
+    }
+
+    const errMsg = jobFailed && res.ok && json && json.success
+      ? 'AI Worker không thể nhận yêu cầu trích xuất lúc này. Vui lòng thử lại sau.'
+      : ((json && json.error && json.error.message) || 'Không thể gửi yêu cầu trích xuất lại.');
+    if (typeof notifyInspector === 'function') notifyInspector(errMsg, 'danger');
+    if (msgEl) msgEl.textContent = errMsg;
+    if (btn) {
+      btn.disabled = false;
+      btn.setAttribute('data-action', 'retry');
+      btn.textContent = idleLabel;
+    }
+  } catch (err) {
+    if (typeof notifyInspector === 'function') notifyInspector('Lỗi kết nối khi thử trích xuất lại.', 'danger');
+    if (btn) {
+      btn.disabled = false;
+      btn.setAttribute('data-action', 'retry');
+      btn.textContent = idleLabel;
+    }
   }
 }
 
@@ -266,12 +445,13 @@ function renderHeaderFields() {
 
   const cleanStr = (v) => String(v || '').replace(/~/g, ' ').replace(/\s+/g, ' ').trim();
 
-  const invNoText = cleanStr(ext.invoice_number) || 'Chưa có số';
+  const cleanInvNo = cleanStr(ext.invoice_number);
+  const invNoText = cleanInvNo || 'Chưa có số';
   const invNo = document.getElementById('disp-inv-no');
-  if (invNo) invNo.textContent = `#${invNoText}`;
+  if (invNo) invNo.textContent = cleanInvNo ? `#${cleanInvNo}` : 'Chưa có số';
 
   const invBreadcrumb = document.getElementById('disp-inv-no-breadcrumb');
-  if (invBreadcrumb) invBreadcrumb.textContent = `#${invNoText}`;
+  if (invBreadcrumb && cleanInvNo) invBreadcrumb.textContent = `#${cleanInvNo}`;
 
   const vendor = document.getElementById('disp-vendor-name');
   if (vendor) vendor.value = cleanStr(ext.vendor_name);
@@ -631,6 +811,10 @@ function requestReviewComment(action) {
 }
 
 async function reviewDocument(action) {
+  if (action === 'approve' && !InspectorState.hasExtraction) {
+    notifyInspector('Không thể phê duyệt chứng từ chưa có dữ liệu trích xuất.', 'warning');
+    return;
+  }
   const wsId = InspectorState.workspaceId;
   const docId = InspectorState.documentId;
   const comment = await requestReviewComment(action);
@@ -791,6 +975,10 @@ function initKeyboardShortcuts() {
     if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
 
     if (e.key === 'a' || e.key === 'A') {
+      if (!InspectorState.hasExtraction) {
+        notifyInspector('Không thể phê duyệt chứng từ chưa có dữ liệu trích xuất.', 'warning');
+        return;
+      }
       reviewDocument('approve');
     } else if (e.key === 'e' || e.key === 'E') {
       const taxInput = document.getElementById('disp-seller-tax');

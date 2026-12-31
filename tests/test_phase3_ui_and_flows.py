@@ -331,3 +331,59 @@ def test_landing_and_quick_scan_copy_tooltip_and_live_camera(monkeypatch):
     assert "track.stop()" in qs_js
     assert "pagehide" in qs_js
     assert "setInfoOpen" in qs_js
+
+
+def test_minimal_invoice_flow_scan_alias_login_and_inspector_failed_state(monkeypatch):
+    # /scan public alias redirects to / (never /login)
+    monkeypatch.setattr(app, "testing", False)
+    client = app.test_client()
+    r_scan = client.get("/scan", follow_redirects=False)
+    assert r_scan.status_code in (301, 302)
+    assert r_scan.headers.get("Location") in ("/", "http://localhost/")
+
+    # /login removes Personal/Business segmented toggle and keeps clean single-card login
+    r_login = client.get("/login")
+    assert r_login.status_code == 200
+    login_html = r_login.get_data(as_text=True)
+    assert "modePersonalBtn" not in login_html
+    assert "modeBusinessBtn" not in login_html
+    assert 'href="/"' in login_html
+    assert 'href="/quick-scan"' in login_html
+
+    # Inspector renders failed-extraction banner, retry button, and NEEDS_EXTRACTION guard
+    uid, ws_id, _ = _seed_user_and_ws()
+    doc_id = f"doc_failed_{uuid.uuid4().hex[:8]}"
+    with get_db_cursor(commit=True) as cur:
+        cur.execute(
+            """
+            INSERT INTO documents (id, workspace_id, filename, file_path, file_size, mime_type, file_hash, doc_type, status)
+            VALUES (?, ?, ?, ?, 1024, 'image/jpeg', ?, 'invoice_image', 'failed')
+            """,
+            (doc_id, ws_id, "failed_invoice.jpg", f"/tmp/{doc_id}.jpg", uuid.uuid4().hex),
+        )
+    monkeypatch.setattr(app, "testing", True)
+    r_insp = client.get(f"/workspaces/{ws_id}/documents/{doc_id}/inspector", headers={"X-User-ID": uid})
+    assert r_insp.status_code == 200
+    insp_html = r_insp.get_data(as_text=True)
+    assert 'id="extraction-failed-banner"' in insp_html
+    assert 'id="btn-retry-extraction"' in insp_html
+    assert "NEEDS_EXTRACTION" in insp_html
+    assert "Trích xuất thất bại" in insp_html
+
+    # Server-side P0 guard: approving a failed doc without extraction MUST return 409
+    r_approve = client.post(
+        f"/api/v1/workspaces/{ws_id}/documents/{doc_id}/review",
+        headers={"X-User-ID": uid},
+        json={"action": "approve", "comment": "should be blocked"},
+    )
+    assert r_approve.status_code == 409
+    assert r_approve.get_json()["success"] is False
+
+    # Rejecting a failed doc remains allowed (200)
+    r_reject = client.post(
+        f"/api/v1/workspaces/{ws_id}/documents/{doc_id}/review",
+        headers={"X-User-ID": uid},
+        json={"action": "reject", "comment": "unreadable image"},
+    )
+    assert r_reject.status_code == 200
+    assert r_reject.get_json()["success"] is True

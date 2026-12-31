@@ -158,6 +158,14 @@ class ReviewService:
 
         with get_db_cursor(commit=True) as cur:
             begin_write_lock(cur, lock_key=f"doc_lock:{document_id}")
+            cur.execute("""
+                SELECT id, status FROM documents
+                WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL
+            """, (document_id, workspace_id))
+            doc_row = cur.fetchone()
+            if not doc_row:
+                raise ReviewError("Tài liệu không tồn tại.", 404)
+
             # Lấy thông tin phiên bản bóc tách hiện tại để khóa dấu vết kiểm toán
             cur.execute("""
                 SELECT id, version FROM extractions
@@ -166,6 +174,19 @@ class ReviewService:
             ext_row = cur.fetchone()
             extraction_id = ext_row["id"] if ext_row else None
             extraction_version = ext_row["version"] if ext_row else 1
+
+            if action == "approve":
+                doc_status = str(doc_row["status"] or "").lower()
+                if doc_status in ("failed", "uploaded", "queued", "processing"):
+                    raise ReviewError(
+                        "Không thể phê duyệt chứng từ đang lỗi trích xuất hoặc chưa hoàn tất xử lý.",
+                        409,
+                    )
+                if not extraction_id:
+                    raise ReviewError(
+                        "Không thể phê duyệt chứng từ chưa có dữ liệu trích xuất.",
+                        409,
+                    )
 
             cur.execute("""
                 UPDATE documents SET status = ?, updated_at = CURRENT_TIMESTAMP

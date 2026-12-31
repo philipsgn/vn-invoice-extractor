@@ -17,7 +17,7 @@
   }
   .pane-canvas {
     flex: 1 1 0px;
-    min-width: 320px;
+    min-width: 260px;
     background: var(--bg-tertiary);
     display: flex;
     flex-direction: column;
@@ -74,12 +74,12 @@
   }
   .pane-bento {
     flex: 1 1 0px;
-    min-width: 400px;
+    min-width: 340px;
     background: var(--bg-canvas);
     display: flex;
     flex-direction: column;
     overflow-y: auto;
-    padding: 18px 22px;
+    padding: 14px 16px;
     gap: 14px;
   }
   .bento-section {
@@ -235,9 +235,9 @@
 
 {% block breadcrumb_extra %}
 <span class="breadcrumb-sep">/</span>
-<a href="/workspaces/{{ workspace.id }}/explorer" class="breadcrumb-link">Hóa đơn &amp; Tài liệu</a>
+<a href="/workspaces/{{ workspace.id }}/explorer" class="breadcrumb-link">Hóa đơn &amp; Chứng từ</a>
 <span class="breadcrumb-sep">/</span>
-<span class="breadcrumb-item-active" id="disp-inv-no-breadcrumb">Soát xét chi tiết</span>
+<span class="breadcrumb-item-active" id="disp-inv-no-breadcrumb">{{ document.filename }}</span>
 {% endblock %}
 
 {% block content %}
@@ -351,21 +351,27 @@
     <!-- ADAPTIVE MODE B: INVOICE / FINANCIAL TAX AUDIT PANEL -->
     <div id="invoice-inspector-panel" style="display:flex; flex-direction:column; gap:14px;">
     <!-- Top Action Bar -->
-    <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px solid var(--border-color);">
-      <div style="display:flex; align-items:center; gap:8px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--border-color);">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;">
         <span class="badge badge-mint font-mono" id="disp-inv-no">#HĐ</span>
         <span class="badge" id="disp-conf-pill">Độ khớp</span>
       </div>
-      <div style="display:flex; align-items:center; gap:8px;">
-        <button class="btn btn-sm" onclick="reviewDocument('reject')" style="color:var(--color-danger);" title="Từ chối chứng từ">
+      <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+        <button class="btn btn-sm" id="btn-reject-doc" onclick="reviewDocument('reject')" style="color:var(--color-danger);" title="Từ chối chứng từ">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           <span>Từ chối</span>
         </button>
-        <button class="btn btn-sm btn-primary" onclick="reviewDocument('approve')" title="Phê duyệt vào sổ kế toán">
+        <button class="btn btn-sm btn-primary" id="btn-approve-doc" onclick="reviewDocument('approve')" title="Phê duyệt vào sổ kế toán">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
           <span>Phê duyệt</span>
         </button>
       </div>
+    </div>
+
+    <!-- EXTRACTION MISSING / FAILED BANNER -->
+    <div id="extraction-failed-banner" class="bento-section" style="display:none; padding:12px 14px; background:var(--color-danger-bg); border-color:rgba(220,38,38,0.3); color:var(--color-danger); font-size:0.8rem; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <span id="extraction-failed-msg" style="font-weight:500;">Chứng từ chưa có dữ liệu trích xuất.</span>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-retry-extraction" onclick="retryDocumentExtraction()">Thử trích xuất lại</button>
     </div>
 
     <!-- SECTION 1: THÔNG TIN CHUNG & BÊN BÁN -->
@@ -480,7 +486,7 @@
         </div>
         <div style="display:flex; justify-content:space-between;">
           <span>Trạng thái hồ sơ:</span>
-          <span style="font-weight:600; color:var(--primary-color);">Chờ kiểm duyệt kế toán</span>
+          <span id="disp-doc-status-text" style="font-weight:600; color:{% if document.status == 'failed' %}var(--color-danger){% else %}var(--primary-color){% endif %};">{% if document.status == 'failed' %}Trích xuất thất bại{% elif document.status == 'uploaded' %}Chờ trích xuất{% elif document.status == 'queued' %}Đang chờ xử lý{% elif document.status == 'processing' %}Đang xử lý{% elif document.status == 'approved' %}Đã phê duyệt{% elif document.status == 'exported' %}Đã xuất dữ liệu{% elif document.status == 'rejected' %}Đã từ chối{% else %}Chờ kiểm duyệt kế toán{% endif %}</span>
         </div>
       </div>
     </div>
@@ -545,6 +551,7 @@
 <script>
   window.INSPECTOR_WS_ID = {{ workspace.id | tojson }};
   window.INSPECTOR_DOC_ID = {{ document.id | tojson }};
+  window.INSPECTOR_DOC_STATUS = {{ (document.status or '') | tojson }};
   window.INSPECTOR_RUN_ID = {{ run_id | tojson if run_id else 'null' }};
   window.INSPECTOR_LOCKED_VERSION = {{ locked_version | tojson if locked_version is not none else 'null' }};
   window.INSPECTOR_CLAIM_ID = {{ claim_id | tojson if claim_id else 'null' }};
@@ -627,9 +634,13 @@
         const violations = Array.isArray(d.violations) ? d.violations : [];
         if (violations.length === 0) {
           const okDiv = document.createElement('div');
-          okDiv.textContent = st === 'NO_ACTIVE_POLICY'
-            ? 'Workspace chưa cấu hình quy định chi tiêu nội bộ.'
-            : 'Chứng từ đạt quy định chi tiêu nội bộ.';
+          if (st === 'NEEDS_EXTRACTION') {
+            okDiv.textContent = 'Chưa thể kiểm tra vì chứng từ chưa có dữ liệu trích xuất.';
+          } else if (st === 'NO_ACTIVE_POLICY') {
+            okDiv.textContent = 'Workspace chưa cấu hình quy định chi tiêu nội bộ.';
+          } else {
+            okDiv.textContent = 'Chứng từ đạt quy định chi tiêu nội bộ.';
+          }
           list.appendChild(okDiv);
           return;
         }

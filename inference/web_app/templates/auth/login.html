@@ -97,114 +97,22 @@
             flex: 1;
             display: flex;
             align-items: center;
+            justify-content: center;
             padding: clamp(32px, 5vw, 58px) 0;
         }
         .auth-shell {
             width: 100%;
-            display: grid;
-            grid-template-columns: 1.05fr 0.95fr;
-            gap: clamp(28px, 5vw, 60px);
-            align-items: start;
-        }
-        .showcase-panel {
-            padding-top: 8px;
-        }
-        .eyebrow {
-            margin: 0 0 16px;
-            color: var(--green-dark);
-            font-size: 0.74rem;
-            font-weight: 500;
-            letter-spacing: 0.09em;
-            text-transform: uppercase;
-        }
-        .hero-heading {
-            margin: 0 0 18px;
-            font-size: clamp(2.05rem, 3.8vw, 2.95rem);
-            font-weight: 300;
-            line-height: 1.14;
-            letter-spacing: -0.032em;
-            color: var(--ink);
-        }
-        .hero-desc {
-            margin: 0 0 26px;
-            font-size: 0.95rem;
-            line-height: 1.72;
-            color: var(--muted);
-            max-width: 500px;
-        }
-        .hero-desc strong {
-            font-weight: 500;
-            color: var(--ink);
-        }
-        .mode-preview-card {
-            background: var(--surface);
-            border: 1px solid var(--line);
-            border-radius: 10px;
-            padding: 22px 24px;
-        }
-        .mode-preview-badge {
-            display: inline-block;
-            font-size: 0.7rem;
-            font-weight: 500;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: var(--green-dark);
-            padding-bottom: 10px;
-            margin-bottom: 12px;
-            border-bottom: 1px solid var(--line);
-            width: 100%;
-        }
-        .mode-preview-title {
-            font-size: 1rem;
-            font-weight: 500;
-            color: var(--ink);
-            margin: 0 0 12px;
-            letter-spacing: -0.015em;
-        }
-        .feature-list {
-            list-style: none;
-            padding: 0;
-            margin: 0;
-            display: grid;
-            gap: 10px;
-        }
-        .feature-list li {
-            display: flex;
-            align-items: flex-start;
-            gap: 10px;
-            font-size: 0.87rem;
-            color: var(--muted);
-            line-height: 1.58;
-        }
-        .feature-dot {
-            color: var(--green-dark);
-            font-size: 0.82rem;
-            font-weight: 500;
-            flex-shrink: 0;
-            margin-top: 1px;
-        }
-        .trust-strip {
-            display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
-            margin-top: 22px;
-            padding-top: 18px;
-            border-top: 1px solid var(--line);
-        }
-        .trust-pill {
-            font-size: 0.75rem;
-            font-weight: 400;
-            color: var(--muted);
-            border: 1px solid var(--line);
-            border-radius: 999px;
-            padding: 4px 12px;
-            font-variant-numeric: tabular-nums;
+            max-width: 440px;
+            margin-inline: auto;
         }
         .auth-card {
-            background: var(--surface);
+            background: rgba(255, 255, 255, 0.88);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
             border: 1px solid var(--line);
-            border-radius: 12px;
+            border-radius: 14px;
             padding: 32px 30px;
+            box-shadow: 0 8px 28px rgba(32, 36, 31, 0.04);
         }
         .auth-header {
             margin-bottom: 22px;
@@ -220,37 +128,6 @@
             font-size: 0.86rem;
             color: var(--muted);
             margin: 0;
-        }
-        .segmented-toggle {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 4px;
-            padding: 4px;
-            background: var(--surface-subtle);
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            margin-bottom: 18px;
-        }
-        .seg-btn {
-            border: 1px solid transparent;
-            background: transparent;
-            border-radius: 6px;
-            padding: 8px 12px;
-            font-family: var(--sans);
-            font-size: 0.84rem;
-            font-weight: 400;
-            color: var(--muted);
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
-        }
-        .seg-btn.active {
-            background: var(--surface);
-            color: var(--ink);
-            font-weight: 500;
-            border-color: var(--line);
         }
         .google-btn {
             width: 100%;
@@ -410,10 +287,6 @@
             font-size: 0.78rem;
             color: var(--quiet);
         }
-        @media (max-width: 900px) {
-            .auth-shell { grid-template-columns: 1fr; max-width: 460px; margin-inline: auto; }
-            .showcase-panel { display: none; }
-        }
         @media (max-width: 600px) {
             .page-wrap { width: calc(100% - 32px); }
             .auth-card { padding: 26px 20px; }
@@ -424,72 +297,38 @@
 
 <div class="page-wrap">
     <header class="masthead">
-        <a href="https://philipsgn.github.io/vn-invoice-extractor/" class="brand" target="_blank" rel="noopener">VNExtract</a>
+        <a href="/" class="brand">VNExtract</a>
         <nav class="masthead-nav" aria-label="Liên kết nền tảng">
             <a href="/quick-scan">← Quét nhanh</a>
-            <a href="https://philipsgn.github.io/vn-invoice-extractor/" target="_blank" rel="noopener">Giới thiệu dự án ↗</a>
-            <a href="/register">Đăng ký mã mời</a>
         </nav>
     </header>
 
     <main class="auth-main">
         <div class="auth-shell">
-            <section class="showcase-panel" aria-label="Tổng quan không gian làm việc">
-                <p class="eyebrow">Nền tảng xử lý chứng từ &amp; kiểm soát kế toán</p>
-                <h2 class="hero-heading">Từ hóa đơn đến sổ sách có thể kiểm chứng.</h2>
-                <p class="hero-desc">Chọn không gian <strong>Personal</strong> cho cá nhân hoặc hộ kinh doanh, hoặc <strong>Business</strong> cho đội ngũ kế toán và kiểm soát doanh nghiệp.</p>
-
-                <div class="mode-preview-card" id="modePreviewCard">
-                    <div class="mode-preview-badge" id="previewBadge">Chế độ Personal</div>
-                    <h3 class="mode-preview-title" id="previewTitle">Không gian Cá nhân &amp; Hộ kinh doanh</h3>
-                    <ul class="feature-list" id="previewFeatures">
-                        <li><span class="feature-dot">✓</span><span>Đăng nhập nhanh với Google — tự khởi tạo không gian làm việc riêng không cần mã mời.</span></li>
-                        <li><span class="feature-dot">✓</span><span>Tải lên hóa đơn PDF, ảnh chụp hoặc XML TT78, kiểm tra tuân thủ thuế và xuất bảng kê mua vào.</span></li>
-                        <li><span class="feature-dot">✓</span><span>Lưu giữ đầy đủ chứng từ gốc và lịch sử đối chiếu phục vụ rà soát sổ sách.</span></li>
-                    </ul>
-                </div>
-
-                <div class="trust-strip">
-                    <span class="trust-pill">Chuẩn thuế 2026</span>
-                    <span class="trust-pill">Đối soát 3 bên</span>
-                    <span class="trust-pill">MISA SME.NET 2024</span>
-                    <span class="trust-pill">Người duyệt làm chủ</span>
-                </div>
-            </section>
-
             <section class="auth-card" aria-label="Đăng nhập">
                 <div class="auth-header">
-                    <h1 class="auth-title">Đăng nhập tài khoản</h1>
-                    <p class="auth-subtitle" id="loginSubtitle">Bắt đầu không gian làm việc Personal của bạn</p>
+                    <h1 class="auth-title">Đăng nhập</h1>
+                    <p class="auth-subtitle">Quản lý hóa đơn, đối soát và xuất MISA</p>
                 </div>
 
                 {% if has_pending_guest_scans %}
                 <div id="guestPendingBanner" style="margin-bottom:14px; padding:10px 14px; border-radius:10px; background:var(--green-soft); border:1px solid rgba(8,127,112,0.28); font-size:0.82rem; color:var(--ink); line-height:1.5;">
-                    Bạn đang có <strong>chứng từ quét nhanh</strong> chưa lưu. Sau khi đăng nhập, bạn có thể chọn Workspace để chuyển toàn bộ kết quả.
+                    Bạn đang có <strong>chứng từ quét nhanh</strong> chưa lưu. Đăng nhập để chuyển vào Workspace.
                 </div>
                 {% endif %}
-
-                <div class="segmented-toggle" role="tablist" aria-label="Chọn loại tài khoản">
-                    <button type="button" class="seg-btn active" id="modePersonalBtn" data-mode="personal" role="tab" aria-selected="true">
-                        <span>Personal</span>
-                    </button>
-                    <button type="button" class="seg-btn" id="modeBusinessBtn" data-mode="business" role="tab" aria-selected="false">
-                        <span>Business</span>
-                    </button>
-                </div>
 
                 <div id="errorBox" class="alert-error">
                     <span id="errorText"></span>
                 </div>
 
-                <a href="/api/v1/auth/google/login?mode=personal&next={{ next_url | urlencode }}" id="googleLoginBtn" class="google-btn">
+                <a href="/api/v1/auth/google/login?next={{ next_url | urlencode }}" id="googleLoginBtn" class="google-btn">
                     <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
                         <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
                         <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
                         <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
                         <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
                     </svg>
-                    <span id="googleBtnLabel">Tiếp tục với Google (Personal)</span>
+                    <span>Tiếp tục với Google</span>
                 </a>
 
                 <div class="divider">hoặc đăng nhập bằng email</div>
@@ -498,7 +337,7 @@
                     <div class="form-group">
                         <label class="form-label" for="email">Email</label>
                         <div class="input-wrapper">
-                            <input type="email" id="email" name="email" class="form-input" placeholder="ten@doanhnghiep.vn" required autocomplete="email">
+                            <input type="email" id="email" name="email" class="form-input" placeholder="email@congty.vn" required autocomplete="email">
                         </div>
                     </div>
 
@@ -520,20 +359,23 @@
                     </div>
 
                     <button type="submit" class="btn-submit" id="submitBtn">
-                        <span>Đăng nhập an toàn</span>
+                        <span>Đăng nhập</span>
                     </button>
                 </form>
 
                 <div class="auth-footer" id="authFooter">
-                    Chưa có tài khoản doanh nghiệp? <a href="/register">Đăng ký bằng mã mời</a>
+                    Có mã mời? <a href="/register">Đăng ký bằng mã mời</a>
                 </div>
             </section>
         </div>
     </main>
 
     <footer class="page-foot">
-        <span>VNExtract · Nền tảng quản lý chứng từ &amp; đối soát kế toán</span>
-        <span>Minh bạch số liệu · Lấy con người làm trung tâm phê duyệt</span>
+        <span>VNExtract · Trích xuất &amp; đối soát hóa đơn</span>
+        <span style="display:inline-flex; gap:16px; flex-wrap:wrap;">
+            <a href="/quick-scan">Quét nhanh không cần đăng nhập</a>
+            <a href="https://philipsgn.github.io/vn-invoice-extractor/" target="_blank" rel="noopener">Giới thiệu ↗</a>
+        </span>
     </footer>
 </div>
 
@@ -549,58 +391,7 @@ function safeLocalNext(raw) {
     return s;
 }
 const NEXT_URL = safeLocalNext({{ next_url | tojson }});
-let selectedMode = "personal";
-
-const MODE_COPY = {
-    personal: {
-        subtitle: "Bắt đầu không gian làm việc Personal của bạn",
-        googleLabel: "Tiếp tục với Google (Personal)",
-        badge: "Chế độ Personal",
-        title: "Không gian Cá nhân & Hộ kinh doanh",
-        features: [
-            "Đăng nhập nhanh với Google — tự khởi tạo không gian làm việc riêng không cần mã mời.",
-            "Tải lên hóa đơn PDF, ảnh chụp hoặc XML TT78, kiểm tra tuân thủ thuế và xuất bảng kê mua vào.",
-            "Lưu giữ đầy đủ chứng từ gốc và lịch sử đối chiếu phục vụ rà soát sổ sách."
-        ]
-    },
-    business: {
-        subtitle: "Cổng truy cập kiểm soát chứng từ & sổ sách doanh nghiệp",
-        googleLabel: "Tiếp tục với Google (Business)",
-        badge: "Chế độ Business",
-        title: "Đội ngũ Kế toán & Kiểm soát Doanh nghiệp",
-        features: [
-            "Phân tách dữ liệu độc lập theo từng doanh nghiệp với phân quyền rõ ràng cho kế toán viên và kế toán trưởng.",
-            "Đối soát sao kê ngân hàng, phát hiện thanh toán trùng và nối chuỗi chứng từ mua hàng.",
-            "Kiểm tra chặt chẽ trước khi khóa kỳ kế toán và xuất dữ liệu chuẩn MISA SME.NET 2024."
-        ]
-    }
-};
-
-function applyMode(mode) {
-    selectedMode = mode === "business" ? "business" : "personal";
-    const copy = MODE_COPY[selectedMode];
-    document.getElementById("modePersonalBtn").classList.toggle("active", selectedMode === "personal");
-    document.getElementById("modePersonalBtn").setAttribute("aria-selected", selectedMode === "personal");
-    document.getElementById("modeBusinessBtn").classList.toggle("active", selectedMode === "business");
-    document.getElementById("modeBusinessBtn").setAttribute("aria-selected", selectedMode === "business");
-
-    document.getElementById("loginSubtitle").textContent = copy.subtitle;
-    document.getElementById("googleBtnLabel").textContent = copy.googleLabel;
-    document.getElementById("previewBadge").textContent = copy.badge;
-    document.getElementById("previewTitle").textContent = copy.title;
-    document.getElementById("previewFeatures").innerHTML = copy.features
-        .map(item => `<li><span class="feature-dot">✓</span><span>${item}</span></li>`)
-        .join("");
-
-    const googleBtn = document.getElementById("googleLoginBtn");
-    googleBtn.href = `/api/v1/auth/google/login?mode=${encodeURIComponent(selectedMode)}&next=${encodeURIComponent(NEXT_URL || "/workspaces")}`;
-}
-
-document.getElementById("modePersonalBtn").addEventListener("click", () => applyMode("personal"));
-document.getElementById("modeBusinessBtn").addEventListener("click", () => applyMode("business"));
-
 const urlParams = new URLSearchParams(window.location.search);
-if (urlParams.get("mode") === "business") applyMode("business");
 
 const oauthError = urlParams.get("error");
 if (oauthError) {
@@ -636,8 +427,7 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 email: document.getElementById("email").value,
-                password: document.getElementById("password").value,
-                account_mode: selectedMode
+                password: document.getElementById("password").value
             })
         });
         const data = await res.json();
@@ -645,19 +435,23 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
             errorText.textContent = data.message || "Đăng nhập thất bại.";
             errorBox.style.display = "flex";
             btn.disabled = false;
-            btn.innerHTML = "<span>Đăng nhập an toàn</span>";
+            btn.innerHTML = "<span>Đăng nhập</span>";
             return;
         }
         if (data.has_pending_guest_scans && (!NEXT_URL || NEXT_URL === "/workspaces" || NEXT_URL === "/")) {
             window.location.href = "/quick-scan?claim=1";
             return;
         }
-        window.location.href = NEXT_URL || "/workspaces";
+        if (!NEXT_URL || NEXT_URL === "/workspaces") {
+            window.location.href = "/";
+            return;
+        }
+        window.location.href = NEXT_URL;
     } catch (err) {
         errorText.textContent = "Lỗi kết nối máy chủ. Vui lòng thử lại.";
         errorBox.style.display = "flex";
         btn.disabled = false;
-        btn.innerHTML = "<span>Đăng nhập an toàn</span>";
+        btn.innerHTML = "<span>Đăng nhập</span>";
     }
 });
 </script>

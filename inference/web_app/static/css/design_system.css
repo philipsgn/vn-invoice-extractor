@@ -137,6 +137,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
 }
@@ -461,7 +462,7 @@ html, body {
   font-family: var(--font-sans);
   cursor: pointer;
   outline: none;
-  max-width: 280px;
+  max-width: 200px;
   line-height: 1.3;
   text-overflow: ellipsis;
   transition: border-color 0.15s, background 0.15s;

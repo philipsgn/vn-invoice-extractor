@@ -456,3 +456,158 @@ test('P3-JS-13: pollGuestScanStatus handles extracting->done, failed, and timeou
   assert.equal(resTimeout.ok, false);
   assert.equal(resTimeout.status, 'timeout');
 });
+
+test('P3-JS-14: mapGuestError does not misclassify generic 503 as LOCAL_AI_UNAVAILABLE', () => {
+  const eCfg = qs.mapGuestError(503, {
+    error: {
+      code: 'GUEST_CONFIG_ERROR',
+      message: 'Production bắt buộc cấu hình GUEST_SIGNING_SECRET riêng biệt.',
+    },
+    request_id: 'cfg503',
+  });
+  assert.equal(eCfg.code, 'GUEST_CONFIG_ERROR');
+  assert.equal(eCfg.tone, 'danger');
+  assert.match(eCfg.message, /GUEST_SIGNING_SECRET/);
+  assert.doesNotMatch(eCfg.message, /serverless nhẹ/);
+  assert.match(eCfg.message, /cfg503/);
+
+  // Non-JSON 503 response (empty parsed payload) still maps to SERVICE_UNAVAILABLE danger
+  const eNonJson = qs.mapGuestError(503, {});
+  assert.equal(eNonJson.code, 'SERVICE_UNAVAILABLE');
+  assert.equal(eNonJson.tone, 'danger');
+  assert.doesNotMatch(eNonJson.message, /serverless nhẹ/);
+});
+
+test('P3-JS-15: inspector.js blocks A/approve without extraction, handles HTTP 500/processing vs 404 failed, and detects failed retry job', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const inspectorSrc = fs.readFileSync(
+    path.resolve(import.meta.dirname, '../../inference/web_app/static/js/inspector.js'),
+    'utf8'
+  );
+
+  function makeEl(id) {
+    const attrs = {};
+    return {
+      id,
+      textContent: '',
+      innerHTML: '',
+      disabled: false,
+      title: '',
+      tagName: 'DIV',
+      style: {},
+      classList: { add() {}, remove() {}, contains() { return false; } },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] ?? null; },
+      addEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+    };
+  }
+
+  const els = {
+    'extraction-failed-banner': makeEl('extraction-failed-banner'),
+    'extraction-failed-msg': makeEl('extraction-failed-msg'),
+    'btn-retry-extraction': makeEl('btn-retry-extraction'),
+    'disp-doc-status-text': makeEl('disp-doc-status-text'),
+    'btn-approve-doc': makeEl('btn-approve-doc'),
+    'disp-inv-no': makeEl('disp-inv-no'),
+    'disp-conf-pill': makeEl('disp-conf-pill'),
+  };
+  els['disp-doc-status-text'].textContent = 'Trích xuất thất bại';
+
+  const keyHandlers = [];
+  const fetchCalls = [];
+  const notifications = [];
+  let nextFetchImpl = async () => ({
+    ok: false,
+    status: 404,
+    json: async () => ({ success: false, error: { message: 'Chưa có extraction.' } }),
+  });
+
+  const ctx = {
+    console: { log() {}, warn() {}, error() {} },
+    URLSearchParams,
+    document: {
+      activeElement: { tagName: 'BODY' },
+      getElementById: (id) => els[id] || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      createElement: (tag) => makeEl(tag),
+    },
+    window: {
+      INSPECTOR_WS_ID: 'ws_1',
+      INSPECTOR_DOC_ID: 'doc_1',
+      INSPECTOR_DOC_STATUS: 'failed',
+      location: { search: '', reload() {} },
+      addEventListener(ev, fn) { if (ev === 'keydown') keyHandlers.push(fn); },
+      setTimeout,
+    },
+    fetch: async (url, opts) => {
+      fetchCalls.push({ url, opts });
+      return nextFetchImpl(url, opts);
+    },
+    notifyInspector: (msg, tone) => notifications.push({ msg, tone }),
+    setTimeout,
+  };
+  ctx.globalThis = ctx;
+  vm.runInNewContext(inspectorSrc, ctx);
+  ctx.notifyInspector = (msg, tone) => notifications.push({ msg, tone });
+
+  // 1) 404 on failed doc -> shows banner, disables approve, sets retry action
+  await vm.runInNewContext('loadExtractionData()', ctx);
+  assert.equal(els['extraction-failed-banner'].style.display, 'flex');
+  assert.equal(els['btn-approve-doc'].disabled, true);
+  assert.equal(els['btn-retry-extraction'].getAttribute('data-action'), 'retry');
+  assert.equal(els['disp-doc-status-text'].textContent, 'Trích xuất thất bại');
+
+  // 2) Keyboard shortcut 'a' AND reviewDocument('approve') are blocked without calling /review
+  const beforeCalls = fetchCalls.length;
+  vm.runInNewContext('initKeyboardShortcuts()', ctx);
+  keyHandlers.forEach((fn) => fn({ key: 'a' }));
+  await vm.runInNewContext("reviewDocument('approve')", ctx);
+  assert.equal(fetchCalls.length, beforeCalls);
+  assert.ok(notifications.some((n) => n.msg.includes('chưa có dữ liệu trích xuất')));
+
+  // 3) Retry returning HTTP 200 with data.jobs[0].status === 'failed' MUST NOT report success or lock button
+  nextFetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      success: true,
+      data: { enqueued_count: 1, jobs: [{ document_id: 'doc_1', job_id: 'j_1', status: 'failed' }] },
+    }),
+  });
+  await vm.runInNewContext('retryDocumentExtraction()', ctx);
+  assert.equal(els['btn-retry-extraction'].disabled, false);
+  assert.equal(els['btn-retry-extraction'].getAttribute('data-action'), 'retry');
+  assert.equal(notifications.at(-1).tone, 'danger');
+
+  // 4) HTTP 500 error MUST NOT overwrite document status or offer retry (offers reload instead)
+  els['disp-doc-status-text'].textContent = 'Đã trích xuất';
+  nextFetchImpl = async () => ({
+    ok: false,
+    status: 500,
+    json: async () => ({ success: false, error: { message: 'DB error' } }),
+  });
+  await vm.runInNewContext('loadExtractionData()', ctx);
+  assert.equal(els['disp-doc-status-text'].textContent, 'Đã trích xuất');
+  assert.equal(els['btn-retry-extraction'].getAttribute('data-action'), 'reload');
+
+  // 5) HTTP 404 on processing doc MUST NOT offer duplicate retry
+  ctx.window.INSPECTOR_DOC_STATUS = 'processing';
+  nextFetchImpl = async () => ({
+    ok: false,
+    status: 404,
+    json: async () => ({ success: false, error: { message: 'Missing' } }),
+  });
+  await vm.runInNewContext('loadExtractionData()', ctx);
+  assert.equal(els['btn-retry-extraction'].getAttribute('data-action'), 'reload');
+  assert.equal(els['disp-doc-status-text'].textContent, 'Đang xử lý');
+
+  // 6) Reload action invokes loadExtractionData() cleanly without ReferenceError
+  await vm.runInNewContext('retryDocumentExtraction()', ctx);
+  assert.equal(els['btn-retry-extraction'].getAttribute('data-action'), 'reload');
+});

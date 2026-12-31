@@ -4096,7 +4096,7 @@ def _before():
 
     # Public endpoint whitelist (single-segment /invites/<token> landing page only; /api/v1/invites/* stays protected)
     public_prefixes = ("/static/", "/api/v1/auth/", "/api/v1/guest/", "/docs")
-    public_paths = ("/", "/quick-scan", "/login", "/register", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/health", "/api/v1/ready")
+    public_paths = ("/", "/quick-scan", "/scan", "/login", "/register", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/health", "/api/v1/ready")
     path = request.path
 
     if (
@@ -4245,6 +4245,11 @@ def index():
         return redirect(f"/workspaces/{workspaces[0]['id']}/explorer")
     except Exception:
         return redirect("/workspaces")
+
+
+@app.route("/scan")
+def scan_alias_redirect():
+    return redirect("/")
 
 
 @app.route("/quick-scan")

@@ -20,7 +20,7 @@
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:12px;">
     <div class="editorial-title-wrap">
       <h1 class="editorial-title" style="font-size:1.5rem;" id="explorer-view-title">
-        {% if workspace and workspace.account_mode == 'personal' %}Chứng từ &amp; Kế toán Cá nhân{% else %}Chứng từ &amp; Kế toán Doanh nghiệp{% endif %}
+        Hóa đơn &amp; Chứng từ
       </h1>
       <span id="root-docs-pill" style="display:none; font-size:0.72rem; font-weight:600; color:var(--text-secondary); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:999px; padding:3px 10px;"></span>
     </div>
@@ -140,18 +140,18 @@
     </div>
 
     <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
-      <table class="data-table" style="width:100%; table-layout:fixed; border-collapse:collapse; font-size:0.8rem; text-align:left;">
+      <table class="data-table" style="width:100%; min-width:840px; table-layout:fixed; border-collapse:collapse; font-size:0.8rem; text-align:left;">
         <thead>
           <tr>
             <th style="padding:10px 8px; width:34px; text-align:center;">
               <input type="checkbox" id="th-select-all" onchange="toggleSelectAll(this)" style="accent-color:var(--primary-color);" />
             </th>
-            <th style="padding:10px 10px; width:24%;">Chứng từ</th>
-            <th style="padding:10px 8px; width:12%; white-space:nowrap;">Số / Ngày</th>
-            <th style="padding:10px 8px; width:24%;">Đối tác</th>
-            <th style="padding:10px 8px; width:12%; text-align:right; white-space:nowrap;">Giá trị</th>
+            <th style="padding:10px 10px; width:calc(28% - 34px);">Chứng từ</th>
+            <th style="padding:10px 8px; width:13%; white-space:nowrap;">Số / Ngày</th>
+            <th style="padding:10px 8px; width:21%;">Đối tác</th>
+            <th style="padding:10px 8px; width:11%; text-align:right; white-space:nowrap;">Giá trị</th>
             <th style="padding:10px 8px; width:11%; text-align:center; white-space:nowrap;">Trạng thái</th>
-            <th style="padding:10px 10px; width:172px; text-align:right; white-space:nowrap;">Preview &amp; Thao tác</th>
+            <th style="padding:10px 10px; width:16%; text-align:right; white-space:nowrap;">Preview &amp; Thao tác</th>
           </tr>
         </thead>
         <tbody id="docs-tbody">

@@ -42,7 +42,7 @@
 
       <!-- Smart Breadcrumb & Quick Workspace Switcher -->
       <nav class="breadcrumb-bar">
-        <a href="/workspaces" class="breadcrumb-link">{% if workspace and workspace.account_mode == 'personal' %}Cá nhân{% else %}Doanh nghiệp{% endif %}</a>
+        <a href="/workspaces" class="breadcrumb-link">Không gian</a>
         {% if workspace %}
         <span class="breadcrumb-sep">/</span>
         {% if workspaces and workspaces|length > 0 %}
@@ -114,7 +114,7 @@
                 <span class="nav-icon">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
                 </span>
-                <span class="nav-item-text">Tài liệu (Documents)</span>
+                <span class="nav-item-text">Hóa đơn &amp; Chứng từ</span>
               </div>
               <span class="nav-badge" id="badge-all-docs">{{ workspace.documents_count|default(0) }}</span>
             </a>
