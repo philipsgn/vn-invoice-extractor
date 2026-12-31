@@ -697,3 +697,110 @@ def test_phase1_mst_mod11_discount_warning_ledger_fp16_and_roi():
             {"text": "Mã số thuế: 0302994301", "bbox": [50, 200, 400, 220]},
         ]
         assert crop_seller_mst_roi(img, sandwiched) is None
+
+
+def test_phase2_compact_7b_nf4_bench_builder_and_shootout_notebook(tmp_path):
+    from scripts.research.build_vnextract_bench_v1 import build_bench_v1
+    from src.extractors.vlm_challenger import (
+        SUPPORTED_VLM_MODELS,
+        VN_INVOICE_COMPACT_HEADER_PROMPT,
+        VLMChallengerExtractor,
+    )
+
+    # 1. Qwen2.5-VL-7B allowlisted, compact prompt used, zero eager bitsandbytes/torch imports
+    assert "Qwen/Qwen2.5-VL-7B-Instruct" in SUPPORTED_VLM_MODELS
+    seen_prompts = []
+
+    def _cap(_img, prompt):
+        seen_prompts.append(prompt)
+        return json.dumps({
+            "invoice_number": "00001", "seller_tax_id": "0302994301",
+            "subtotal": 100000, "vat_amount": 10000, "total_amount": 110000,
+        })
+
+    vlm_c = VLMChallengerExtractor(
+        model_name="Qwen/Qwen2.5-VL-7B-Instruct",
+        generate_fn=_cap,
+        load_in_4bit=True,
+        compact_mode=True,
+    )
+    out_c = vlm_c.extract(Image.new("RGB", (100, 100), "white"), [])
+    assert seen_prompts[0] == VN_INVOICE_COMPACT_HEADER_PROMPT
+    assert out_c["compact_mode"] is True and out_c["load_in_4bit"] is False  # generate_fn did NOT load CUDA NF4
+    assert out_c["requires_human_review"] is True
+
+    forbidden = {"torch", "transformers", "bitsandbytes", "cv2", "qwen_vl_utils"}
+    tree = ast.parse((PROJECT_ROOT / "src/extractors/vlm_challenger.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert alias.name.split(".")[0] not in forbidden
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert node.module.split(".")[0] not in forbidden
+
+    # 2. build_bench_v1 deterministic, rejects synthetic, excludes R2 families, flags Mod-11 & merchant overlap
+    cdir = tmp_path / "corpus"
+    (cdir / "imgs").mkdir(parents=True)
+    for name in ("f1.jpg", "f2.jpg", "r1.jpg", "r2.jpg", "r3.jpg", "tr.jpg"):
+        (cdir / "imgs" / name).write_bytes(b"img")
+
+    def _w(path, rows):
+        path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+    _w(cdir / "train.jsonl", [
+        {"id": "f1", "sha256": "s1", "layout_cohort": "vn_vat_b2b", "image_relpath": "imgs/f1.jpg", "gt_parse": {"MST": "4201626883", "SoHoaDon": "1", "TongTienAVAT": 100}},
+        {"id": "tr1", "sha256": "str", "layout_cohort": "vn_retail_receipt", "image_relpath": "imgs/tr.jpg", "gt_parse": {"SELLER": "Shop A", "TOTAL_COST": 50000}},
+    ])
+    _w(cdir / "val.jsonl", [
+        {"id": "f2", "sha256": "s2", "layout_cohort": "vn_sales_einvoice", "image_relpath": "imgs/f2.jpg", "gt_parse": {"MST": "0302994301", "SoHoaDon": "2", "TongTienAVAT": 200}},
+    ])
+    _w(cdir / "sealed_test.jsonl", [
+        {"id": "r1_old", "sha256": "sr1", "source_family_id": "fam_old", "layout_cohort": "vn_retail_receipt", "image_relpath": "imgs/r1.jpg", "gt_parse": {"SELLER": "Old Shop", "TOTAL_COST": 10000}},
+        {"id": "r2_seen", "sha256": "sr2", "source_family_id": "fam_a", "layout_cohort": "vn_retail_receipt", "image_relpath": "imgs/r2.jpg", "gt_parse": {"SELLER": "Shop A", "TOTAL_COST": 20000}},
+        {"id": "r3_new", "sha256": "sr3", "source_family_id": "fam_b", "layout_cohort": "vn_retail_receipt", "image_relpath": "imgs/r3.jpg", "gt_parse": {"SELLER": "New Cafe", "TOTAL_COST": 30000}},
+    ])
+    (cdir / "baseline_r2_report.json").write_text(json.dumps({"samples": [{"id": "r1_old"}]}), encoding="utf-8")
+
+    res1 = build_bench_v1(cdir, n_retail=2, seed=123)
+    res2 = build_bench_v1(cdir, n_retail=2, seed=123)
+    assert [r["id"] for r in res1["records"]] == [r["id"] for r in res2["records"]]
+    ids = {r["id"] for r in res1["records"]}
+    assert ids == {"f1", "f2", "r2_seen", "r3_new"}
+    assert res1["summary"]["formal_mst_mod11_fail_ids"] == ["f1"]
+    assert res1["summary"]["r2_excluded_retail_families"] == 1
+    assert res1["summary"]["retail_merchant_in_train_count"] == 1
+    assert res1["summary"]["retail_merchant_novel_count"] == 1
+
+    # Missing R2 baseline report MUST fail closed by default
+    (cdir / "baseline_r2_report.json").unlink()
+    try:
+        build_bench_v1(cdir, n_retail=2, seed=123)
+        raise AssertionError("Expected FileNotFoundError when baseline_r2_report.json is missing")
+    except FileNotFoundError:
+        pass
+    (cdir / "baseline_r2_report.json").write_text(json.dumps({"samples": [{"id": "r1_old"}]}), encoding="utf-8")
+
+    # Synthetic record (True, 1, "true") MUST be rejected
+    for bad_flag in (True, 1, "true"):
+        _w(cdir / "val.jsonl", [{"id": "bad", "is_synthetic": bad_flag, "layout_cohort": "vn_vat_b2b", "image_relpath": "imgs/f2.jpg"}])
+        try:
+            build_bench_v1(cdir, n_retail=2, seed=123)
+            raise AssertionError(f"Expected ValueError for is_synthetic={bad_flag!r}")
+        except ValueError:
+            pass
+
+    # 3. Phase 2 shootout notebook validity, cell IDs, slug-constrained resolver, and model matrix
+    nb_path = PROJECT_ROOT / "kaggle" / "benchmark_phase2_shootout.ipynb"
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert nb["nbformat"] == 4 and nb["nbformat_minor"] == 5
+    assert [c["id"] for c in nb["cells"]] == [f"cell-{i}" for i in range(6)]
+    all_src = "\n".join("".join(c.get("source", [])) for c in nb["cells"])
+    assert "cand.name == slug" in all_src
+    assert "Ambiguous Kaggle dataset" in all_src
+    assert "Qwen/Qwen2.5-VL-7B-Instruct" in all_src
+    assert "PaddlePaddle/PaddleOCR-VL" in all_src
+    assert "vn_vat_b2b_mod11_clean" in all_src
+    assert "is_syn is not False" in all_src
+    assert "is_relative_to(bench_root)" in all_src
+    assert "'all_failed'" in all_src and "'partial_error'" in all_src
+    assert "_loaded_in_4bit" in all_src

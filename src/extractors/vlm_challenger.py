@@ -30,9 +30,33 @@ from src.models.base_extractor import BaseExtractor
 
 SUPPORTED_VLM_MODELS = (
     "Qwen/Qwen2.5-VL-3B-Instruct",
+    "Qwen/Qwen2.5-VL-7B-Instruct",
     "PaddlePaddle/PaddleOCR-VL",
 )
 MAX_SAFE_VND = float((1 << 53) - 1)
+
+VN_INVOICE_COMPACT_HEADER_PROMPT = (
+    "Bạn là chuyên gia trích xuất hóa đơn Việt Nam (GTGT / bán hàng / biên lai). "
+    "CHỈ trích xuất thông tin header và tổng tiền (KHÔNG liệt kê line_items). "
+    "Trả về DUY NHẤT một JSON object hợp lệ (không giải thích thêm):\n"
+    "{\n"
+    '  "invoice_type": "HOA_DON_GTGT | HOA_DON_BAN_HANG | RECEIPT",\n'
+    '  "invoice_symbol": "chuỗi ký hiệu, vd 1C24TSS hoặc rỗng",\n'
+    '  "invoice_number": "số hóa đơn, giữ nguyên chữ số 0 đầu nếu có",\n'
+    '  "invoice_date": "DD/MM/YYYY hoặc rỗng",\n'
+    '  "seller_name": "tên đơn vị bán hàng",\n'
+    '  "seller_tax_id": "MST NGƯỜI BÁN (10 hoặc 13 số, nằm dưới mục Đơn vị bán hàng / Người bán; TUYỆT ĐỐI KHÔNG lấy MST Người mua, Số tài khoản ngân hàng, Điện thoại, hay MST nhà cung cấp phần mềm VNPT/MISA/Viettel/BKAV ở footer)",\n'
+    '  "buyer_name": "tên người mua / công ty mua",\n'
+    '  "buyer_tax_id": "MST người mua hoặc rỗng",\n'
+    '  "subtotal": số nguyên VND trước thuế (hoặc null),\n'
+    '  "discount_amount": số nguyên VND tiền giảm trừ/chiết khấu in trên hóa đơn (mặc định 0),\n'
+    '  "discount_evidence": "trích nguyên văn ngắn dòng giảm trừ trên ảnh, hoặc chuỗi rỗng",\n'
+    '  "vat_rate": "0% | 5% | 8% | 10% | KCT | chuỗi ghép thuế suất hỗn hợp | rỗng",\n'
+    '  "vat_amount": số nguyên VND tiền thuế GTGT (hoặc null),\n'
+    '  "total_amount": số nguyên VND tổng cộng thanh toán sau thuế và sau giảm trừ\n'
+    "}\n"
+    "Lưu ý: Phân biệt rõ KCT với 0%. Chỉ ghi discount_amount > 0 khi có dòng chữ giảm trừ thật sự trên ảnh và trích lại vào discount_evidence."
+)
 
 VN_INVOICE_VLM_PROMPT = (
     "Bạn là chuyên gia trích xuất hóa đơn Việt Nam (GTGT / bán hàng / biên lai). "
@@ -643,12 +667,17 @@ class VLMChallengerExtractor(BaseExtractor):
         max_new_tokens: int = 1024,
         max_pixels: int = 1024 * 28 * 28,
         revision: Optional[str] = None,
+        load_in_4bit: bool = False,
+        compact_mode: bool = False,
     ):
         super().__init__(model_name=model_name, device=device)
         self._generate_fn = generate_fn
         self.max_new_tokens = max_new_tokens
         self.max_pixels = max_pixels
         self.revision = revision
+        self.load_in_4bit = bool(load_in_4bit)
+        self.compact_mode = bool(compact_mode)
+        self._loaded_in_4bit: bool = False
         self._model: Any = None
         self._processor: Any = None
         if generate_fn is not None:
@@ -657,6 +686,7 @@ class VLMChallengerExtractor(BaseExtractor):
     def load(self, weights_path: Optional[str] = None) -> bool:
         """Lazy-load an allowlisted VLM strictly when called on GPU worker."""
         if self._generate_fn is not None:
+            self._loaded_in_4bit = False
             self.is_ready = True
             return True
 
@@ -681,11 +711,22 @@ class VLMChallengerExtractor(BaseExtractor):
         use_cuda = self.device == "cuda" and torch.cuda.is_available()
         torch_dtype = _select_cuda_dtype(torch) if use_cuda else torch.float32
 
+        self._loaded_in_4bit = False
         load_kwargs: Dict[str, Any] = {"torch_dtype": torch_dtype}
         if self.revision:
             load_kwargs["revision"] = self.revision
         if use_cuda:
             load_kwargs["device_map"] = "auto"
+            if self.load_in_4bit:
+                from transformers import BitsAndBytesConfig
+
+                load_kwargs["quantization_config"] = BitsAndBytesConfig(
+                    load_in_4bit=True,
+                    bnb_4bit_quant_type="nf4",
+                    bnb_4bit_use_double_quant=True,
+                    bnb_4bit_compute_dtype=torch_dtype,
+                )
+                self._loaded_in_4bit = True
 
         proc_kwargs: Dict[str, Any] = {}
         if self.revision:
@@ -736,20 +777,24 @@ class VLMChallengerExtractor(BaseExtractor):
         if self.device == "cuda" and torch.cuda.is_available():
             inputs = {k: v.to(self._model.device) if hasattr(v, "to") else v for k, v in inputs.items()}
 
+        max_tok = min(self.max_new_tokens, 320) if self.compact_mode else self.max_new_tokens
         with torch.inference_mode():
-            out_ids = self._model.generate(**inputs, max_new_tokens=self.max_new_tokens, do_sample=False)
+            out_ids = self._model.generate(**inputs, max_new_tokens=max_tok, do_sample=False)
         in_len = inputs["input_ids"].shape[1] if "input_ids" in inputs else 0
         gen_ids = out_ids[:, in_len:] if in_len else out_ids
         return self._processor.batch_decode(gen_ids, skip_special_tokens=True)[0]
 
     def extract(self, image: Image.Image, ocr_tokens: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Run VLM extraction, fail-closed deterministic verification, and OCR BBox grounding."""
-        raw_text = self._run_model(image, VN_INVOICE_VLM_PROMPT)
+        prompt = VN_INVOICE_COMPACT_HEADER_PROMPT if self.compact_mode else VN_INVOICE_VLM_PROMPT
+        raw_text = self._run_model(image, prompt)
         parsed = parse_vlm_json_response(raw_text)
         verification = verify_vlm_output(parsed)
         grounding_bboxes = ground_fields_to_ocr_bboxes(parsed, ocr_tokens)
         return {
             "engine": f"vlm_challenger:{self.model_name}",
+            "compact_mode": self.compact_mode,
+            "load_in_4bit": self._loaded_in_4bit,
             "fields": parsed,
             "verification": verification,
             "grounding_bboxes": grounding_bboxes,
