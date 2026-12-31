@@ -1093,23 +1093,34 @@ def test_phase2_1_h06_m01_m03_extractor_regressions():
         )
         assert res_bad_ev["action"] == expected_action, (bad_name, bad_ev, res_bad_ev)
 
-    # HIGH-02: NF4 check rejects FP4 and missing quantization metadata
+    # HIGH-02: NF4 + real cuda:0 tensor placement check (works when hf_device_map is empty on single-GPU transformers 5.x)
     nb_r3 = json.loads((PROJECT_ROOT / "kaggle" / "benchmark_phase2_1_resolution_ablation.ipynb").read_text(encoding="utf-8"))
     c4_src = "".join(nb_r3["cells"][4]["source"])
-    assert "model_quant_type == 'nf4'" in c4_src and "model_nf4_confirmed" in c4_src
-    # Test the actual predicate snippet against fp4, missing, and nf4
+    assert "model_quant_type == 'nf4'" in c4_src and "param_devices == ['cuda:0']" in c4_src
     start_idx = c4_src.index("model_4bit_confirmed =")
     end_idx = c4_src.index("model_commit_hash =")
     nf4_snip = c4_src[start_idx:end_idx]
     from types import SimpleNamespace as _NS
-    for qcfg_val, exp_valid in (({"bnb_4bit_quant_type": "fp4"}, False), (None, False), ({"bnb_4bit_quant_type": "nf4"}, True)):
+    for qcfg_val, dev_list, dmap, exp_valid in (
+        ({"bnb_4bit_quant_type": "fp4"}, ["cuda:0"], {}, False),
+        (None, ["cuda:0"], {}, False),
+        ({"bnb_4bit_quant_type": "nf4"}, ["cpu"], {}, False),
+        ({"bnb_4bit_quant_type": "nf4"}, ["cuda:0"], {}, True),
+        ({"bnb_4bit_quant_type": "nf4"}, ["cuda:0"], {"": "0"}, True),
+    ):
+        _m = _NS(
+            is_loaded_in_4bit=True,
+            config=_NS(quantization_config=qcfg_val),
+            parameters=lambda dl=dev_list: [_NS(device=d) for d in dl],
+            buffers=lambda: [_NS(device="cuda:0")],
+        )
         _ns_q: Dict[str, Any] = {
-            "vlm": _NS(_loaded_in_4bit=True, _model=_NS(is_loaded_in_4bit=True, config=_NS(quantization_config=qcfg_val))),
-            "hf_device_map": {"": "0"},
+            "vlm": _NS(_loaded_in_4bit=True, _model=_m),
+            "hf_device_map": dmap,
             "offload_targets": [],
         }
         exec(nf4_snip, _ns_q)
-        assert _ns_q["gpu_nf4_valid"] is exp_valid, (qcfg_val, _ns_q["gpu_nf4_valid"])
+        assert _ns_q["gpu_nf4_valid"] is exp_valid, (qcfg_val, dev_list, dmap, _ns_q["gpu_nf4_valid"])
 
     # H-06: buyer-name conflict MUST be rejected
     res_buyer_name = resolve_seller_header_crop_candidate(
@@ -1338,7 +1349,7 @@ def test_phase2_1_notebook_cell6_gate_and_cell2_resolver_executable(tmp_path: Pa
 
     # --- LOW-02 & MEDIUM-03 static/structural checks on Cell 5 + Cell 4 HIGH-02 ---
     cell4_src = "".join(nb["cells"][4]["source"])
-    assert "bool(hf_device_map)" in cell4_src and "model_4bit_confirmed" in cell4_src
+    assert "param_devices == ['cuda:0']" in cell4_src and "model_4bit_confirmed" in cell4_src
     cell5_src = "".join(nb["cells"][5]["source"])
     assert "_preflight_pair_est_s" in cell5_src
     assert "'requires_human_review': True" in cell5_src
