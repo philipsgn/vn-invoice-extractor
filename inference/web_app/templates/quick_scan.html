@@ -11,16 +11,16 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600&display=swap" rel="stylesheet">
   <style>
     :root {
-      --paper: #F7F6F2;
-      --glass: rgba(255, 255, 255, 0.82);
+      --paper: #F8F9FA;
+      --glass: #FFFFFF;
       --glass-strong: rgba(255, 255, 255, 0.94);
-      --ink: #20241F;
-      --muted: #5F665E;
-      --quiet: #858A82;
-      --line: rgba(217, 220, 212, 0.9);
-      --green: #087F70;
-      --green-dark: #075F55;
-      --green-soft: rgba(8, 127, 112, 0.1);
+      --ink: #111827;
+      --muted: #525B6B;
+      --quiet: #8C95A6;
+      --line: rgba(15, 23, 42, 0.08);
+      --green: #0D7A6D;
+      --green-dark: #095E54;
+      --green-soft: rgba(13, 122, 109, 0.07);
       --warn-bg: #FFFBEB;
       --warn-border: #FDE68A;
       --warn-text: #92400E;
@@ -40,8 +40,7 @@
       width: 100%;
       overflow-x: clip;
       background:
-        radial-gradient(900px 420px at 12% 0%, rgba(8, 127, 112, 0.08), transparent 60%),
-        radial-gradient(760px 380px at 90% 8%, rgba(20, 184, 166, 0.06), transparent 60%),
+        radial-gradient(880px 380px at 50% -40px, rgba(13, 122, 109, 0.06), transparent 65%),
         var(--paper);
       color: var(--ink);
       font-family: var(--sans);
@@ -125,18 +124,35 @@
     .qs-btn-primary:hover { background: var(--green-dark); border-color: var(--green-dark); }
     .qs-btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .qs-hero {
-      padding: 28px 0 20px;
-      display: grid;
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
-      gap: 20px;
+      padding: 48px 0 24px;
+      display: flex;
+      flex-direction: column;
       align-items: center;
+      text-align: center;
+      gap: 10px;
     }
     .qs-title-row {
       position: relative;
-      display: flex;
+      display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 10px;
       flex-wrap: wrap;
+    }
+    .qs-quota-strip {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin: 14px 0 24px;
+      font-size: 0.78rem;
+      color: var(--quiet);
+    }
+    .qs-quota-strip strong {
+      color: var(--muted);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
     }
     .qs-title {
       margin: 0;
@@ -294,19 +310,23 @@
       transition: width 0.25s ease;
     }
     .qs-dropzone {
-      padding: 32px 20px;
+      max-width: 720px;
+      margin: 0 auto 12px;
+      padding: 48px 28px;
       text-align: center;
-      border: 1.5px dashed rgba(8, 127, 112, 0.35);
-      border-radius: 16px;
-      background: var(--glass);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      transition: border-color 0.16s ease, background 0.16s ease;
-      margin-bottom: 16px;
+      border: 1px solid rgba(15, 23, 42, 0.09);
+      border-radius: 20px;
+      background: #FFFFFF;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.04);
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+    }
+    .qs-dropzone:hover {
+      border-color: rgba(13, 122, 109, 0.35);
+      box-shadow: 0 12px 34px rgba(15, 23, 42, 0.06);
     }
     .qs-dropzone.is-dragover {
       border-color: var(--green);
-      background: rgba(8, 127, 112, 0.07);
+      background: rgba(13, 122, 109, 0.03);
     }
     .qs-dropzone.is-busy {
       opacity: 0.75;
@@ -342,7 +362,8 @@
     }
     .qs-alert {
       display: none;
-      margin-bottom: 16px;
+      max-width: 720px;
+      margin: 0 auto 16px;
       padding: 12px 16px;
       border-radius: 12px;
       font-size: 0.84rem;
@@ -546,6 +567,10 @@
   <div class="qs-shell">
     <header class="qs-header">
       <a href="/" class="qs-brand-wrap">
+        <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true" style="border-radius:6px;">
+          <rect width="32" height="32" rx="7" fill="var(--green)"></rect>
+          <path d="m8 9 8 15 8-15" fill="none" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
         <span class="qs-brand">VNExtract</span>
       </a>
       <nav class="qs-nav" aria-label="Điều hướng chính">
@@ -559,66 +584,54 @@
     </header>
 
     <section class="qs-hero">
-      <div>
-        <div class="qs-title-row">
-          <h1 class="qs-title">Thử quét hóa đơn ngay</h1>
-          <div class="qs-info-wrap" id="qs-info-wrap">
-            <button
-              type="button"
-              id="qs-info-btn"
-              class="qs-info-btn"
-              aria-label="Thông tin chế độ quét nhanh"
-              aria-expanded="false"
-              aria-describedby="qs-info-tooltip"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="16" x2="12" y2="12"></line>
-                <line x1="12" y1="8" x2="12.01" y2="8"></line>
-              </svg>
-            </button>
-            <div id="qs-info-tooltip" class="qs-info-tooltip" role="tooltip">
-              Tải lên XML TT78, PDF điện tử hoặc chụp ảnh chứng từ để trích xuất nhanh trong vài giây.
-              Kết quả được tách biệt riêng và tự xóa sau 24 giờ cho tới khi bạn chọn lưu vào Workspace.
-            </div>
+      <div class="qs-title-row">
+        <h1 class="qs-title">Thử quét hóa đơn ngay</h1>
+        <div class="qs-info-wrap" id="qs-info-wrap">
+          <button
+            type="button"
+            id="qs-info-btn"
+            class="qs-info-btn"
+            aria-label="Thông tin chế độ quét nhanh"
+            aria-expanded="false"
+            aria-describedby="qs-info-tooltip"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="16" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+          </button>
+          <div id="qs-info-tooltip" class="qs-info-tooltip" role="tooltip">
+            Tải lên XML TT78, PDF điện tử hoặc chụp ảnh chứng từ để trích xuất nhanh trong vài giây.
+            Kết quả được tách biệt riêng và tự xóa sau 24 giờ cho tới khi bạn chọn lưu vào Workspace.
           </div>
-        </div>
-      </div>
-      <div class="qs-glass qs-quota-card" aria-label="Hạn mức quét nhanh hôm nay">
-        <div class="qs-quota-caption">Hạn mức còn lại trong 24 giờ</div>
-        <div class="qs-quota-row">
-          <div class="qs-quota-head">
-            <span>Hóa đơn XML / PDF điện tử (còn lại)</span>
-            <strong id="qs-quota-fast">15/15 XML · PDF</strong>
-          </div>
-          <div class="qs-bar-track"><div class="qs-bar-fill" id="qs-quota-fast-bar"></div></div>
-        </div>
-        <div class="qs-quota-row">
-          <div class="qs-quota-head">
-            <span>Ảnh chụp / PDF scan (còn lại)</span>
-            <strong id="qs-quota-image">5/5 Ảnh</strong>
-          </div>
-          <div class="qs-bar-track"><div class="qs-bar-fill" id="qs-quota-image-bar"></div></div>
         </div>
       </div>
     </section>
 
     <div id="qs-dropzone" class="qs-dropzone" role="region" aria-label="Vùng tải lên hóa đơn quét nhanh">
       <div class="qs-drop-icon" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
           <polyline points="17 8 12 3 7 8"></polyline>
           <line x1="12" y1="3" x2="12" y2="15"></line>
         </svg>
       </div>
       <p class="qs-drop-title" id="qs-status-text">Kéo thả hóa đơn vào đây hoặc chọn tệp</p>
-      <p class="qs-drop-hint">Hỗ trợ từng tệp XML, PDF, PNG, JPG · Tối đa 10 MB/tệp · Xử lý .ZIP hàng loạt trong Workspace</p>
+      <p class="qs-drop-hint">XML, PDF, PNG, JPG · Tối đa 10 MB/tệp · Xử lý .ZIP hàng loạt trong Workspace</p>
       <div class="qs-drop-actions">
-        <label class="qs-btn qs-btn-primary" for="qs-file-input">Chọn tệp chứng từ</label>
+        <label class="qs-btn qs-btn-primary" for="qs-file-input">Chọn tệp hóa đơn</label>
         <input id="qs-file-input" type="file" accept=".xml,.pdf,.png,.jpg,.jpeg" hidden>
         <button type="button" id="qs-camera-btn" class="qs-btn">Chụp ảnh trực tiếp</button>
         <input id="qs-camera-input" type="file" accept="image/*" capture="environment" hidden>
       </div>
+    </div>
+
+    <div id="qs-quota-strip" class="qs-quota-strip" aria-label="Hạn mức còn lại trong 24 giờ">
+      <span>Hạn mức còn lại trong 24 giờ:</span>
+      <strong id="qs-quota-fast">15/15 XML · PDF</strong>
+      <span>·</span>
+      <strong id="qs-quota-image">5/5 Ảnh</strong>
     </div>
 
     <div id="qs-camera-modal" class="qs-camera-modal" role="dialog" aria-modal="true" aria-labelledby="qs-camera-title">
@@ -661,7 +674,7 @@
       </div>
     </div>
 
-    <section class="qs-grid" aria-label="Kết quả quét tạm trong 24 giờ">
+    <section id="qs-results-section" class="qs-grid" aria-label="Kết quả quét tạm trong 24 giờ" style="display:none;">
       <div class="qs-glass qs-panel">
         <h2 class="qs-panel-title">Chứng từ tạm (24 giờ)</h2>
         <div id="qs-scans-list" class="qs-scan-list">

@@ -619,7 +619,7 @@ function renderLineItems() {
   }
 
   const countBadge = document.getElementById('disp-items-count-text');
-  if (countBadge) countBadge.textContent = `2. Chi tiết Hàng hóa & Dịch vụ (${InspectorState.lineItems.length} mục)`;
+  if (countBadge) countBadge.textContent = `Hàng hóa & dịch vụ (${InspectorState.lineItems.length} mục)`;
 }
 
 function renderValidations() {

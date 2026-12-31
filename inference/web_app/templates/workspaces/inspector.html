@@ -47,27 +47,32 @@
     bottom: 20px;
     left: 50%;
     transform: translateX(-50%);
-    background: var(--bg-surface);
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--border-color);
-    border-radius: var(--radius-md);
-    padding: 4px 10px;
+    border-radius: 999px;
+    padding: 5px 12px;
     display: flex;
     align-items: center;
     gap: 6px;
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-md);
     z-index: 20;
+    white-space: nowrap;
   }
   .dock-btn {
     background: transparent;
     border: none;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
     cursor: pointer;
     padding: 4px 8px;
-    border-radius: var(--radius-sm);
+    border-radius: 999px;
     color: var(--text-primary);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .dock-btn:hover {
     background: var(--bg-secondary);
@@ -84,8 +89,8 @@
   }
   .bento-section {
     background: var(--bg-surface);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 16px;
     overflow: hidden;
     box-shadow: var(--shadow-sm);
     flex-shrink: 0;
@@ -379,7 +384,7 @@
       <div class="bento-section-header" onclick="toggleSection('sec-general')">
         <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.86rem; color:var(--text-primary);">
           <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          <span>1. Thông tin Chung &amp; Bên bán</span>
+          <span>Thông tin hóa đơn</span>
         </div>
         <span class="badge-tier badge-tier-yellow" id="badge-vendor">Cần đối chiếu</span>
       </div>
@@ -432,7 +437,7 @@
       <div class="bento-section-header" onclick="toggleSection('sec-items')">
         <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.86rem; color:var(--text-primary);">
           <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          <span id="disp-items-count-text">2. Chi tiết Hàng hóa &amp; Dịch vụ (0)</span>
+          <span id="disp-items-count-text">Hàng hóa &amp; dịch vụ (0)</span>
         </div>
       </div>
       <div class="bento-section-body" style="padding:0;">
@@ -460,7 +465,7 @@
       <div class="bento-section-header" onclick="toggleSection('sec-legal')">
         <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.86rem; color:var(--text-primary);">
           <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          <span>3. Căn cứ Pháp lý &amp; Kiểm tra Thuế</span>
+          <span>Kiểm tra thuế</span>
         </div>
         <span class="badge badge-mint" id="advisory-framework-pill">Luật 48/2024 &amp; TT 69/2025</span>
       </div>
@@ -475,7 +480,7 @@
       <div class="bento-section-header" onclick="toggleSection('sec-audit')">
         <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.86rem; color:var(--text-primary);">
           <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          <span>4. Lịch sử Soát xét &amp; Lưu trữ</span>
+          <span>Trạng thái &amp; lịch sử</span>
         </div>
         <span class="badge">Phiên bản 1</span>
       </div>
@@ -496,7 +501,7 @@
       <div class="bento-section-header" onclick="toggleSection('sec-coa-policy')">
         <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.86rem; color:var(--text-primary);">
           <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          <span>5. Định khoản CoA &amp; Chính sách Nội bộ</span>
+          <span>Định khoản &amp; chính sách</span>
         </div>
         <span class="badge" id="coa-status-pill">Đang tải</span>
       </div>

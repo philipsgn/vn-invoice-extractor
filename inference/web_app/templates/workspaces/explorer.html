@@ -48,38 +48,27 @@
     </div>
   </div>
 
-  <!-- Minimalist Upload Bar (Micro-3D) -->
-  <div id="drop-zone" data-micro-3d data-micro-3d-tilt="1.5" style="padding:9px 14px; border:1px dashed var(--border-strong); border-radius:8px; background:var(--bg-surface); margin-bottom:12px; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;" onclick="document.getElementById('file-input-multi').click()">
-    <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-      <div style="width:28px; height:28px; border-radius:7px; background:var(--primary-subtle); display:flex; align-items:center; justify-content:center; color:var(--primary-color); flex-shrink:0;">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
+  <!-- Minimalist Porcelain Upload Bar -->
+  <div id="drop-zone" style="padding:12px 16px; border:1px solid var(--border-color); border-radius:14px; background:var(--bg-surface); box-shadow:var(--shadow-sm); margin-bottom:14px; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;" onclick="document.getElementById('file-input-multi').click()">
+    <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1;">
+      <div style="width:32px; height:32px; border-radius:9px; background:var(--primary-subtle); display:flex; align-items:center; justify-content:center; color:var(--primary-color); flex-shrink:0;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
           <polyline points="17 8 12 3 7 8"></polyline>
           <line x1="12" y1="3" x2="12" y2="15"></line>
         </svg>
       </div>
-      <div style="font-size:0.82rem; font-weight:600; color:var(--text-primary);">
-        Tải lên chứng từ
+      <div style="font-size:0.84rem; font-weight:500; color:var(--text-primary);">
+        Kéo thả hóa đơn XML, PDF, ảnh hoặc chọn tệp
       </div>
     </div>
-    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; max-width:100%; min-width:0;" onclick="event.stopPropagation()">
-      <button type="button" id="btn-upload-zip" class="btn btn-sm" style="height:28px; font-size:0.74rem; padding:0 10px;" onclick="document.getElementById('file-input-zip').click()">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; max-width:100%; min-width:0;" onclick="event.stopPropagation()">
+      <button type="button" id="btn-upload-zip" class="btn btn-sm" style="height:30px; font-size:0.76rem; padding:0 12px; border-radius:9px;" onclick="document.getElementById('file-input-zip').click()">
         Tải gói .ZIP
       </button>
-      <label for="upload-category-hint" style="font-size:0.72rem; color:var(--text-muted); font-weight:600;">Loại:</label>
-      <select id="upload-category-hint" class="form-control" style="height:28px; font-size:0.75rem; padding:2px 8px; min-width:0; max-width:100%;">
-        <option value="auto">Tự động nhận diện</option>
-        <option value="invoice_gtgt">Hóa đơn GTGT</option>
-        <option value="contract_quote">Hợp đồng &amp; Báo giá</option>
-        <option value="financial_report">Báo cáo Tài chính</option>
-        <option value="bank_voucher">Ngân hàng &amp; UNC</option>
-        <option value="warehouse_cash_voucher">Kho &amp; Thu Chi</option>
-        <option value="tax_payroll">Thuế TNCN &amp; Lương</option>
-        <option value="docx_knowledge">Tài liệu nội bộ</option>
-      </select>
       <div class="upload-info-wrap" style="position:relative; display:inline-flex; align-items:center;" onmouseenter="showUploadInfoPopover(true)" onmouseleave="showUploadInfoPopover(false)">
-        <button type="button" id="btn-upload-info" onclick="toggleUploadInfoPopover(event)" aria-label="Chi tiết định dạng hỗ trợ" style="width:26px; height:26px; border-radius:50%; border:1px solid var(--border-color); background:var(--bg-canvas); color:var(--text-secondary); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0;">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button type="button" id="btn-upload-info" onclick="toggleUploadInfoPopover(event)" aria-label="Chi tiết định dạng hỗ trợ" style="width:28px; height:28px; border-radius:50%; border:1px solid var(--border-color); background:var(--bg-canvas); color:var(--text-secondary); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
             <circle cx="12" cy="12" r="10"></circle>
             <line x1="12" y1="16" x2="12" y2="12"></line>
             <line x1="12" y1="8" x2="12.01" y2="8"></line>

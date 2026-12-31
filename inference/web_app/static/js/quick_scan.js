@@ -351,6 +351,10 @@
     }
 
     function renderList() {
+      const resultsSection = document.getElementById('qs-results-section');
+      if (resultsSection) {
+        resultsSection.style.display = scansCache.length > 0 ? 'grid' : 'none';
+      }
       listEl.innerHTML = renderScanListHtml(scansCache, selectedId);
       if (claimBar) {
         claimBar.style.display = scansCache.length > 0 ? 'flex' : 'none';

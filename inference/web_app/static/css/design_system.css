@@ -5,32 +5,32 @@
  */
 
 :root {
-  --header-height: 54px;
+  --header-height: 56px;
 
-  /* Editorial Warm-Paper Surfaces (synced with GitHub Pages) */
-  --bg-canvas: #F7F6F2;
+  /* Neka Light Porcelain Surfaces */
+  --bg-canvas: #F8F9FA;
   --bg-surface: #FFFFFF;
   --bg-primary: #FFFFFF;
-  --bg-secondary: #F1F0EA;
-  --bg-tertiary: #E7E6DF;
-  --bg-subtle: #F1F0EA;
-  --bg-hover: #EAE8E1;
+  --bg-secondary: #F3F4F6;
+  --bg-tertiary: #ECEEF2;
+  --bg-subtle: #F4F5F7;
+  --bg-hover: #F1F3F5;
 
-  /* Crisp Hairline Borders */
-  --border-color: #D9DCD4;
-  --border-subtle: #E6E7E0;
-  --border-strong: #C5C9BF;
+  /* Whisper Hairline Borders */
+  --border-color: rgba(15, 23, 42, 0.08);
+  --border-subtle: rgba(15, 23, 42, 0.05);
+  --border-strong: rgba(15, 23, 42, 0.14);
 
-  /* Editorial Ink Typography */
-  --text-primary: #20241F;
-  --text-secondary: #5F665E;
-  --text-muted: #858A82;
+  /* Crisp Slate-Ink Typography */
+  --text-primary: #111827;
+  --text-secondary: #525B6B;
+  --text-muted: #8C95A6;
 
-  /* Emerald Teal Primary Accent */
-  --primary-color: #087F70;
-  --primary-hover: #075F55;
-  --primary-subtle: #EAF4F2;
-  --primary-border: #B3DCD5;
+  /* Calm Deep Teal Primary Accent */
+  --primary-color: #0D7A6D;
+  --primary-hover: #095E54;
+  --primary-subtle: rgba(13, 122, 109, 0.07);
+  --primary-border: rgba(13, 122, 109, 0.2);
 
   /* Semantic Accounting Status Colors */
   --color-success: #059669;
@@ -39,21 +39,21 @@
   --color-warning-bg: #FFFBEB;
   --color-danger: #DC2626;
   --color-danger-bg: #FEF2F2;
-  --color-info: #087F70;
+  --color-info: #0D7A6D;
 
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 14px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
   --radius-pill: 9999px;
 
   --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-editorial: var(--font-sans);
 
-  --shadow-sm: 0 1px 2px rgba(32, 36, 31, 0.03);
-  --shadow-md: 0 4px 12px rgba(32, 36, 31, 0.05);
-  --shadow-lg: 0 10px 26px rgba(32, 36, 31, 0.08);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.025);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.045);
+  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.08);
 }
 
 [data-theme="dark"] {
@@ -120,13 +120,15 @@ html, body {
 }
 
 .app-header {
-  height: 52px;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-color);
+  height: var(--header-height);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
+  padding: 0 20px;
   user-select: none;
   z-index: 40;
   flex-shrink: 0;
@@ -215,20 +217,20 @@ html, body {
   flex: 1;
   display: flex;
   overflow: hidden;
-  height: calc(100vh - 52px);
+  height: calc(100vh - var(--header-height));
 }
 
 .app-sidebar {
-  width: var(--sidebar-width, 248px);
+  width: var(--sidebar-width, 228px);
   min-width: 190px;
-  max-width: 400px;
+  max-width: 360px;
   flex-shrink: 0;
   background: var(--bg-surface);
-  border-right: 1px solid var(--border-color);
+  border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
-  padding: 10px 10px 14px 10px;
+  justify-content: space-between;
+  padding: 16px 12px;
   overflow-y: auto;
   overflow-x: hidden;
   transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.22s cubic-bezier(0.22, 1, 0.36, 1), padding 0.22s;
@@ -331,15 +333,19 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 10px;
-  border-radius: var(--radius-md);
-  font-size: 0.8rem;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 0.84rem;
   font-weight: 400;
   color: var(--text-secondary);
   text-decoration: none;
   cursor: pointer;
-  margin-bottom: 2px;
-  transition: all 0.15s;
+  margin-bottom: 3px;
+  border: none;
+  background: transparent;
+  width: 100%;
+  font-family: var(--font-sans);
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .sidebar-nav-item:hover {
@@ -348,9 +354,15 @@ html, body {
 }
 
 .sidebar-nav-item.active {
-  background: var(--primary-subtle);
-  color: var(--primary-color);
+  background: #F1F5F4;
+  color: var(--text-primary);
   font-weight: 500;
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .sidebar-nav-left {
@@ -399,8 +411,8 @@ html, body {
 /* ── 3. BUTTONS, CARDS, BADGES & INPUT CONTROLS ── */
 .bento-card {
   background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
   padding: 20px;
   box-shadow: var(--shadow-sm);
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
@@ -414,13 +426,13 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: var(--radius-pill);
   font-size: 0.72rem;
   font-weight: 500;
   background: var(--bg-secondary);
   color: var(--text-secondary);
-  border: 1px solid var(--border-color);
+  border: 1px solid transparent;
   white-space: nowrap;
 }
 
@@ -499,6 +511,13 @@ html, body {
 .btn:hover {
   background: var(--bg-hover);
   border-color: var(--border-strong);
+}
+
+.btn:disabled,
+.btn[disabled] {
+  opacity: 0.42;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .btn-primary {
@@ -1317,46 +1336,62 @@ body, h1, h2, h3, .editorial-title {
   flex-shrink: 0;
 }
 
-/* Inline Metric Bar (replaces 4 floating KPI cards in Explorer) */
+/* Neka Porcelain 4-Card Soft-Tint Metric Grid */
 .inline-metric-bar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: 12px;
+  gap: 12px;
+  margin-bottom: 16px;
   background: transparent;
+  border: none;
+  padding: 0;
 }
 
 .inline-metric-item {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  border-right: 1px solid var(--border-subtle);
+  gap: 8px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
 }
 
-.inline-metric-item:last-child {
-  border-right: none;
+.inline-metric-item:nth-child(1) {
+  background: radial-gradient(circle at top right, rgba(13, 122, 109, 0.08), transparent 72%), #FFFFFF;
+}
+.inline-metric-item:nth-child(2) {
+  background: radial-gradient(circle at top right, rgba(217, 119, 6, 0.08), transparent 72%), #FFFFFF;
+}
+.inline-metric-item:nth-child(3) {
+  background: radial-gradient(circle at top right, rgba(100, 116, 139, 0.07), transparent 72%), #FFFFFF;
+}
+.inline-metric-item:nth-child(4) {
+  background: radial-gradient(circle at top right, rgba(220, 38, 38, 0.07), transparent 72%), #FFFFFF;
 }
 
 .inline-metric-label {
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   color: var(--text-secondary);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .inline-metric-val {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  font-size: 1.05rem;
-  font-weight: 500;
+  font-size: 1.75rem;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
   color: var(--text-primary);
 }
 
 .inline-metric-val.is-success { color: var(--primary-color); }
-.inline-metric-val.is-warn { color: #d97706; }
-.inline-metric-val.is-danger { color: var(--danger-color); }
+.inline-metric-val.is-warn { color: #B45309; }
+.inline-metric-val.is-danger { color: var(--color-danger); }
 
 /* Filter Tabs (Underline Minimalist) */
 .minimal-tabs {
@@ -1478,13 +1513,7 @@ body, h1, h2, h3, .editorial-title {
   }
   .inline-metric-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .inline-metric-item:nth-child(2) {
-    border-right: none;
-  }
-  .inline-metric-item:nth-child(1),
-  .inline-metric-item:nth-child(2) {
-    border-bottom: 1px solid var(--border-subtle);
+    gap: 10px;
   }
   .ledger-row {
     flex-direction: column;
