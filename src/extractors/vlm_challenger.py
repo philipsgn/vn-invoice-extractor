@@ -81,6 +81,354 @@ VN_INVOICE_VLM_PROMPT = (
     "Lưu ý: Phân biệt rõ KCT (không chịu thuế) với 0%. Chỉ ghi discount_amount > 0 khi có dòng chữ giảm trừ thật sự trên ảnh và trích lại vào discount_evidence. Không tự bịa số không nhìn thấy trên ảnh."
 )
 
+DEFAULT_MIN_PIXELS = 3136
+
+VN_INVOICE_SELLER_HEADER_PROMPT = (
+    "Đọc vùng đầu hóa đơn.\n\n"
+    "Xác định đơn vị trực tiếp bán hàng hoặc chi nhánh bán hàng.\n"
+    "Giữ đầy đủ mã số thuế 10 chữ số hoặc 10 chữ số kèm\n"
+    "hậu tố chi nhánh 3 chữ số nếu được in trên hóa đơn.\n\n"
+    "Phân biệt MST trụ sở chính, MST chi nhánh bán hàng,\n"
+    "MST người mua và MST nhà cung cấp phần mềm.\n\n"
+    "Chỉ trả về JSON:\n"
+    "{\n"
+    '  "seller_name": "",\n'
+    '  "seller_tax_id": "",\n'
+    '  "seller_evidence": ""\n'
+    "}\n\n"
+    "Nếu không xác định được, để trống."
+)
+
+SOFTWARE_PROVIDER_CUES = (
+    "fpt",
+    "misa",
+    "meinvoice",
+    "bkav",
+    "viettel",
+    "vnpt",
+    "minvoice",
+    "mat bao",
+    "easyinvoice",
+    "ehoadon",
+    "softdreams",
+    "cyberbill",
+    "thai son",
+    "thaison",
+    "nacencomm",
+    "cung cap giai phap",
+    "don vi cung cap",
+    "phan mem hoa don",
+)
+
+BRANCH_CUES = (
+    "chi nhanh",
+    "cn ",
+    "van phong dai dien",
+    "cua hang",
+    "tram ",
+    "dia diem kinh doanh",
+)
+
+_BUYER_ROLE_CUES = (
+    "nguoi mua",
+    "ben mua",
+    "don vi mua",
+    "khach hang",
+)
+
+_SOFTWARE_PROVIDER_CUE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(c.strip()) for c in SOFTWARE_PROVIDER_CUES) + r")\b"
+)
+_BRANCH_CUE_RE = re.compile(
+    r"\b(?:chi nhanh|van phong dai dien|cua hang|dia diem kinh doanh|cn(?=\s|[:.\-]))\b|\btram\s+"
+)
+_BUYER_ROLE_CUE_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(c) for c in _BUYER_ROLE_CUES) + r")\b"
+)
+
+
+def build_qwen_image_size(max_pixels: int, min_pixels: int = DEFAULT_MIN_PIXELS) -> Dict[str, int]:
+    """Build Qwen2.5-VL processor `size` dict (pixel-area bounds) replacing deprecated `max_pixels`."""
+    min_px = int(min_pixels)
+    max_px = int(max_pixels)
+    if min_px <= 0:
+        raise ValueError(f"min_pixels must be > 0, got {min_pixels!r}")
+    if max_px < min_px:
+        raise ValueError(f"max_pixels ({max_px}) must be >= min_pixels ({min_px})")
+    return {"shortest_edge": min_px, "longest_edge": max_px}
+
+
+def crop_seller_header_band(image: Image.Image) -> Tuple[Image.Image, Dict[str, Any]]:
+    """Crop upper seller-header band from original RGB image prior to full-page resizing."""
+    if image is None:
+        raise ValueError("image must not be None")
+    width, height = image.size
+    if width <= 0 or height <= 0:
+        raise ValueError(f"Invalid image dimensions: {(width, height)}")
+    if height >= width:
+        layout = "portrait"
+        crop_h = max(1, int(round(height * 0.30)))
+    else:
+        layout = "landscape"
+        crop_h = max(1, int(round(height * 0.40)))
+    crop_h = min(height, crop_h)
+    cropped = image.crop((0, 0, width, crop_h))
+    meta = {
+        "layout": layout,
+        "crop_box": [0, 0, width, crop_h],
+        "orig_size": [width, height],
+        "crop_size": [width, crop_h],
+    }
+    return cropped, meta
+
+
+def _normalize_mst_for_compare(raw: Any) -> str:
+    """Normalize Vietnamese MST spacing/hyphenation without mutating digits."""
+    s = re.sub(r"\s+", "", str(raw or ""))
+    if not s:
+        return ""
+    if s.isascii() and re.match(r"^\d{13}$", s):
+        return f"{s[:10]}-{s[10:]}"
+    return s
+
+
+def _canonical_mst_digits(raw: Any) -> str:
+    """Canonical ASCII digit-only representation for MST equality checks (e.g. '030-2994301' -> '0302994301')."""
+    s = re.sub(r"[\s\-]", "", str(raw or ""))
+    return s if (s.isascii() and s.isdigit()) else ""
+
+
+_PLACEHOLDER_SELLER_VALUES = frozenset({
+    "unknown", "unk", "none", "null", "nil", "na", "n/a", "empty", "blank",
+    "khong ro", "chua ro", "khong xac dinh", "chua xac dinh", "trong", "khong co",
+    "test", "sample", "placeholder", "todo", "tbd",
+})
+_MST_CANDIDATE_IN_TEXT_RE = re.compile(r"\b\d(?:[\s\-\.]*\d){9}(?:[\s\-\.]*\d{3})?\b", re.ASCII)
+_SELLER_ROLE_TEXT_RE = re.compile(
+    r"\b(?:ho va ten nguoi ban hang|ten don vi ban hang|ten nguoi ban hang|don vi ban hang|nguoi ban hang|ben ban hang|don vi ban|nguoi ban|ben ban|ten don vi|ma so thue|mst|cong ty|cty|chi nhanh|cua hang|tnhh|co phan|doanh nghiep|ho kinh doanh)\b"
+)
+_SELLER_LABEL_STOPWORDS = frozenset({
+    "ten", "ho", "va", "don", "vi", "nguoi", "ben", "ban", "hang",
+    "mst", "ma", "so", "thue", "cong", "ty", "cty", "tnhh", "cp", "dn",
+})
+
+
+def _extract_mst_digit_tokens(text: Any) -> List[str]:
+    norm_text = re.sub(r"[\u00a0\u1680\u2000-\u200b\u202f\u205f\u3000\s]+", " ", str(text or ""))
+    out: List[str] = []
+    for tok in _MST_CANDIDATE_IN_TEXT_RE.findall(norm_text):
+        d = _canonical_mst_digits(re.sub(r"\.", "", tok))
+        if len(d) in (10, 13):
+            out.append(d)
+    return out
+
+
+def _strip_placeholders_and_roles(clean_text: str) -> List[str]:
+    """Strip role labels, header stopwords, and single/multi-word placeholders, returning remaining tokens."""
+    if not clean_text or clean_text in _PLACEHOLDER_SELLER_VALUES:
+        return []
+    scrubbed = _SELLER_ROLE_TEXT_RE.sub(" ", clean_text)
+    scrubbed = re.sub(r"\s+", " ", scrubbed).strip()
+    if not scrubbed or scrubbed in _PLACEHOLDER_SELLER_VALUES:
+        return []
+    for ph in sorted(_PLACEHOLDER_SELLER_VALUES, key=len, reverse=True):
+        if " " in ph:
+            scrubbed = re.sub(r"\b" + re.escape(ph) + r"\b", " ", scrubbed)
+    return [
+        w for w in scrubbed.split()
+        if len(w) >= 2 and w not in _PLACEHOLDER_SELLER_VALUES and w not in _SELLER_LABEL_STOPWORDS
+    ]
+
+
+def _has_meaningful_seller_evidence(
+    seller_name: Any,
+    seller_evidence: Any,
+    crop_mst_digits: str,
+    buyer_mst_digits: str = "",
+) -> bool:
+    """Require non-placeholder, non-contradictory seller attribution before replacing a valid MST."""
+    nf = _fold(seller_name)
+    ef = _fold(seller_evidence)
+    name_clean = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", nf)).strip()
+    ev_clean = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", ef)).strip()
+
+    # Reject explicit contradictory MST digits inside evidence/name text (including formatted & NBSP variants)
+    text_msts = _extract_mst_digit_tokens(f"{seller_name or ''} {seller_evidence or ''}")
+    if buyer_mst_digits and buyer_mst_digits in text_msts:
+        return False
+    if crop_mst_digits and any(m != crop_mst_digits for m in text_msts):
+        return False
+
+    # Apply equivalent placeholder stripping to seller_name AND seller_evidence
+    name_meaningful = _strip_placeholders_and_roles(name_clean)
+    if name_meaningful and (_SELLER_ROLE_TEXT_RE.search(name_clean) or len(name_meaningful) >= 2):
+        return True
+
+    if ev_clean and ev_clean not in _PLACEHOLDER_SELLER_VALUES:
+        if crop_mst_digits and crop_mst_digits in text_msts:
+            return True
+        if _SELLER_ROLE_TEXT_RE.search(ev_clean) and _strip_placeholders_and_roles(ev_clean):
+            return True
+    return False
+
+
+def should_trigger_seller_header_crop(parsed: Dict[str, Any]) -> Tuple[bool, List[str]]:
+    """Determine if runtime-only signals warrant a bounded seller-header crop pass.
+
+    Note: The default compact full-page prompt does not explicitly request `seller_evidence`,
+    so full-page runs trigger primarily on `seller_name` / MST fields plus optional `seller_evidence`
+    when emitted and preserved by `parse_vlm_json_response`.
+
+    NEVER consults benchmark GT, known failing IDs, or manifest `mst_mod11_ok`.
+    NEVER blacklists valid MSTs (e.g., `0100108656`).
+    """
+    reasons: List[str] = []
+    data = parsed if isinstance(parsed, dict) else {}
+    seller_mst = _normalize_mst_for_compare(data.get("seller_tax_id"))
+    buyer_mst = _normalize_mst_for_compare(data.get("buyer_tax_id"))
+    seller_digits = _canonical_mst_digits(seller_mst)
+    buyer_digits = _canonical_mst_digits(buyer_mst)
+    seller_name_folded = _fold(data.get("seller_name"))
+    seller_ev_folded = _fold(data.get("seller_evidence"))
+    seller_text_folded = f"{seller_name_folded} {seller_ev_folded}".strip()
+    buyer_name_folded = _fold(data.get("buyer_name"))
+
+    mst_ok, _mst_err = validate_vn_mst(seller_mst)
+    if not mst_ok:
+        reasons.append("MISSING_OR_INVALID_SELLER_MST")
+
+    if seller_digits and buyer_digits and seller_digits == buyer_digits:
+        reasons.append("SELLER_EQUALS_BUYER_MST")
+
+    buyer_conflict = False
+    if buyer_name_folded and len(buyer_name_folded) >= 6 and seller_text_folded:
+        if buyer_name_folded in seller_text_folded or (
+            seller_name_folded and len(seller_name_folded) >= 6 and seller_name_folded in buyer_name_folded
+        ):
+            buyer_conflict = True
+    if not buyer_conflict and seller_text_folded and _BUYER_ROLE_CUE_RE.search(seller_text_folded):
+        buyer_conflict = True
+    if buyer_conflict:
+        reasons.append("SELLER_EVIDENCE_CONFLICTS_BUYER")
+
+    if (
+        seller_digits.isascii()
+        and len(seller_digits) == 10
+        and seller_text_folded
+        and _BRANCH_CUE_RE.search(seller_text_folded)
+    ):
+        reasons.append("BRANCH_CUE_WITH_PARENT_ONLY_MST")
+
+    if seller_text_folded and _SOFTWARE_PROVIDER_CUE_RE.search(seller_text_folded):
+        reasons.append("SELLER_SOFTWARE_PROVIDER_CUE")
+
+    return bool(reasons), reasons
+
+
+def resolve_seller_header_crop_candidate(
+    original_parsed: Dict[str, Any],
+    crop_parsed: Dict[str, Any],
+    trigger_reasons: List[str],
+) -> Dict[str, Any]:
+    """Resolve disagreements between full-page and seller-header crop MST candidates fail-closed."""
+    orig = original_parsed if isinstance(original_parsed, dict) else {}
+    crop = crop_parsed if isinstance(crop_parsed, dict) else {}
+    reasons = list(trigger_reasons or [])
+
+    orig_mst = _normalize_mst_for_compare(orig.get("seller_tax_id"))
+    crop_mst = _normalize_mst_for_compare(crop.get("seller_tax_id"))
+    buyer_mst = _normalize_mst_for_compare(orig.get("buyer_tax_id"))
+    orig_digits = _canonical_mst_digits(orig_mst)
+    crop_digits = _canonical_mst_digits(crop_mst)
+    buyer_digits = _canonical_mst_digits(buyer_mst)
+    orig_buyer_name_folded = _fold(orig.get("buyer_name"))
+    crop_name_folded = _fold(crop.get("seller_name"))
+    crop_ev_folded = _fold(crop.get("seller_evidence"))
+    crop_text_folded = f"{crop_name_folded} {crop_ev_folded}".strip()
+
+    crop_parse_failed = crop.get("_parse_ok") is False
+    crop_mst_ok, _ = validate_vn_mst(crop_mst)
+    crop_is_buyer_mst = bool(crop_digits and buyer_digits and crop_digits == buyer_digits)
+    crop_has_buyer_cue = bool(crop_text_folded and _BUYER_ROLE_CUE_RE.search(crop_text_folded))
+    crop_conflicts_buyer_name = bool(
+        orig_buyer_name_folded
+        and len(orig_buyer_name_folded) >= 6
+        and crop_text_folded
+        and (
+            orig_buyer_name_folded in crop_text_folded
+            or (crop_name_folded and len(crop_name_folded) >= 6 and crop_name_folded in orig_buyer_name_folded)
+        )
+    )
+    crop_is_provider = bool(crop_text_folded and _SOFTWARE_PROVIDER_CUE_RE.search(crop_text_folded))
+    crop_text_msts = _extract_mst_digit_tokens(f"{crop.get('seller_name') or ''} {crop.get('seller_evidence') or ''}")
+    crop_ev_has_contradictory_mst = bool(
+        (buyer_digits and buyer_digits != crop_digits and buyer_digits in crop_text_msts)
+        or (crop_digits and any(m != crop_digits for m in crop_text_msts))
+    )
+
+    base: Dict[str, Any] = {
+        "trigger_reasons": reasons,
+        "original_seller_tax_id": orig_mst,
+        "crop_seller_tax_id": crop_mst,
+        "requires_human_review": True,
+    }
+
+    if (
+        crop_parse_failed
+        or not crop_mst_ok
+        or crop_is_buyer_mst
+        or crop_has_buyer_cue
+        or crop_conflicts_buyer_name
+        or crop_is_provider
+        or crop_ev_has_contradictory_mst
+    ):
+        return {
+            **base,
+            "action": "rejected_crop",
+            "final_seller_tax_id": orig_mst,
+        }
+
+    if crop_digits == orig_digits:
+        return {
+            **base,
+            "action": "confirmed",
+            "final_seller_tax_id": orig_mst,
+        }
+
+    orig_mst_ok, _ = validate_vn_mst(orig_mst)
+    has_credible_seller_evidence = _has_meaningful_seller_evidence(
+        crop.get("seller_name"), crop.get("seller_evidence"), crop_digits, buyer_digits
+    )
+    decisive_reasons = {
+        "MISSING_OR_INVALID_SELLER_MST",
+        "SELLER_EQUALS_BUYER_MST",
+        "SELLER_SOFTWARE_PROVIDER_CUE",
+        "SELLER_EVIDENCE_CONFLICTS_BUYER",
+    }
+    branch_upgrade = (
+        "BRANCH_CUE_WITH_PARENT_ONLY_MST" in reasons
+        and len(orig_digits) == 10
+        and len(crop_digits) == 13
+        and crop_digits.startswith(orig_digits)
+    )
+    if (not orig_mst_ok) or (
+        has_credible_seller_evidence
+        and (any(r in decisive_reasons for r in reasons) or branch_upgrade)
+    ):
+        return {
+            **base,
+            "action": "accepted",
+            "final_seller_tax_id": crop_mst,
+        }
+
+    return {
+        **base,
+        "action": "flagged_conflict",
+        "final_seller_tax_id": orig_mst,
+        "candidates": [orig_mst, crop_mst],
+    }
+
+
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 _STRICT_MONEY_RE = re.compile(
     r"^\s*(-?)(?:\d+|\d{1,3}(?:[.,]\d{3})+)(?:[.,]\d{1,4})?\s*(?:VNĐ|VND|đ|₫)?\s*$",
@@ -428,6 +776,7 @@ def parse_vlm_json_response(raw_text: str) -> Dict[str, Any]:
         "invoice_date": _normalize_date(obj.get("invoice_date")),
         "seller_name": str(obj.get("seller_name") or obj.get("vendor_name") or "").strip(),
         "seller_tax_id": re.sub(r"\s+", "", seller_mst_raw),
+        "seller_evidence": str(obj.get("seller_evidence") or "").strip(),
         "buyer_name": str(obj.get("buyer_name") or "").strip(),
         "buyer_tax_id": re.sub(r"\s+", "", buyer_mst_raw),
         "subtotal": _parse_money(obj.get("subtotal") if "subtotal" in obj else obj.get("net_amount")),
@@ -666,22 +1015,128 @@ class VLMChallengerExtractor(BaseExtractor):
         generate_fn: Optional[Callable[[Image.Image, str], str]] = None,
         max_new_tokens: int = 1024,
         max_pixels: int = 1024 * 28 * 28,
+        min_pixels: int = DEFAULT_MIN_PIXELS,
         revision: Optional[str] = None,
         load_in_4bit: bool = False,
         compact_mode: bool = False,
+        device_map: Optional[Any] = None,
     ):
         super().__init__(model_name=model_name, device=device)
+        build_qwen_image_size(max_pixels, min_pixels)
         self._generate_fn = generate_fn
         self.max_new_tokens = max_new_tokens
-        self.max_pixels = max_pixels
+        self.max_pixels = int(max_pixels)
+        self.min_pixels = int(min_pixels)
         self.revision = revision
         self.load_in_4bit = bool(load_in_4bit)
         self.compact_mode = bool(compact_mode)
+        self.device_map = device_map
         self._loaded_in_4bit: bool = False
+        self._quant_type: Optional[str] = None
         self._model: Any = None
         self._processor: Any = None
+        self._last_run_stats: Dict[str, Any] = {}
         if generate_fn is not None:
             self.is_ready = True
+
+    def set_image_resolution(self, max_pixels: int, min_pixels: Optional[int] = None) -> Dict[str, int]:
+        """Transactionally update processor image resolution bounds (`size` dict) without reloading weights."""
+        eff_min = self.min_pixels if min_pixels is None else int(min_pixels)
+        size_cfg = build_qwen_image_size(max_pixels, eff_min)
+        prev_max = self.max_pixels
+        prev_min = self.min_pixels
+        img_proc = getattr(self._processor, "image_processor", None) if self._processor is not None else None
+
+        if img_proc is not None:
+            # Capture ALL pre-mutation values BEFORE mutating any attribute (so partial-write exceptions roll back cleanly).
+            pre_size_present = hasattr(img_proc, "size")
+            pre_size = getattr(img_proc, "size") if pre_size_present else None
+            pre_size_snap = dict(pre_size) if isinstance(pre_size, dict) else pre_size
+            pre_attrs: Dict[str, Any] = {}
+            for attr in ("max_pixels", "min_pixels"):
+                if hasattr(img_proc, attr):
+                    pre_attrs[attr] = getattr(img_proc, attr)
+
+            try:
+                if pre_size_present:
+                    img_proc.size = dict(size_cfg)
+                for attr, val in (("max_pixels", size_cfg["longest_edge"]), ("min_pixels", size_cfg["shortest_edge"])):
+                    if attr in pre_attrs:
+                        try:
+                            setattr(img_proc, attr, val)
+                        except AttributeError:
+                            cur_val = getattr(img_proc, attr)
+                            if cur_val != val:
+                                raise RuntimeError(
+                                    f"Processor attribute '{attr}' is read-only ({cur_val!r} != {val!r}); "
+                                    f"resolution switch aborted."
+                                )
+            except Exception as exc:
+                restore_errors: List[str] = []
+                if pre_size_present:
+                    try:
+                        img_proc.size = dict(pre_size_snap) if isinstance(pre_size_snap, dict) else pre_size_snap
+                    except Exception as re_exc:
+                        restore_errors.append(f"size:{re_exc}")
+                for attr, prev_val in pre_attrs.items():
+                    try:
+                        setattr(img_proc, attr, prev_val)
+                    except AttributeError:
+                        if getattr(img_proc, attr) != prev_val:
+                            restore_errors.append(f"{attr}:readonly_mismatch")
+                    except Exception as re_exc:
+                        restore_errors.append(f"{attr}:{re_exc}")
+                # Verify restored state matches snapshot
+                if pre_size_present and getattr(img_proc, "size") != pre_size_snap:
+                    restore_errors.append("size:verify_mismatch")
+                for attr, prev_val in pre_attrs.items():
+                    if getattr(img_proc, attr) != prev_val:
+                        restore_errors.append(f"{attr}:verify_mismatch")
+                self.max_pixels = prev_max
+                self.min_pixels = prev_min
+                detail = f" (rollback issues: {restore_errors})" if restore_errors else ""
+                raise RuntimeError(f"Failed to update processor resolution to {size_cfg}: {exc}{detail}") from exc
+
+        self.max_pixels = size_cfg["longest_edge"]
+        self.min_pixels = size_cfg["shortest_edge"]
+        return size_cfg
+
+    def _build_processor_inputs(self, image: Image.Image, prompt: str) -> Any:
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": image},
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ]
+        if hasattr(self._processor, "apply_chat_template"):
+            text_prompt = self._processor.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=True
+            )
+            return self._processor(text=[text_prompt], images=[image], return_tensors="pt")
+        return self._processor(images=image, text=prompt, return_tensors="pt")
+
+    def compute_image_grid_and_tokens(self, image: Image.Image, prompt: str = VN_INVOICE_COMPACT_HEADER_PROMPT) -> Dict[str, Any]:
+        """Run inexpensive processor-only preprocessing (zero token generation) to inspect `image_grid_thw`."""
+        if self._processor is None:
+            raise RuntimeError(f"Processor for '{self.model_name}' is not loaded.")
+        inputs = self._build_processor_inputs(image, prompt)
+        grid_thw: Optional[List[int]] = None
+        visual_tokens: Optional[int] = None
+        raw_grid = inputs.get("image_grid_thw") if hasattr(inputs, "get") else None
+        if raw_grid is not None and len(raw_grid) > 0:
+            grid_vals = [int(x) for x in raw_grid[0].tolist()]
+            if len(grid_vals) == 3 and all(v > 0 for v in grid_vals):
+                grid_thw = grid_vals
+                visual_tokens = int(grid_vals[0] * grid_vals[1] * grid_vals[2] // 4)
+        return {
+            "max_pixels": self.max_pixels,
+            "min_pixels": self.min_pixels,
+            "image_grid_thw": grid_thw,
+            "visual_tokens": visual_tokens,
+        }
 
     def load(self, weights_path: Optional[str] = None) -> bool:
         """Lazy-load an allowlisted VLM strictly when called on GPU worker."""
@@ -716,7 +1171,7 @@ class VLMChallengerExtractor(BaseExtractor):
         if self.revision:
             load_kwargs["revision"] = self.revision
         if use_cuda:
-            load_kwargs["device_map"] = "auto"
+            load_kwargs["device_map"] = self.device_map if self.device_map is not None else "auto"
             if self.load_in_4bit:
                 from transformers import BitsAndBytesConfig
 
@@ -726,7 +1181,6 @@ class VLMChallengerExtractor(BaseExtractor):
                     bnb_4bit_use_double_quant=True,
                     bnb_4bit_compute_dtype=torch_dtype,
                 )
-                self._loaded_in_4bit = True
 
         proc_kwargs: Dict[str, Any] = {}
         if self.revision:
@@ -734,8 +1188,14 @@ class VLMChallengerExtractor(BaseExtractor):
         if "Qwen2.5-VL" in adapter_id:
             from transformers import Qwen2_5_VLForConditionalGeneration
 
-            proc_kwargs["max_pixels"] = self.max_pixels
-            self._processor = AutoProcessor.from_pretrained(model_id, **proc_kwargs)
+            size_cfg = build_qwen_image_size(self.max_pixels, self.min_pixels)
+            try:
+                self._processor = AutoProcessor.from_pretrained(model_id, size=size_cfg, **proc_kwargs)
+            except TypeError:
+                self._processor = AutoProcessor.from_pretrained(
+                    model_id, max_pixels=self.max_pixels, **proc_kwargs
+                )
+            self.set_image_resolution(self.max_pixels, self.min_pixels)
             self._model = Qwen2_5_VLForConditionalGeneration.from_pretrained(model_id, **load_kwargs)
         elif "PaddleOCR-VL" in adapter_id:
             from transformers import AutoModelForImageTextToText
@@ -745,44 +1205,91 @@ class VLMChallengerExtractor(BaseExtractor):
         else:
             raise ValueError(f"No verified native adapter for model '{adapter_id}'.")
 
+        actual_4bit = getattr(self._model, "is_loaded_in_4bit", None)
+        qcfg = getattr(getattr(self._model, "config", None), "quantization_config", None)
+        if isinstance(qcfg, dict):
+            quant_type = qcfg.get("bnb_4bit_quant_type")
+        else:
+            quant_type = getattr(qcfg, "bnb_4bit_quant_type", None)
+        self._quant_type = str(quant_type).strip().lower() if quant_type is not None else None
+        # Fail-closed: only report NF4 4-bit when runtime affirmatively confirms BOTH 4-bit AND NF4.
+        self._loaded_in_4bit = bool(actual_4bit is True and self._quant_type == "nf4")
+
         self._model.eval()
         self.is_ready = True
         return True
 
-    def _run_model(self, image: Image.Image, prompt: str) -> str:
-        if self._generate_fn is not None:
-            return self._generate_fn(image, prompt)
-        if not self.is_ready or self._model is None or self._processor is None:
-            raise RuntimeError(f"VLMChallengerExtractor '{self.model_name}' is not loaded.")
-
-        import torch
-
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image", "image": image},
-                    {"type": "text", "text": prompt},
-                ],
-            }
-        ]
-        if hasattr(self._processor, "apply_chat_template"):
-            text_prompt = self._processor.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=True
+    def _run_model(
+        self,
+        image: Image.Image,
+        prompt: str,
+        *,
+        max_new_tokens_override: Optional[int] = None,
+        max_pixels_override: Optional[int] = None,
+    ) -> str:
+        prev_max_pixels = self.max_pixels
+        prev_min_pixels = self.min_pixels
+        switched_res = False
+        try:
+            if max_pixels_override is not None and int(max_pixels_override) != self.max_pixels:
+                self.set_image_resolution(int(max_pixels_override), prev_min_pixels)
+                switched_res = True
+            max_tok = (
+                int(max_new_tokens_override)
+                if max_new_tokens_override is not None
+                else (min(self.max_new_tokens, 320) if self.compact_mode else self.max_new_tokens)
             )
-            inputs = self._processor(text=[text_prompt], images=[image], return_tensors="pt")
-        else:
-            inputs = self._processor(images=image, text=prompt, return_tensors="pt")
+            if self._generate_fn is not None:
+                raw = self._generate_fn(image, prompt)
+                self._last_run_stats = {
+                    "max_pixels": self.max_pixels,
+                    "min_pixels": self.min_pixels,
+                    "max_new_tokens": max_tok,
+                    "image_grid_thw": None,
+                    "visual_tokens": None,
+                    "input_tokens": None,
+                    "generated_tokens": None,
+                }
+                return raw
+            if not self.is_ready or self._model is None or self._processor is None:
+                raise RuntimeError(f"VLMChallengerExtractor '{self.model_name}' is not loaded.")
 
-        if self.device == "cuda" and torch.cuda.is_available():
-            inputs = {k: v.to(self._model.device) if hasattr(v, "to") else v for k, v in inputs.items()}
+            import torch
 
-        max_tok = min(self.max_new_tokens, 320) if self.compact_mode else self.max_new_tokens
-        with torch.inference_mode():
-            out_ids = self._model.generate(**inputs, max_new_tokens=max_tok, do_sample=False)
-        in_len = inputs["input_ids"].shape[1] if "input_ids" in inputs else 0
-        gen_ids = out_ids[:, in_len:] if in_len else out_ids
-        return self._processor.batch_decode(gen_ids, skip_special_tokens=True)[0]
+            inputs = self._build_processor_inputs(image, prompt)
+
+            grid_thw: Optional[List[int]] = None
+            visual_tokens: Optional[int] = None
+            raw_grid = inputs.get("image_grid_thw") if hasattr(inputs, "get") else None
+            if raw_grid is not None and len(raw_grid) > 0:
+                grid_vals = [int(x) for x in raw_grid[0].tolist()]
+                if len(grid_vals) == 3 and all(v > 0 for v in grid_vals):
+                    grid_thw = grid_vals
+                    visual_tokens = int(grid_vals[0] * grid_vals[1] * grid_vals[2] // 4)
+
+            if self.device == "cuda" and torch.cuda.is_available():
+                target_device = getattr(self._model, "device", None)
+                if target_device is not None:
+                    inputs = {k: v.to(target_device) if hasattr(v, "to") else v for k, v in inputs.items()}
+
+            with torch.inference_mode():
+                out_ids = self._model.generate(**inputs, max_new_tokens=max_tok, do_sample=False)
+            in_len = int(inputs["input_ids"].shape[1]) if "input_ids" in inputs else 0
+            gen_ids = out_ids[:, in_len:] if in_len else out_ids
+            gen_len = int(gen_ids.shape[1]) if hasattr(gen_ids, "shape") and len(gen_ids.shape) > 1 else None
+            self._last_run_stats = {
+                "max_pixels": self.max_pixels,
+                "min_pixels": self.min_pixels,
+                "max_new_tokens": max_tok,
+                "image_grid_thw": grid_thw,
+                "visual_tokens": visual_tokens,
+                "input_tokens": in_len if in_len else None,
+                "generated_tokens": gen_len,
+            }
+            return self._processor.batch_decode(gen_ids, skip_special_tokens=True)[0]
+        finally:
+            if switched_res:
+                self.set_image_resolution(prev_max_pixels, prev_min_pixels)
 
     def extract(self, image: Image.Image, ocr_tokens: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Run VLM extraction, fail-closed deterministic verification, and OCR BBox grounding."""
@@ -799,5 +1306,44 @@ class VLMChallengerExtractor(BaseExtractor):
             "verification": verification,
             "grounding_bboxes": grounding_bboxes,
             "raw_response": raw_text,
+            "inference_stats": dict(self._last_run_stats),
+            "requires_human_review": True,
+        }
+
+    def extract_seller_header_crop(
+        self,
+        image: Image.Image,
+        *,
+        max_pixels: int = 768 * 28 * 28,
+        max_new_tokens: int = 96,
+    ) -> Dict[str, Any]:
+        """Run a bounded role-aware seller-header crop pass on the original image."""
+        crop_img, crop_meta = crop_seller_header_band(image)
+        raw_text = self._run_model(
+            crop_img,
+            VN_INVOICE_SELLER_HEADER_PROMPT,
+            max_new_tokens_override=max_new_tokens,
+            max_pixels_override=max_pixels,
+        )
+        obj = _extract_json_object(raw_text)
+        if obj:
+            fields: Dict[str, Any] = {
+                "_parse_ok": True,
+                "seller_name": str(obj.get("seller_name") or "").strip(),
+                "seller_tax_id": re.sub(r"\s+", "", str(obj.get("seller_tax_id") or "").strip()),
+                "seller_evidence": str(obj.get("seller_evidence") or "").strip(),
+            }
+        else:
+            fields = {
+                "_parse_ok": False,
+                "seller_name": "",
+                "seller_tax_id": "",
+                "seller_evidence": "",
+            }
+        return {
+            "crop_meta": crop_meta,
+            "fields": fields,
+            "raw_response": raw_text,
+            "inference_stats": dict(self._last_run_stats),
             "requires_human_review": True,
         }

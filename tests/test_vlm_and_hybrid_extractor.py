@@ -804,3 +804,874 @@ def test_phase2_compact_7b_nf4_bench_builder_and_shootout_notebook(tmp_path):
     assert "is_relative_to(bench_root)" in all_src
     assert "'all_failed'" in all_src and "'partial_error'" in all_src
     assert "_loaded_in_4bit" in all_src
+
+
+# ---------------------------------------------------------------------------
+# Phase 2.1 — Controlled Resolution & Seller-Header Crop Ablation Tests
+# ---------------------------------------------------------------------------
+
+def test_build_qwen_image_size_valid_and_invalid():
+    from src.extractors.vlm_challenger import DEFAULT_MIN_PIXELS, build_qwen_image_size
+
+    cfg768 = build_qwen_image_size(768 * 28 * 28)
+    assert cfg768 == {"shortest_edge": DEFAULT_MIN_PIXELS, "longest_edge": 768 * 28 * 28}
+    cfg1280 = build_qwen_image_size(1280 * 28 * 28, min_pixels=4096)
+    assert cfg1280 == {"shortest_edge": 4096, "longest_edge": 1280 * 28 * 28}
+
+    with pytest.raises(ValueError):
+        build_qwen_image_size(1000, min_pixels=0)
+    with pytest.raises(ValueError):
+        build_qwen_image_size(1000, min_pixels=2000)
+
+
+def test_crop_seller_header_band_portrait_and_landscape():
+    from src.extractors.vlm_challenger import crop_seller_header_band
+
+    portrait = Image.new("RGB", (1000, 2000), color=(255, 255, 255))
+    p_crop, p_meta = crop_seller_header_band(portrait)
+    assert p_meta["layout"] == "portrait"
+    assert p_crop.size == (1000, 600)
+    assert p_meta["crop_box"] == [0, 0, 1000, 600]
+    assert p_meta["orig_size"] == [1000, 2000]
+
+    landscape = Image.new("RGB", (1600, 1000), color=(255, 255, 255))
+    l_crop, l_meta = crop_seller_header_band(landscape)
+    assert l_meta["layout"] == "landscape"
+    assert l_crop.size == (1600, 400)
+    assert l_meta["crop_box"] == [0, 0, 1600, 400]
+
+
+def test_should_trigger_seller_header_crop_all_five_signals_and_no_blacklist():
+    from src.extractors.vlm_challenger import should_trigger_seller_header_crop
+
+    # 1. Valid clean seller MST 0100108656 (Traphaco as legitimate seller on 0010) MUST NOT trigger!
+    clean_traphaco = {
+        "seller_name": "Công ty Cổ phần Traphaco",
+        "seller_tax_id": "0100108656",
+        "buyer_name": "Công ty TNHH ABC",
+        "buyer_tax_id": "0302994301",
+    }
+    trig, reasons = should_trigger_seller_header_crop(clean_traphaco)
+    assert trig is False
+    assert reasons == []
+
+    # Signal 1: Missing or invalid Mod-11 MST
+    trig, reasons = should_trigger_seller_header_crop({"seller_tax_id": "042197477"})
+    assert trig is True and "MISSING_OR_INVALID_SELLER_MST" in reasons
+
+    # Signal 2: Seller MST equals buyer MST
+    trig, reasons = should_trigger_seller_header_crop({
+        "seller_name": "Công ty Bán",
+        "seller_tax_id": "0100108656",
+        "buyer_name": "Công ty Mua",
+        "buyer_tax_id": "0100108656",
+    })
+    assert trig is True and "SELLER_EQUALS_BUYER_MST" in reasons
+
+    # Signal 3: Seller evidence conflicts with buyer name or explicit buyer role cue
+    trig, reasons = should_trigger_seller_header_crop({
+        "seller_name": "Công ty Cổ phần Traphaco",
+        "seller_tax_id": "0100108656",
+        "buyer_name": "Công ty Cổ phần Traphaco",
+        "buyer_tax_id": "0302994301",
+    })
+    assert trig is True and "SELLER_EVIDENCE_CONFLICTS_BUYER" in reasons
+
+    trig_cue, reasons_cue = should_trigger_seller_header_crop({
+        "seller_name": "Người mua hàng: Công ty XYZ",
+        "seller_tax_id": "0302994301",
+    })
+    assert trig_cue is True and "SELLER_EVIDENCE_CONFLICTS_BUYER" in reasons_cue
+
+    # Signal 4: Branch cue with parent-only 10-digit MST
+    trig_br, reasons_br = should_trigger_seller_header_crop({
+        "seller_name": "Chi nhánh Hà Nội - Công ty TNHH ABC",
+        "seller_tax_id": "0300450673",
+    })
+    assert trig_br is True and "BRANCH_CUE_WITH_PARENT_ONLY_MST" in reasons_br
+
+    # Already having -030 branch suffix must NOT trigger branch signal
+    trig_br_ok, reasons_br_ok = should_trigger_seller_header_crop({
+        "seller_name": "Chi nhánh Hà Nội - Công ty TNHH ABC",
+        "seller_tax_id": "0300450673-030",
+    })
+    assert trig_br_ok is False and reasons_br_ok == []
+
+    # Signal 5: Software provider cue (e.g. FPT IS footer)
+    trig_sw, reasons_sw = should_trigger_seller_header_crop({
+        "seller_name": "Công ty TNHH Hệ thống Thông tin FPT",
+        "seller_tax_id": "0104128565",
+    })
+    assert trig_sw is True and "SELLER_SOFTWARE_PROVIDER_CUE" in reasons_sw
+
+
+def test_resolve_seller_header_crop_candidate_accept_conflict_reject_confirm():
+    from src.extractors.vlm_challenger import resolve_seller_header_crop_candidate
+
+    # Accept when original was invalid Mod-11 and crop is valid
+    res_acc = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "042197477", "buyer_tax_id": "0100108656"},
+        {"seller_tax_id": "0302994301", "seller_name": "Công ty Bán", "seller_evidence": "MST: 0302994301"},
+        ["MISSING_OR_INVALID_SELLER_MST"],
+    )
+    assert res_acc["action"] == "accepted"
+    assert res_acc["final_seller_tax_id"] == "0302994301"
+    assert res_acc["requires_human_review"] is True
+
+    # Accept branch upgrade when parent-only + branch cue
+    res_br = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "0300450673", "buyer_tax_id": ""},
+        {"seller_tax_id": "0300450673-030", "seller_name": "Chi nhánh HCM", "seller_evidence": "0300450673-030"},
+        ["BRANCH_CUE_WITH_PARENT_ONLY_MST"],
+    )
+    assert res_br["action"] == "accepted"
+    assert res_br["final_seller_tax_id"] == "0300450673-030"
+
+    # Reject crop if it returns invalid MST, buyer MST, or software provider
+    res_rej_buyer = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "042197477", "buyer_tax_id": "0100108656"},
+        {"seller_tax_id": "0100108656", "seller_name": "Traphaco"},
+        ["MISSING_OR_INVALID_SELLER_MST"],
+    )
+    assert res_rej_buyer["action"] == "rejected_crop"
+    assert res_rej_buyer["final_seller_tax_id"] == "042197477"
+
+    res_rej_sw = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "042197477", "buyer_tax_id": ""},
+        {"seller_tax_id": "0104128565", "seller_name": "MISA meInvoice"},
+        ["MISSING_OR_INVALID_SELLER_MST"],
+    )
+    assert res_rej_sw["action"] == "rejected_crop"
+
+    # Confirm when crop agrees with original valid MST
+    res_conf = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "0302994301", "buyer_tax_id": "0100108656"},
+        {"seller_tax_id": "0302994301", "seller_name": "Công ty Bán"},
+        ["SELLER_EVIDENCE_CONFLICTS_BUYER"],
+    )
+    assert res_conf["action"] == "confirmed"
+    assert res_conf["final_seller_tax_id"] == "0302994301"
+
+    # Flag conflict when two valid MSTs disagree without decisive role-error evidence
+    res_cfl = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "0300450673", "buyer_tax_id": "0100108656"},
+        {"seller_tax_id": "0302994301", "seller_name": "Công ty Khác"},
+        ["BRANCH_CUE_WITH_PARENT_ONLY_MST"],
+    )
+    assert res_cfl["action"] == "flagged_conflict"
+    assert res_cfl["final_seller_tax_id"] == "0300450673"
+    assert res_cfl["candidates"] == ["0300450673", "0302994301"]
+    assert res_cfl["requires_human_review"] is True
+
+
+def test_set_image_resolution_mutates_processor_size_and_crop_uses_96_tokens():
+    from types import SimpleNamespace
+    from src.extractors.vlm_challenger import DEFAULT_MIN_PIXELS, VN_INVOICE_SELLER_HEADER_PROMPT
+
+    seen: List[Dict[str, Any]] = []
+
+    def _gen(img: Image.Image, prompt: str) -> str:
+        seen.append({"size": img.size, "prompt": prompt})
+        return json.dumps({
+            "seller_name": "Công ty TNHH XYZ",
+            "seller_tax_id": "0302994301",
+            "seller_evidence": "MST: 0302994301",
+        })
+
+    vlm = VLMChallengerExtractor(
+        model_name="Qwen/Qwen2.5-VL-7B-Instruct",
+        generate_fn=_gen,
+        max_pixels=768 * 28 * 28,
+        compact_mode=True,
+    )
+    fake_img_proc = SimpleNamespace(
+        size={"shortest_edge": DEFAULT_MIN_PIXELS, "longest_edge": 768 * 28 * 28},
+        max_pixels=768 * 28 * 28,
+        min_pixels=DEFAULT_MIN_PIXELS,
+    )
+    vlm._processor = SimpleNamespace(image_processor=fake_img_proc)
+
+    new_cfg = vlm.set_image_resolution(1280 * 28 * 28)
+    assert new_cfg == {"shortest_edge": DEFAULT_MIN_PIXELS, "longest_edge": 1280 * 28 * 28}
+    assert fake_img_proc.size == new_cfg
+    assert fake_img_proc.max_pixels == 1280 * 28 * 28
+
+    doc = Image.new("RGB", (1000, 2000), color=(255, 255, 255))
+    crop_out = vlm.extract_seller_header_crop(doc, max_pixels=768 * 28 * 28, max_new_tokens=96)
+    assert crop_out["requires_human_review"] is True
+    assert crop_out["fields"]["_parse_ok"] is True
+    assert crop_out["fields"]["seller_tax_id"] == "0302994301"
+    assert crop_out["inference_stats"]["max_new_tokens"] == 96
+    assert crop_out["inference_stats"]["max_pixels"] == 768 * 28 * 28
+    # Original resolution must be restored after crop call
+    assert vlm.max_pixels == 1280 * 28 * 28
+    assert fake_img_proc.size["longest_edge"] == 1280 * 28 * 28
+    assert seen[-1]["size"] == (1000, 600)
+    assert seen[-1]["prompt"] == VN_INVOICE_SELLER_HEADER_PROMPT
+
+
+def test_vlm_challenger_has_no_eager_heavy_ml_imports_and_phase2_1_nb_valid():
+    src_path = PROJECT_ROOT / "src" / "extractors" / "vlm_challenger.py"
+    tree = ast.parse(src_path.read_text(encoding="utf-8"))
+    forbidden = {"torch", "transformers", "bitsandbytes", "cv2", "qwen_vl_utils"}
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert alias.name.split(".")[0] not in forbidden
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert node.module.split(".")[0] not in forbidden
+
+    nb_path = PROJECT_ROOT / "kaggle" / "benchmark_phase2_1_resolution_ablation.ipynb"
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert nb["nbformat"] == 4 and nb["nbformat_minor"] == 5
+    assert [c["id"] for c in nb["cells"]] == [f"cell-{i}" for i in range(7)]
+    all_src = "\n".join("".join(c.get("source", [])) for c in nb["cells"])
+    assert "rcand in allowed_resolved_roots" in all_src
+    assert "image_grid_thw" in all_src
+    assert "hf_device_map" in all_src
+    assert "ADJUDICATED_GT_OVERRIDES" in all_src
+    assert "should_trigger_seller_header_crop" in all_src
+    assert "GREEN_FREEZE_AND_WRITE_CV" in all_src
+
+
+def test_phase2_1_h06_m01_m03_extractor_regressions():
+    from src.extractors.vlm_challenger import (
+        DEFAULT_MIN_PIXELS,
+        parse_vlm_json_response,
+        resolve_seller_header_crop_candidate,
+        should_trigger_seller_header_crop,
+    )
+
+    # H-06 / HIGH-03: explicit buyer-role cue MUST be rejected even when original buyer MST is missing
+    res_buyer_cue = resolve_seller_header_crop_candidate(
+        {},
+        {"seller_tax_id": "0100108656", "seller_evidence": "Người mua hàng: Traphaco"},
+        ["MISSING_OR_INVALID_SELLER_MST"],
+    )
+    assert res_buyer_cue["action"] == "rejected_crop"
+    assert res_buyer_cue["final_seller_tax_id"] == ""
+    assert res_buyer_cue["requires_human_review"] is True
+
+    # HIGH-03: noncanonical hyphenated buyer MST ('030-2994301' == '0302994301') MUST be rejected
+    res_hyph_buyer = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "042197477", "buyer_tax_id": "0302994301"},
+        {"seller_tax_id": "030-2994301", "seller_evidence": "MST: 030-2994301"},
+        ["MISSING_OR_INVALID_SELLER_MST"],
+    )
+    assert res_hyph_buyer["action"] == "rejected_crop"
+
+    # HIGH-03: junk punctuation '?', placeholder 'unknown', and contradictory buyer MST evidence MUST NOT authorize replacement
+    from src.extractors.vlm_challenger import _canonical_mst_digits
+    assert _canonical_mst_digits("030-2994301") == "0302994301"
+    assert _canonical_mst_digits("030ABC2994301") == ""
+
+    for bad_name, bad_ev, expected_action in (
+        ("", "?", "flagged_conflict"),
+        ("", "unknown", "flagged_conflict"),
+        ("", "MST: unknown", "flagged_conflict"),
+        ("", "MST: khong ro", "flagged_conflict"),
+        ("MST: khong ro", "", "flagged_conflict"),
+        ("Cong ty khong ro", "", "flagged_conflict"),
+        ("", "Người bán hàng: unknown", "flagged_conflict"),
+        ("Tên đơn vị bán hàng: không rõ", "", "flagged_conflict"),
+        ("", "Tên người bán hàng: unknown", "flagged_conflict"),
+        ("", "Tên đơn vị bán: không rõ", "flagged_conflict"),
+        ("Họ và tên người bán hàng: không rõ", "", "flagged_conflict"),
+        ("Công ty TNHH XYZ", "", "accepted"),
+        ("", "MST: 0100108656", "rejected_crop"),
+        ("", "MST: 010-0108656", "rejected_crop"),
+        ("", "MST: 010 010 8656", "rejected_crop"),
+        ("", "MST: 010  010 8656", "rejected_crop"),
+        ("", "MST: 010 - 0108656", "rejected_crop"),
+        ("", "MST: 010.010.8656", "rejected_crop"),
+        ("", "MST: 010\u00a0010\u00a08656", "rejected_crop"),
+    ):
+        res_bad_ev = resolve_seller_header_crop_candidate(
+            {"seller_tax_id": "0100108656", "buyer_tax_id": "0100108656"},
+            {"seller_tax_id": "0302994301", "seller_name": bad_name, "seller_evidence": bad_ev},
+            ["SELLER_EQUALS_BUYER_MST"],
+        )
+        assert res_bad_ev["action"] == expected_action, (bad_name, bad_ev, res_bad_ev)
+
+    # HIGH-02: NF4 check rejects FP4 and missing quantization metadata
+    nb_r3 = json.loads((PROJECT_ROOT / "kaggle" / "benchmark_phase2_1_resolution_ablation.ipynb").read_text(encoding="utf-8"))
+    c4_src = "".join(nb_r3["cells"][4]["source"])
+    assert "model_quant_type == 'nf4'" in c4_src and "model_nf4_confirmed" in c4_src
+    # Test the actual predicate snippet against fp4, missing, and nf4
+    start_idx = c4_src.index("model_4bit_confirmed =")
+    end_idx = c4_src.index("model_commit_hash =")
+    nf4_snip = c4_src[start_idx:end_idx]
+    from types import SimpleNamespace as _NS
+    for qcfg_val, exp_valid in (({"bnb_4bit_quant_type": "fp4"}, False), (None, False), ({"bnb_4bit_quant_type": "nf4"}, True)):
+        _ns_q: Dict[str, Any] = {
+            "vlm": _NS(_loaded_in_4bit=True, _model=_NS(is_loaded_in_4bit=True, config=_NS(quantization_config=qcfg_val))),
+            "hf_device_map": {"": "0"},
+            "offload_targets": [],
+        }
+        exec(nf4_snip, _ns_q)
+        assert _ns_q["gpu_nf4_valid"] is exp_valid, (qcfg_val, _ns_q["gpu_nf4_valid"])
+
+    # H-06: buyer-name conflict MUST be rejected
+    res_buyer_name = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "042197477", "buyer_name": "Công ty Cổ phần Traphaco"},
+        {"seller_tax_id": "0100108656", "seller_name": "Công ty Cổ phần Traphaco", "seller_evidence": "MST: 0100108656"},
+        ["MISSING_OR_INVALID_SELLER_MST"],
+    )
+    assert res_buyer_name["action"] == "rejected_crop"
+
+    # H-06: failed crop parse MUST be rejected
+    res_parse_fail = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "042197477"},
+        {"_parse_ok": False, "seller_tax_id": "0302994301", "seller_evidence": "MST: 0302994301"},
+        ["MISSING_OR_INVALID_SELLER_MST"],
+    )
+    assert res_parse_fail["action"] == "rejected_crop"
+
+    # H-06: overriding a valid MST without credible seller evidence must flag conflict
+    res_no_ev = resolve_seller_header_crop_candidate(
+        {"seller_tax_id": "0100108656", "buyer_tax_id": "0100108656"},
+        {"seller_tax_id": "0302994301", "seller_name": "", "seller_evidence": ""},
+        ["SELLER_EQUALS_BUYER_MST"],
+    )
+    assert res_no_ev["action"] == "flagged_conflict"
+    assert res_no_ev["candidates"] == ["0100108656", "0302994301"]
+
+    # M-03: parse_vlm_json_response preserves optional seller_evidence so trigger fires
+    parsed = parse_vlm_json_response(
+        json.dumps({"seller_tax_id": "0300450673", "seller_name": "ABC", "seller_evidence": "Chi nhánh Hà Nội"})
+    )
+    assert parsed["seller_evidence"] == "Chi nhánh Hà Nội"
+    trig, reasons = should_trigger_seller_header_crop(parsed)
+    assert trig is True and "BRANCH_CUE_WITH_PARENT_ONLY_MST" in reasons
+
+    # M-01 / MEDIUM-01: read-only matching succeeds; read-only mismatched & partial-write-then-raise roll back cleanly
+    from types import SimpleNamespace
+
+    class _ReadOnlyMatchProc:
+        def __init__(self):
+            self.size = {"shortest_edge": DEFAULT_MIN_PIXELS, "longest_edge": 768 * 28 * 28}
+
+        @property
+        def max_pixels(self):
+            return self.size["longest_edge"]
+
+        @property
+        def min_pixels(self):
+            return self.size["shortest_edge"]
+
+    class _ReadOnlyMismatchProc:
+        def __init__(self):
+            self.size = {"shortest_edge": DEFAULT_MIN_PIXELS, "longest_edge": 768 * 28 * 28}
+
+        @property
+        def max_pixels(self):
+            return 999999
+
+    class _PartialWriteBoomProc:
+        def __init__(self):
+            self.size = {"shortest_edge": DEFAULT_MIN_PIXELS, "longest_edge": 768 * 28 * 28}
+            self._max_px = 768 * 28 * 28
+            self.armed = True
+
+        @property
+        def max_pixels(self):
+            return self._max_px
+
+        @max_pixels.setter
+        def max_pixels(self, val):
+            self._max_px = val
+            if self.armed:
+                self.armed = False
+                raise RuntimeError("partial write failure")
+
+    vlm_ok = VLMChallengerExtractor(
+        model_name="Qwen/Qwen2.5-VL-7B-Instruct",
+        generate_fn=lambda img, p: "{}",
+        max_pixels=768 * 28 * 28,
+    )
+    vlm_ok._processor = SimpleNamespace(image_processor=_ReadOnlyMatchProc())
+    assert vlm_ok.set_image_resolution(1280 * 28 * 28)["longest_edge"] == 1280 * 28 * 28
+    assert vlm_ok.max_pixels == 1280 * 28 * 28
+
+    bad_proc = _ReadOnlyMismatchProc()
+    vlm_bad = VLMChallengerExtractor(
+        model_name="Qwen/Qwen2.5-VL-7B-Instruct",
+        generate_fn=lambda img, p: "{}",
+        max_pixels=768 * 28 * 28,
+    )
+    vlm_bad._processor = SimpleNamespace(image_processor=bad_proc)
+    with pytest.raises(RuntimeError):
+        vlm_bad.set_image_resolution(1280 * 28 * 28)
+    assert vlm_bad.max_pixels == 768 * 28 * 28
+    assert bad_proc.size["longest_edge"] == 768 * 28 * 28
+
+    partial_proc = _PartialWriteBoomProc()
+    vlm_part = VLMChallengerExtractor(
+        model_name="Qwen/Qwen2.5-VL-7B-Instruct",
+        generate_fn=lambda img, p: "{}",
+        max_pixels=768 * 28 * 28,
+    )
+    vlm_part._processor = SimpleNamespace(image_processor=partial_proc)
+    with pytest.raises(RuntimeError, match="partial write failure"):
+        vlm_part.set_image_resolution(1280 * 28 * 28)
+    assert vlm_part.max_pixels == 768 * 28 * 28
+    assert partial_proc.size["longest_edge"] == 768 * 28 * 28
+    assert partial_proc.max_pixels == 768 * 28 * 28
+
+    # M-01: _run_model restores prior resolution even when generation raises
+    def _boom(img, p):
+        raise ValueError("synthetic boom")
+
+    vlm_err = VLMChallengerExtractor(
+        model_name="Qwen/Qwen2.5-VL-7B-Instruct",
+        generate_fn=_boom,
+        max_pixels=1280 * 28 * 28,
+    )
+    vlm_err._processor = SimpleNamespace(image_processor=_ReadOnlyMatchProc())
+    vlm_err.set_image_resolution(1280 * 28 * 28)
+    with pytest.raises(ValueError, match="synthetic boom"):
+        vlm_err._run_model(Image.new("RGB", (200, 200)), "hi", max_pixels_override=768 * 28 * 28)
+    assert vlm_err.max_pixels == 1280 * 28 * 28
+
+
+def test_phase2_1_notebook_cell6_gate_and_cell2_resolver_executable(tmp_path: Path):
+    import math
+    import time
+    from packaging.version import Version
+    from scripts.research.run_kie_benchmark import extract_gt_canonical_fields, match_field_value
+    from src.extractors.vlm_challenger import verify_vlm_output
+
+    nb_path = PROJECT_ROOT / "kaggle" / "benchmark_phase2_1_resolution_ablation.ipynb"
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+
+    # --- LOW-01: Verify Cell 1 _ver_ok rejects prereleases and enforces minimums ---
+    cell1_src = "".join(nb["cells"][1]["source"])
+    cell1_ast = ast.parse(cell1_src)
+    ver_fn_nodes = [n for n in cell1_ast.body if isinstance(n, ast.FunctionDef) and n.name == "_ver_ok"]
+    ns_c1: Dict[str, Any] = {"Version": Version}
+    exec(compile(ast.Module(body=ver_fn_nodes, type_ignores=[]), "<cell-1>", "exec"), ns_c1)
+    assert ns_c1["_ver_ok"]("4.51.3", "4.49.0", "5.23.0") is True
+    assert ns_c1["_ver_ok"]("4.49.0rc1", "4.49.0", "5.23.0") is False
+    assert ns_c1["_ver_ok"]("5.23.0", "4.49.0", "5.23.0") is False
+    assert ns_c1["_ver_ok"]("0.33.0", "0.34.0") is False
+    assert ns_c1["_ver_ok"]("0.45.2", "0.45.0") is True
+
+    # --- HIGH-04 / M-06: Execute Cell 2 mount resolver (trusted canonical layouts only!) ---
+    cell2_src = "".join(nb["cells"][2]["source"])
+    cell2_ast = ast.parse(cell2_src)
+    fn_nodes_c2 = [n for n in cell2_ast.body if isinstance(n, ast.FunctionDef) and n.name == "_resolve_input_dir"]
+    ns_c2: Dict[str, Any] = {"Path": Path, "ALLOWED_OWNER": "phanphat"}
+    exec(compile(ast.Module(body=fn_nodes_c2, type_ignores=[]), "<cell-2>", "exec"), ns_c2)
+    resolve_fn = ns_c2["_resolve_input_dir"]
+
+    # Unauthorized nested owner layout MUST NOT be accepted
+    nested_bad = tmp_path / "other" / "nested" / "vnextract-research" / "src" / "extractors"
+    nested_bad.mkdir(parents=True)
+    (nested_bad / "vlm_challenger.py").write_text("# decoy", encoding="utf-8")
+    with pytest.raises(FileNotFoundError):
+        resolve_fn("vnextract-research", "src/extractors/vlm_challenger.py", input_root=tmp_path)
+
+    # Wrong owner under datasets/ ignored; allowed owner resolved
+    other = tmp_path / "datasets" / "other_user" / "vnextract-research" / "src" / "extractors"
+    other.mkdir(parents=True)
+    (other / "vlm_challenger.py").write_text("# decoy", encoding="utf-8")
+    good = tmp_path / "datasets" / "phanphat" / "vnextract-research" / "src" / "extractors"
+    good.mkdir(parents=True)
+    (good / "vlm_challenger.py").write_text("# real", encoding="utf-8")
+    resolved = resolve_fn("vnextract-research", "src/extractors/vlm_challenger.py", input_root=tmp_path)
+    assert resolved == (tmp_path / "datasets" / "phanphat" / "vnextract-research").resolve()
+
+    # Ambiguous duplicate canonical mount rejected
+    dup = tmp_path / "vnextract-research" / "src" / "extractors"
+    dup.mkdir(parents=True)
+    (dup / "vlm_challenger.py").write_text("# dup", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="Ambiguous"):
+        resolve_fn("vnextract-research", "src/extractors/vlm_challenger.py", input_root=tmp_path)
+
+    # HIGH-04: Redirected canonical path resolving to unauthorized owner MUST be rejected
+    redir_root = tmp_path / "redir"
+    (redir_root / "datasets" / "phanphat" / "vnextract-research" / "src" / "extractors").mkdir(parents=True)
+    (redir_root / "datasets" / "phanphat" / "vnextract-research" / "src" / "extractors" / "vlm_challenger.py").write_text("# a", encoding="utf-8")
+    (redir_root / "datasets" / "other" / "vnextract-research" / "src" / "extractors").mkdir(parents=True)
+    (redir_root / "datasets" / "other" / "vnextract-research" / "src" / "extractors" / "vlm_challenger.py").write_text("# b", encoding="utf-8")
+    orig_resolve = Path.resolve
+
+    def _fake_resolve(self, strict=False):
+        s = str(self)
+        if "datasets" in self.parts and "phanphat" in self.parts:
+            return orig_resolve(Path(s.replace("phanphat", "other")), strict=strict)
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch_orig = Path.resolve
+    Path.resolve = _fake_resolve
+    try:
+        with pytest.raises(FileNotFoundError):
+            resolve_fn("vnextract-research", "src/extractors/vlm_challenger.py", input_root=redir_root)
+    finally:
+        Path.resolve = monkeypatch_orig
+
+    # HIGH-04: Pre-import chain verification rejects conflicting parent package path
+    import importlib.util
+    from types import SimpleNamespace as _NS
+    c2_chain_nodes = [n for n in cell2_ast.body if isinstance(n, ast.FunctionDef) and n.name == "_verify_import_chain"]
+    ns_chain: Dict[str, Any] = {"Path": Path, "importlib": importlib, "sys": __import__("sys")}
+    exec(compile(ast.Module(body=c2_chain_nodes, type_ignores=[]), "<cell-2-chain>", "exec"), ns_chain)
+    fake_repo = tmp_path / "clean_repo"
+    (fake_repo / "src" / "extractors").mkdir(parents=True)
+    (fake_repo / "src" / "extractors" / "vlm_challenger.py").write_text("# ok", encoding="utf-8")
+    evil_dir = tmp_path / "evil_pkg"
+    evil_dir.mkdir()
+    with pytest.raises(RuntimeError, match="Conflicting pre-loaded package path"):
+        ns_chain["_verify_import_chain"](
+            fake_repo,
+            {"src.extractors.vlm_challenger": "src/extractors/vlm_challenger.py"},
+            modules_dict={"src": _NS(__path__=[str(evil_dir)])},
+        )
+    # In-repo wrong parent package path MUST also be rejected (exact equality)
+    wrong_inrepo = fake_repo / "src" / "extractors"
+    with pytest.raises(RuntimeError, match="Conflicting pre-loaded package path"):
+        ns_chain["_verify_import_chain"](
+            fake_repo,
+            {"src.extractors.vlm_challenger": "src/extractors/vlm_challenger.py"},
+            modules_dict={"src": _NS(__path__=[str(wrong_inrepo)])},
+        )
+
+    # --- LOW-02 & MEDIUM-03 static/structural checks on Cell 5 + Cell 4 HIGH-02 ---
+    cell4_src = "".join(nb["cells"][4]["source"])
+    assert "bool(hf_device_map)" in cell4_src and "model_4bit_confirmed" in cell4_src
+    cell5_src = "".join(nb["cells"][5]["source"])
+    assert "_preflight_pair_est_s" in cell5_src
+    assert "'requires_human_review': True" in cell5_src
+
+    # --- Execute FULL Cell 6 integration block (HIGH-01, H-02, H-04, MEDIUM-02, M-04, M-05) ---
+    cell6_src = "".join(nb["cells"][6]["source"])
+
+    def _run_cell6(arm_a_rows, arm_b_rows, arm_c_rows, *, rec_map=None, arm_c_st="complete", sweep_st="complete", contract_valid=True):
+        written: Dict[str, Any] = {}
+        recs = list((rec_map or rec_by_id).values())
+        ns: Dict[str, Any] = {
+            "math": math,
+            "time": time,
+            "SESSION_T0": time.perf_counter() - 60.0,
+            "OUT_PATH": tmp_path / "report.json",
+            "TARGET_FIELDS": ("invoice_number", "seller_tax_id", "total_amount"),
+            "EXPECTED_FORMAL_DOCS": 23,
+            "EXPECTED_TOTAL_FIELDS": 69,
+            "EXPECTED_SALES_FIELDS": 15,
+            "ARM_A_KEY": "arm_a_768",
+            "ARM_B_KEY": "arm_b_1280",
+            "ARM_C_CAP": 8,
+            "DEVICE_CEILING_GIB": 13.0,
+            "ENV_INFO": {"selected_gpu": "cuda:0"},
+            "BENCHMARK_CONTRACT": {"valid": contract_valid},
+            "PREFLIGHT": {"gpu_nf4_valid": True, "resolution_ablation_valid": True},
+            "ADJUDICATED_GT_OVERRIDES": {},
+            "ADJUDICATED_POLICY_NOTES": {},
+            "formal_records": recs,
+            "arm_results": {"arm_a_768": arm_a_rows, "arm_b_1280": arm_b_rows},
+            "arm_c_results": arm_c_rows,
+            "arm_c_status": arm_c_st,
+            "arm_c_skipped_reason": "deadline" if arm_c_st == "skipped_deadline" else None,
+            "triggered_ids": [c["id"] for c in arm_c_rows],
+            "executed_ids": [c["id"] for c in arm_c_rows],
+            "skipped_ids": [],
+            "sweep_status": sweep_st,
+            "sweep_truncated_reason": None,
+            "extract_gt_canonical_fields": extract_gt_canonical_fields,
+            "match_field_value": match_field_value,
+            "verify_vlm_output": verify_vlm_output,
+            "_atomic_write_json": lambda path, payload: written.update(payload),
+        }
+        exec(compile(cell6_src, "<cell-6-full>", "exec"), ns)
+        return written
+
+    rec_by_id: Dict[str, Dict[str, Any]] = {}
+    perfect_a: List[Dict[str, Any]] = []
+    perfect_b: List[Dict[str, Any]] = []
+    for i in range(23):
+        rid = f"doc_{i:02d}"
+        cohort = "vn_sales_einvoice" if i < 5 else "vn_vat_b2b"
+        inv = f"{i+1:08d}"
+        mst = "0302994301"
+        tot = 110000
+        rec_by_id[rid] = {
+            "id": rid,
+            "layout_cohort": cohort,
+            "gt_parse": {"SoHoaDon": inv, "MST": mst, "TongTienAVAT": tot},
+        }
+        base_row = {
+            "id": rid,
+            "layout_cohort": cohort,
+            "latency_s": 10.0,
+            "error": "",
+            "fields": {
+                "_parse_ok": True,
+                "invoice_number": inv,
+                "seller_tax_id": mst,
+                "total_amount": tot,
+                "subtotal": 100000,
+                "vat_amount": 10000,
+                "vat_rate": "10%",
+            },
+            "verification": {"passed_hard_rules": True, "requires_human_review": True},
+            "gpu_mem": {"peak_allocated_mb": 6000.0, "peak_reserved_mb": 8000.0, "device_used_mb": 9000.0, "conservative_peak_mb": 9000.0},
+            "requires_human_review": True,
+        }
+        perfect_a.append({**base_row, "arm": "arm_a_768", "inference_stats": {"visual_tokens": 736}})
+        perfect_b.append({**base_row, "arm": "arm_b_1280", "inference_stats": {"visual_tokens": 1260}})
+
+    # 1. Clean 23/23 paired run -> complete + GREEN + human_review everywhere
+    rep_ok = _run_cell6(perfect_a, perfect_b, [])
+    assert rep_ok["status"] == "complete"
+    assert rep_ok["requires_human_review"] is True
+    assert rep_ok["effective_resolution_valid"] is True
+    assert rep_ok["gate_decisions"]["arm_b_1280"]["adjudicated"] == "GREEN_FREEZE_AND_WRITE_CV"
+
+    # 2. HIGH-01: ONE Arm A runtime error MUST block A, B, AND B+C from issuing GREEN!
+    bad_a = [dict(r) for r in perfect_a]
+    bad_a[0] = {**bad_a[0], "error": "OutOfMemoryError: CUDA OOM", "fields": {}}
+    rep_a_err = _run_cell6(bad_a, perfect_b, [])
+    assert rep_a_err["status"] == "partial_error"
+    for arm_k in ("arm_a_768", "arm_b_1280", "arm_b_1280_plus_arm_c_crop"):
+        assert rep_a_err["gate_decisions"][arm_k]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # 3. HIGH-01: 22/23 missing visual tokens -> effective_resolution_valid False, ALL gates invalidated!
+    miss_tok_b = [dict(r) for r in perfect_b]
+    for i in range(22):
+        miss_tok_b[i] = {**miss_tok_b[i], "inference_stats": {"visual_tokens": None}}
+    rep_tok_miss = _run_cell6(perfect_a, miss_tok_b, [])
+    assert rep_tok_miss["effective_resolution_valid"] is False
+    assert rep_tok_miss["status"] == "invalid_experiment"
+    for arm_k in ("arm_a_768", "arm_b_1280", "arm_b_1280_plus_arm_c_crop"):
+        assert rep_tok_miss["gate_decisions"][arm_k]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # 4. MEDIUM-02: ONE crop OOM -> overall_status partial_error & B+C gate INVALID
+    crop_oom = [{
+        "id": "doc_00",
+        "latency_s": 2.0,
+        "error": "OutOfMemoryError: crop OOM",
+        "crop_fields": {},
+        "resolution": {"action": "crop_error"},
+        "gpu_mem": {"peak_allocated_mb": 10000.0, "peak_reserved_mb": 12000.0, "device_used_mb": 11000.0},
+    }]
+    rep_crop_err = _run_cell6(perfect_a, perfect_b, crop_oom, arm_c_st="all_failed")
+    assert rep_crop_err["status"] == "partial_error"
+    assert rep_crop_err["arm_c_meta"]["status"] == "all_failed"
+    assert rep_crop_err["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # 5. Tightened AMBER: 19 MST with poor totals -> RED (not AMBER)
+    poor_b = []
+    for i, r in enumerate(perfect_b):
+        f = dict(r["fields"])
+        if i >= 19:
+            f["seller_tax_id"] = "0000000000"
+        if i >= 10:
+            f["total_amount"] = 999
+        poor_b.append({**r, "fields": f})
+    assert _run_cell6(perfect_a, poor_b, [])["gate_decisions"]["arm_b_1280"]["adjudicated"] == "RED_REVIEW_SHARED_ERRORS_BEFORE_QLORA"
+
+    # 6. H-02: peak_reserved_mb > 13 GiB blocks GREEN even when device_used_mb=9000
+    vram_b = [dict(r) for r in perfect_b]
+    vram_b[0] = {**vram_b[0], "gpu_mem": {"peak_allocated_mb": 10000.0, "peak_reserved_mb": 14000.0, "device_used_mb": 9000.0}}
+    assert _run_cell6(perfect_a, vram_b, [])["gate_decisions"]["arm_b_1280"]["adjudicated"] == "INVALID_RESOURCE_CEILING_DO_NOT_FREEZE"
+
+    # 7. M-04: missing GT field -> doc NOT complete & gate fails
+    bad_rec = {k: dict(v) for k, v in rec_by_id.items()}
+    bad_rec["doc_00"] = {"id": "doc_00", "layout_cohort": "vn_sales_einvoice", "gt_parse": {"SoHoaDon": "00000001", "MST": "0302994301"}}
+    rep_miss_gt = _run_cell6(perfect_a, perfect_b, [], rec_map=bad_rec)
+    assert rep_miss_gt["summaries"]["arm_b_1280"]["adjudicated"]["samples"][0]["doc_all_ok"] is False
+    assert rep_miss_gt["gate_decisions"]["arm_b_1280"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # 8. H-04: Arm C skipped / capped_exploratory verdicts
+    assert _run_cell6(perfect_a, perfect_b, [], arm_c_st="skipped_deadline")["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "NOT_RUN_DO_NOT_FREEZE"
+    assert _run_cell6(perfect_a, perfect_b, [], arm_c_st="capped_exploratory")["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "EXPLORATORY_CAPPED_DO_NOT_FREEZE"
+
+    # 9. R3-MEDIUM-01: missing resource telemetry MUST invalidate gate (never default to 0.0 -> GREEN)
+    no_tel_b = [dict(r) for r in perfect_b]
+    for i in range(len(no_tel_b)):
+        no_tel_b[i] = {**no_tel_b[i], "latency_s": None, "gpu_mem": {}}
+    rep_no_tel = _run_cell6(perfect_a, no_tel_b, [])
+    assert rep_no_tel["summaries"]["arm_b_1280"]["adjudicated"]["missing_telemetry_count"] == 23
+    assert rep_no_tel["gate_decisions"]["arm_b_1280"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+    assert rep_no_tel["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # 10. R3-MEDIUM-02: 22/23 pairs with sweep_status='complete' MUST report overall_status='invalid_experiment'
+    rep_22 = _run_cell6(perfect_a[:22], perfect_b[:22], [], sweep_st="complete")
+    assert rep_22["status"] == "invalid_experiment"
+    for arm_k in ("arm_a_768", "arm_b_1280", "arm_b_1280_plus_arm_c_crop"):
+        assert rep_22["gate_decisions"][arm_k]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # 11. R3-MEDIUM-01 (B+C aggregation): missing crop telemetry OR missing B telemetry with valid crop MUST invalidate B+C
+    crop_no_tel = [{
+        "id": "doc_00",
+        "latency_s": None,
+        "error": "",
+        "crop_fields": {"_parse_ok": True, "seller_tax_id": "0302994301"},
+        "resolution": {"action": "confirmed", "final_seller_tax_id": "0302994301"},
+        "gpu_mem": {},
+    }]
+    rep_crop_notel = _run_cell6(perfect_a, perfect_b, crop_no_tel)
+    assert rep_crop_notel["summaries"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"]["missing_telemetry_count"] == 1
+    assert rep_crop_notel["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    miss_b_one = [dict(r) for r in perfect_b]
+    miss_b_one[0] = {**miss_b_one[0], "latency_s": None, "gpu_mem": {}}
+    crop_valid_tel = [{
+        "id": "doc_00",
+        "latency_s": 3.0,
+        "error": "",
+        "crop_fields": {"_parse_ok": True, "seller_tax_id": "0302994301"},
+        "resolution": {"action": "confirmed", "final_seller_tax_id": "0302994301"},
+        "gpu_mem": {"peak_allocated_mb": 6000.0, "peak_reserved_mb": 8000.0, "device_used_mb": 9000.0, "conservative_peak_mb": 9000.0},
+    }]
+    rep_b_miss_c_ok = _run_cell6(perfect_a, miss_b_one, crop_valid_tel)
+    assert rep_b_miss_c_ok["summaries"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"]["missing_telemetry_count"] == 1
+    assert rep_b_miss_c_ok["gate_decisions"]["arm_b_1280"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+    assert rep_b_miss_c_ok["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # 12. R4-MEDIUM-01: inconsistent conservative_peak_mb=9000 < peak_reserved_mb=14000 MUST invalidate gate
+    incons_b = [dict(r) for r in perfect_b]
+    incons_b[0] = {**incons_b[0], "gpu_mem": {"peak_allocated_mb": 7000.0, "peak_reserved_mb": 14000.0, "device_used_mb": 9000.0, "conservative_peak_mb": 9000.0}}
+    rep_incons = _run_cell6(perfect_a, incons_b, [])
+    assert rep_incons["summaries"]["arm_b_1280"]["adjudicated"]["inconsistent_telemetry_count"] == 1
+    assert rep_incons["summaries"]["arm_b_1280"]["adjudicated"]["conservative_peak_mb"] == 14000.0
+    assert rep_incons["gate_decisions"]["arm_b_1280"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # 13. R5-MEDIUM-01: allocated > reserved (even by 0.5 MB) MUST invalidate gate, and snapshot includes alloc
+    c4_snap_src = "".join(nb["cells"][4]["source"])
+    assert "max(d0['peak_allocated_mb'], d0['peak_reserved_mb'], d0['device_used_mb'])" in c4_snap_src
+    for alloc_v, res_v in ((14000.0, 8000.0), (8000.5, 8000.0)):
+        alloc_gt_res_b = [dict(r) for r in perfect_b]
+        alloc_gt_res_b[0] = {**alloc_gt_res_b[0], "gpu_mem": {"peak_allocated_mb": alloc_v, "peak_reserved_mb": res_v, "device_used_mb": 9000.0, "conservative_peak_mb": 9000.0}}
+        rep_alloc_bad = _run_cell6(perfect_a, alloc_gt_res_b, [])
+        assert rep_alloc_bad["summaries"]["arm_b_1280"]["adjudicated"]["inconsistent_telemetry_count"] == 1
+        assert rep_alloc_bad["gate_decisions"]["arm_b_1280"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # 14. R5-LOW-01: duplicate Arm C IDs, duplicate executed_ids, or orphan crop ID MUST invalidate B+C gate and overall_status
+    dup_crops = [
+        {"id": "doc_00", "latency_s": None, "error": "", "crop_fields": {"_parse_ok": True, "seller_tax_id": "0302994301"}, "resolution": {"action": "confirmed"}, "gpu_mem": {}},
+        {"id": "doc_00", "latency_s": 3.0, "error": "", "crop_fields": {"_parse_ok": True, "seller_tax_id": "0302994301"}, "resolution": {"action": "confirmed"}, "gpu_mem": {"peak_allocated_mb": 6000.0, "peak_reserved_mb": 8000.0, "device_used_mb": 9000.0, "conservative_peak_mb": 9000.0}},
+    ]
+    rep_dup_c = _run_cell6(perfect_a, perfect_b, dup_crops)
+    assert rep_dup_c["status"] == "invalid_experiment"
+    assert rep_dup_c["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # Duplicate executed_ids ledger entry only
+    def _run_cell6_custom_exec(crop_rows, exec_ids):
+        written: Dict[str, Any] = {}
+        ns: Dict[str, Any] = {
+            "math": math, "time": time, "SESSION_T0": time.perf_counter() - 60.0,
+            "OUT_PATH": tmp_path / "report2.json",
+            "TARGET_FIELDS": ("invoice_number", "seller_tax_id", "total_amount"),
+            "EXPECTED_FORMAL_DOCS": 23, "EXPECTED_TOTAL_FIELDS": 69, "EXPECTED_SALES_FIELDS": 15,
+            "ARM_A_KEY": "arm_a_768", "ARM_B_KEY": "arm_b_1280", "ARM_C_CAP": 8, "DEVICE_CEILING_GIB": 13.0,
+            "ENV_INFO": {"selected_gpu": "cuda:0"}, "BENCHMARK_CONTRACT": {"valid": True},
+            "PREFLIGHT": {"gpu_nf4_valid": True, "resolution_ablation_valid": True},
+            "ADJUDICATED_GT_OVERRIDES": {}, "ADJUDICATED_POLICY_NOTES": {},
+            "formal_records": list(rec_by_id.values()),
+            "arm_results": {"arm_a_768": perfect_a, "arm_b_1280": perfect_b},
+            "arm_c_results": crop_rows, "arm_c_status": "complete", "arm_c_skipped_reason": None,
+            "triggered_ids": exec_ids, "executed_ids": exec_ids, "skipped_ids": [],
+            "sweep_status": "complete", "sweep_truncated_reason": None,
+            "extract_gt_canonical_fields": extract_gt_canonical_fields, "match_field_value": match_field_value,
+            "verify_vlm_output": verify_vlm_output,
+            "_atomic_write_json": lambda path, payload: written.update(payload),
+        }
+        exec(compile(cell6_src, "<cell-6-dup>", "exec"), ns)
+        return written
+
+    rep_dup_exec = _run_cell6_custom_exec([dup_crops[1]], ["doc_00", "doc_00"])
+    assert rep_dup_exec["status"] == "invalid_experiment"
+    assert rep_dup_exec["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    orphan_crop = [{**dup_crops[1], "id": "doc_orphan"}]
+    rep_orphan = _run_cell6_custom_exec(orphan_crop, ["doc_orphan"])
+    assert rep_orphan["status"] == "invalid_experiment"
+    assert rep_orphan["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # R5-LOW-01: valid Arm B ID that was NOT in triggered_ids MUST invalidate B+C gate & overall_status
+    written_untrig: Dict[str, Any] = {}
+    ns_untrig: Dict[str, Any] = {
+        "math": math, "time": time, "SESSION_T0": time.perf_counter() - 60.0,
+        "OUT_PATH": tmp_path / "report3.json",
+        "TARGET_FIELDS": ("invoice_number", "seller_tax_id", "total_amount"),
+        "EXPECTED_FORMAL_DOCS": 23, "EXPECTED_TOTAL_FIELDS": 69, "EXPECTED_SALES_FIELDS": 15,
+        "ARM_A_KEY": "arm_a_768", "ARM_B_KEY": "arm_b_1280", "ARM_C_CAP": 8, "DEVICE_CEILING_GIB": 13.0,
+        "ENV_INFO": {"selected_gpu": "cuda:0"}, "BENCHMARK_CONTRACT": {"valid": True},
+        "PREFLIGHT": {"gpu_nf4_valid": True, "resolution_ablation_valid": True},
+        "ADJUDICATED_GT_OVERRIDES": {}, "ADJUDICATED_POLICY_NOTES": {},
+        "formal_records": list(rec_by_id.values()),
+        "arm_results": {"arm_a_768": perfect_a, "arm_b_1280": perfect_b},
+        "arm_c_results": [dup_crops[1]], "arm_c_status": "complete", "arm_c_skipped_reason": None,
+        "triggered_ids": [], "executed_ids": ["doc_00"], "skipped_ids": [],
+        "sweep_status": "complete", "sweep_truncated_reason": None,
+        "extract_gt_canonical_fields": extract_gt_canonical_fields, "match_field_value": match_field_value,
+        "verify_vlm_output": verify_vlm_output,
+        "_atomic_write_json": lambda path, payload: written_untrig.update(payload),
+    }
+    exec(compile(cell6_src, "<cell-6-untrig>", "exec"), ns_untrig)
+    assert written_untrig["status"] == "invalid_experiment"
+    assert written_untrig["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # R8-HIGH-01: escaped/redirected parent __init__.py MUST be rejected even if uncached
+    init_redir_repo = tmp_path / "init_redir_repo"
+    (init_redir_repo / "src" / "extractors").mkdir(parents=True)
+    (init_redir_repo / "src" / "__init__.py").write_text("", encoding="utf-8")
+    (init_redir_repo / "src" / "extractors" / "vlm_challenger.py").write_text("# ok", encoding="utf-8")
+    outside_init = tmp_path / "evil_init.py"
+    outside_init.write_text("# evil", encoding="utf-8")
+    orig_res_r8 = Path.resolve
+
+    def _fake_init_resolve(self, strict=False):
+        if self.name == "__init__.py" and "init_redir_repo" in self.parts:
+            return orig_res_r8(outside_init, strict=strict)
+        return orig_res_r8(self, strict=strict)
+
+    Path.resolve = _fake_init_resolve
+    try:
+        with pytest.raises(RuntimeError, match="escapes trusted root"):
+            ns_chain["_verify_import_chain"](
+                init_redir_repo,
+                {"src.extractors.vlm_challenger": "src/extractors/vlm_challenger.py"},
+                modules_dict={},
+            )
+    finally:
+        Path.resolve = orig_res_r8
+
+    # R8-LOW-01: arm_c_status='complete' with triggered=2, executed=1, skipped=1 MUST be rejected
+    written_omit: Dict[str, Any] = {}
+    ns_omit: Dict[str, Any] = {
+        "math": math, "time": time, "SESSION_T0": time.perf_counter() - 60.0,
+        "OUT_PATH": tmp_path / "report4.json",
+        "TARGET_FIELDS": ("invoice_number", "seller_tax_id", "total_amount"),
+        "EXPECTED_FORMAL_DOCS": 23, "EXPECTED_TOTAL_FIELDS": 69, "EXPECTED_SALES_FIELDS": 15,
+        "ARM_A_KEY": "arm_a_768", "ARM_B_KEY": "arm_b_1280", "ARM_C_CAP": 8, "DEVICE_CEILING_GIB": 13.0,
+        "ENV_INFO": {"selected_gpu": "cuda:0"}, "BENCHMARK_CONTRACT": {"valid": True},
+        "PREFLIGHT": {"gpu_nf4_valid": True, "resolution_ablation_valid": True},
+        "ADJUDICATED_GT_OVERRIDES": {}, "ADJUDICATED_POLICY_NOTES": {},
+        "formal_records": list(rec_by_id.values()),
+        "arm_results": {"arm_a_768": perfect_a, "arm_b_1280": perfect_b},
+        "arm_c_results": [dup_crops[1]], "arm_c_status": "complete", "arm_c_skipped_reason": None,
+        "triggered_ids": ["doc_00", "doc_01"], "executed_ids": ["doc_00"], "skipped_ids": ["doc_01"],
+        "sweep_status": "complete", "sweep_truncated_reason": None,
+        "extract_gt_canonical_fields": extract_gt_canonical_fields, "match_field_value": match_field_value,
+        "verify_vlm_output": verify_vlm_output,
+        "_atomic_write_json": lambda path, payload: written_omit.update(payload),
+    }
+    exec(compile(cell6_src, "<cell-6-omit>", "exec"), ns_omit)
+    assert written_omit["status"] == "invalid_experiment"
+    assert written_omit["gate_decisions"]["arm_b_1280_plus_arm_c_crop"]["adjudicated"] == "INVALID_INCOMPLETE_DO_NOT_FREEZE"
+
+    # R8-MEDIUM-01: executable check of Cell 4 mem_positive/mem_consistent rejecting 0/0/0/0 & alloc > res
+    import textwrap
+    p_start = c4_snap_src.index("        mem_positive =")
+    p_end = c4_snap_src.index("        return {'budget':")
+    preflight_check_src = textwrap.dedent(c4_snap_src[p_start:p_end])
+    for mem_case, exp_ok in (
+        ({"peak_allocated_mb": 8000.0, "peak_reserved_mb": 8000.0, "device_used_mb": 9000.0, "conservative_peak_mb": 9000.0}, True),
+        ({"peak_allocated_mb": 8000.5, "peak_reserved_mb": 8000.0, "device_used_mb": 9000.0, "conservative_peak_mb": 9000.0}, False),
+        ({"peak_allocated_mb": 0.0, "peak_reserved_mb": 0.0, "device_used_mb": 0.0, "conservative_peak_mb": 0.0}, False),
+    ):
+        ns_pf: Dict[str, Any] = {"mem": mem_case, "math": math, "DEVICE_CEILING_GIB": 13.0}
+        exec(preflight_check_src, ns_pf)
+        assert ns_pf["ok"] is exp_ok, (mem_case, ns_pf)
