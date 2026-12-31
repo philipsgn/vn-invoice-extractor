@@ -154,9 +154,9 @@ def test_hybrid_router_merger_alias_conflict_stale_bbox_and_t2_exception():
     trig, rcodes = should_trigger_tier2(miss_vat_t1, is_b2b=True)
     assert trig is True and "MISSING_VAT_AMOUNT" in rcodes
 
-    # P1-06: vendor_tax_id alias mismatch with seller_tax_id from Tier 2 MUST raise conflict
+    # P1-06: vendor_tax_id alias mismatch (two Mod-11-valid MSTs) with seller_tax_id from Tier 2 MUST raise conflict
     alias_t1 = {
-        "vendor_tax_id": "0302999430",
+        "vendor_tax_id": "0100108656",
         "invoice_number": "00027568",
         "subtotal": 1297335,
         "vat_amount": 103787,
@@ -435,3 +435,265 @@ def test_notebook_cell3_snapshot_contract_executable(tmp_path):
             raise AssertionError(f"Expected RuntimeError for case '{case}'")
         except RuntimeError:
             pass
+
+
+def test_phase1_mst_mod11_discount_warning_ledger_fp16_and_roi():
+    import types
+    from PIL import Image
+    from src.extractors.hybrid_cascaded_extractor import (
+        HybridCascadedExtractor,
+        merge_tier1_and_tier2,
+        should_trigger_tier2,
+    )
+    from src.extractors.vlm_challenger import (
+        _select_cuda_dtype,
+        crop_seller_mst_roi,
+        parse_vlm_json_response,
+        validate_vn_mst,
+        verify_vlm_output,
+    )
+
+    # 1. Vietnamese MST Mod-11 & structural validation
+    assert validate_vn_mst("0000000003") == (False, "INVALID_SELLER_MST_CHECKSUM")
+    assert validate_vn_mst("0302999430") == (False, "INVALID_SELLER_MST_CHECKSUM")
+    assert validate_vn_mst("0302994301") == (True, None)
+    assert validate_vn_mst("0103704745-001") == (True, None)
+    assert validate_vn_mst("0100108656") == (True, None)
+    assert validate_vn_mst("025101076547") == (False, "INVALID_SELLER_MST_FORMAT")
+    assert validate_vn_mst("0103704745-000") == (False, "INVALID_SELLER_MST_FORMAT")
+    assert validate_vn_mst("") == (False, "MISSING_SELLER_MST")
+
+    # 2. Adjustment-aware verify_vlm_output (0003-style reduction -20,910 VND)
+    raw_with_ev = json.dumps({
+        "invoice_number": "00000330",
+        "seller_tax_id": "0103704745-001",
+        "subtotal": 8285000,
+        "discount_amount": 20910,
+        "discount_evidence": "Giảm trừ 20.910đ",
+        "vat_rate": "0%",
+        "vat_amount": 0,
+        "total_amount": 8264090,
+        "line_items": [{"description": "Combo", "total": 8285000}],
+    })
+    parsed_ok = parse_vlm_json_response(raw_with_ev)
+    verif_ok = verify_vlm_output(parsed_ok, is_b2b=True)
+    assert verif_ok["passed_hard_rules"] is True
+    assert verif_ok["arithmetic_ok"] is True
+
+    raw_no_ev = json.dumps({
+        "invoice_number": "00000330",
+        "seller_tax_id": "0103704745-001",
+        "subtotal": 8285000,
+        "discount_amount": 20910,
+        "discount_evidence": "",
+        "vat_rate": "0%",
+        "vat_amount": 0,
+        "total_amount": 8264090,
+        "line_items": [{"description": "Combo", "total": 8285000}],
+    })
+    verif_no_ev = verify_vlm_output(parse_vlm_json_response(raw_no_ev), is_b2b=True)
+    assert "UNVERIFIED_DISCOUNT_CLAIM" in verif_no_ev["warnings"]
+    assert verif_no_ev["passed_hard_rules"] is False
+
+    # Negative / malformed discount fails closed
+    parsed_neg = parse_vlm_json_response(json.dumps({"total_amount": 100000, "discount_amount": -500}))
+    assert parsed_neg["discount_amount"] is None
+    assert "UNVERIFIED_DISCOUNT_CLAIM" in verify_vlm_output(parsed_neg, is_b2b=False)["warnings"]
+
+    # 3. should_trigger_tier2 catches 0000000003 and 0302999430 via Mod-11 checksum
+    trig_03, reasons_03 = should_trigger_tier2({
+        "fields": {"invoice_number": "00000330", "seller_tax_id": "0000000003", "subtotal": 8285000, "vat_amount": 0, "total_amount": 8285000},
+    }, is_b2b=True)
+    assert trig_03 is True and "INVALID_SELLER_MST_CHECKSUM" in reasons_03
+
+    trig_11, reasons_11 = should_trigger_tier2({
+        "fields": {"invoice_number": "00027568", "seller_tax_id": "0302999430", "subtotal": 1297335, "vat_amount": 103787, "total_amount": 1401122},
+    }, is_b2b=True)
+    assert trig_11 is True and "INVALID_SELLER_MST_CHECKSUM" in reasons_11
+
+    # 4. Merger reconciles 0003-style discount AND upgrades bad MST cleanly
+    t1_0003 = {
+        "fields": {
+            "invoice_number": "00000330",
+            "seller_tax_id": "0000000003",
+            "subtotal": 8285000,
+            "vat_amount": 0,
+            "total_amount": 8285000,
+            "line_items": [{"description": "Combo", "total": 8285000}],
+        }
+    }
+    merged_0003 = merge_tier1_and_tier2(t1_0003, {"fields": parsed_ok}, ocr_tokens=[], is_b2b=True)
+    assert merged_0003["fields"]["seller_tax_id"] == "0103704745-001"
+    assert merged_0003["fields"]["total_amount"] == 8264090.0
+    assert merged_0003["fields"]["discount_amount"] == 20910.0
+    assert merged_0003["final_verification"]["passed_hard_rules"] is True
+
+    # 5. Merger preserves TABLE_NUMERIC_CONFLICT when T2 fails MST (0011-style) -> passed_hard_rules=False
+    t1_0011 = {
+        "fields": {
+            "invoice_number": "00027568",
+            "seller_tax_id": "0302999430",
+            "subtotal": 1297335,
+            "vat_amount": 103787,
+            "total_amount": 1401122,
+        },
+        "quality_assessment": {"reason_codes": ["TABLE_NUMERIC_CONFLICT"]},
+    }
+    t2_0011 = {
+        "fields": {
+            "_parse_ok": True,
+            "invoice_number": "00027568",
+            "seller_tax_id": "025101076547",  # bank account 12-digit!
+            "subtotal": 1297335,
+            "vat_amount": 103787,
+            "total_amount": 1401122,
+        }
+    }
+    merged_0011 = merge_tier1_and_tier2(t1_0011, t2_0011, ocr_tokens=[], is_b2b=True)
+    assert "TABLE_NUMERIC_CONFLICT" in merged_0011["final_verification"]["warnings"]
+    assert merged_0011["final_verification"]["passed_hard_rules"] is False
+    assert merged_0011["requires_human_review"] is True
+
+    # Non-triggered / unavailable-Tier-2 path also enforces warning ledger
+    hyb_no_t2 = HybridCascadedExtractor(_FakeTier1Extractor(t1_0011), tier2_extractor=None, is_b2b=True)
+    out_no_t2 = hyb_no_t2.extract(Image.new("RGB", (200, 200), "white"), [])
+    assert "TABLE_NUMERIC_CONFLICT" in out_no_t2["final_verification"]["warnings"]
+    assert out_no_t2["final_verification"]["passed_hard_rules"] is False
+
+    # 6. _select_cuda_dtype chooses fp16 on Turing T4 (CC 7.5) even if is_bf16_supported()=True
+    def _mock_torch(cap):
+        return types.SimpleNamespace(
+            float16="fp16",
+            bfloat16="bf16",
+            cuda=types.SimpleNamespace(
+                get_device_capability=lambda _idx=0: cap,
+                is_bf16_supported=lambda: True,
+            ),
+        )
+
+    assert _select_cuda_dtype(_mock_torch((7, 5))) == "fp16"
+    assert _select_cuda_dtype(_mock_torch((8, 0))) == "bf16"
+
+    # 7. crop_seller_mst_roi crops around seller anchor and strictly clamps away from adjacent bank/buyer tokens
+    img = Image.new("RGB", (1000, 1400), "white")
+    roi_tokens = [
+        {"text": "Đơn vị bán hàng: CÔNG TY A", "bbox": [50, 100, 500, 130]},
+        {"text": "Mã số thuế: 0302994301", "bbox": [50, 135, 380, 165]},
+        {"text": "Số tài khoản: 025101076547", "bbox": [50, 172, 420, 195]},  # closely adjacent!
+        {"text": "Người mua hàng: CÔNG TY B", "bbox": [50, 340, 500, 370]},
+        {"text": "Mã số thuế: 0100108656", "bbox": [50, 375, 380, 405]},
+    ]
+    crop = crop_seller_mst_roi(img, roi_tokens)
+    assert crop is not None
+    # Verify exact pixel height stays strictly above bank-account y1 (172/1000*1400=240px -> clamped <=238px)
+    py1_est = max(0, int(0.100 * 1400) - 45)
+    assert crop.size[0] > 0 and crop.size[1] > 0
+    assert py1_est + crop.size[1] <= int(0.172 * 1400) - 2
+
+    # 8. Round 2 regressions: boolean/contradictory discount evidence, Unicode full-width MST,
+    #    multi-list warning ledger union, and preserving valid Tier 1 discounted total
+    parsed_bool_ev = parse_vlm_json_response(json.dumps({
+        "seller_tax_id": "0103704745-001", "subtotal": 8285000, "discount_amount": 20910,
+        "discount_evidence": True, "vat_rate": "0%", "vat_amount": 0, "total_amount": 8264090,
+    }))
+    assert parsed_bool_ev["discount_evidence"] == ""
+    assert "UNVERIFIED_DISCOUNT_CLAIM" in verify_vlm_output(parsed_bool_ev, is_b2b=True)["warnings"]
+
+    parsed_wrong_ev = parse_vlm_json_response(json.dumps({
+        "seller_tax_id": "0103704745-001", "subtotal": 8285000, "discount_amount": 20910,
+        "discount_evidence": "Giảm 90.000", "vat_rate": "0%", "vat_amount": 0, "total_amount": 8264090,
+    }))
+    assert "UNVERIFIED_DISCOUNT_CLAIM" in verify_vlm_output(parsed_wrong_ev, is_b2b=True)["warnings"]
+
+    # Full-width Unicode digits MUST fail ASCII MST validation
+    assert validate_vn_mst("０００００００００３") == (False, "INVALID_SELLER_MST_FORMAT")
+    assert validate_vn_mst("0103704745-０００") == (False, "INVALID_SELLER_MST_FORMAT")
+
+    # Multi-list quality_assessment MUST union reason_codes + flags + warnings
+    multi_qa_t1 = {
+        "fields": {"invoice_number": "00027568", "seller_tax_id": "0302994301", "subtotal": 100000, "vat_amount": 10000, "total_amount": 110000},
+        "quality_assessment": {"reason_codes": ["OCR_CONFIDENCE_UNAVAILABLE"], "flags": ["TABLE_NUMERIC_CONFLICT"]},
+    }
+    trig_mq, r_mq = should_trigger_tier2(multi_qa_t1, is_b2b=True)
+    assert trig_mq is True and "TABLE_NUMERIC_CONFLICT" in r_mq
+    merged_mq = merge_tier1_and_tier2(multi_qa_t1, t2_0011, ocr_tokens=[], is_b2b=True)
+    assert "TABLE_NUMERIC_CONFLICT" in merged_mq["final_verification"]["warnings"]
+    assert merged_mq["final_verification"]["passed_hard_rules"] is False
+
+    # Valid discounted Tier 1 (8,285,000 - 20,910 = 8,264,090) MUST NOT be overwritten by unadjusted Tier 2
+    t1_disc_valid = {
+        "fields": {
+            "invoice_number": "00000330",
+            "seller_tax_id": "0103704745-001",
+            "subtotal": 8285000,
+            "discount_amount": 20910,
+            "discount_evidence": "Giảm trừ 20.910đ",
+            "vat_rate": "0%",
+            "vat_amount": 0,
+            "total_amount": 8264090,
+        }
+    }
+    assert should_trigger_tier2(t1_disc_valid, is_b2b=True) == (False, [])
+    t2_unadj_bad_mst = {
+        "fields": {
+            "_parse_ok": True, "invoice_number": "00000330", "seller_tax_id": "0000000003",
+            "subtotal": 8285000, "vat_rate": "0%", "vat_amount": 0, "total_amount": 8285000,
+        }
+    }
+    merged_keep = merge_tier1_and_tier2(t1_disc_valid, t2_unadj_bad_mst, ocr_tokens=[], is_b2b=True)
+    assert merged_keep["fields"]["total_amount"] == 8264090
+    assert merged_keep["fields"]["discount_amount"] == 20910
+    assert "total_amount" in merged_keep["tier_conflict_fields"]
+
+    # 9. Round 3/4 adversarial regressions: shipping-fee decoy, negation, multiline/period decoy, double-discount, sandwiched ROI exclusion
+    for bad_ev in (
+        "Giảm 90.000, phí vận chuyển 20.910",
+        "Không giảm 20.910",
+        "Không áp dụng giảm 20.910",
+        "Không CK 20.910",
+        "Giảm\nPhí vận chuyển 20.910",
+        "Giảm. Phí vận chuyển 20.910",
+        "Giảm 20.910%",
+        "Giảm 20.9100",
+        "Giảm 20.910 000đ",
+    ):
+        parsed_adv = parse_vlm_json_response(json.dumps({
+            "seller_tax_id": "0103704745-001", "subtotal": 8285000, "discount_amount": 20910,
+            "discount_evidence": bad_ev, "vat_rate": "0%", "vat_amount": 0, "total_amount": 8264090,
+        }))
+        assert "UNVERIFIED_DISCOUNT_CLAIM" in verify_vlm_output(parsed_adv, is_b2b=True)["warnings"]
+
+    t2_double_disc = {
+        "fields": {
+            "_parse_ok": True, "invoice_number": "00000330", "seller_tax_id": "0103704745-001",
+            "subtotal": 8264090, "discount_amount": 20910, "discount_evidence": "Giảm trừ 20.910đ",
+            "vat_rate": "0%", "vat_amount": 0, "total_amount": 8243180,
+        }
+    }
+    merged_no_dd = merge_tier1_and_tier2(t1_disc_valid, t2_double_disc, ocr_tokens=[], is_b2b=True)
+    assert merged_no_dd["fields"]["total_amount"] == 8264090
+    assert "total_amount" in merged_no_dd["tier_conflict_fields"]
+
+    # Double-discount MUST ALSO be blocked when Tier 1 has discount_amount > 0 with EMPTY discount_evidence!
+    t1_disc_no_ev = {
+        "fields": dict(t1_disc_valid["fields"], discount_evidence=""),
+    }
+    merged_no_dd_ev = merge_tier1_and_tier2(t1_disc_no_ev, t2_double_disc, ocr_tokens=[], is_b2b=True)
+    assert merged_no_dd_ev["fields"]["total_amount"] == 8264090
+    assert "total_amount" in merged_no_dd_ev["tier_conflict_fields"]
+
+    # Double-discount conflict MUST ALSO be recorded when Tier 2 itself has invalid/empty evidence
+    t2_double_bad_ev = {
+        "fields": dict(t2_double_disc["fields"], discount_evidence=""),
+    }
+    merged_no_dd_t2bad = merge_tier1_and_tier2(t1_disc_valid, t2_double_bad_ev, ocr_tokens=[], is_b2b=True)
+    assert merged_no_dd_t2bad["fields"]["total_amount"] == 8264090
+    assert "total_amount" in merged_no_dd_t2bad["tier_conflict_fields"]
+
+    for ex_label in ("Người mua: B", "Số tài khoản: 123456", "VNPT invoice"):
+        sandwiched = [
+            {"text": "Đơn vị bán hàng: A", "bbox": [50, 100, 500, 120]},
+            {"text": ex_label, "bbox": [50, 155, 450, 175]},
+            {"text": "Mã số thuế: 0302994301", "bbox": [50, 200, 400, 220]},
+        ]
+        assert crop_seller_mst_roi(img, sandwiched) is None

@@ -43,16 +43,18 @@ VN_INVOICE_VLM_PROMPT = (
     '  "invoice_number": "số hóa đơn, giữ nguyên chữ số 0 đầu nếu có",\n'
     '  "invoice_date": "DD/MM/YYYY hoặc rỗng",\n'
     '  "seller_name": "tên đơn vị bán hàng",\n'
-    '  "seller_tax_id": "MST người bán (10 hoặc 13 số, KHÔNG lấy MST nhà cung cấp phần mềm VNPT/MISA/Viettel/BKAV ở footer)",\n'
+    '  "seller_tax_id": "MST NGƯỜI BÁN (10 hoặc 13 số, nằm dưới mục Đơn vị bán hàng / Người bán; TUYỆT ĐỐI KHÔNG lấy MST Người mua, Số tài khoản ngân hàng, Điện thoại, hay MST nhà cung cấp phần mềm VNPT/MISA/Viettel/BKAV ở footer)",\n'
     '  "buyer_name": "tên người mua / công ty mua",\n'
-    '  "buyer_tax_id": "MST người mua hoặc rỗng",\n'
+    '  "buyer_tax_id": "MST người mua (nằm dưới mục Người mua) hoặc rỗng",\n'
     '  "subtotal": số nguyên VND trước thuế (hoặc null),\n'
+    '  "discount_amount": số nguyên VND tiền giảm trừ/chiết khấu in trên hóa đơn (mặc định 0 nếu không có),\n'
+    '  "discount_evidence": "trích nguyên văn ngắn dòng giảm trừ/chiết khấu trên ảnh, hoặc chuỗi rỗng",\n'
     '  "vat_rate": "0% | 5% | 8% | 10% | KCT | chuỗi ghép thuế suất hỗn hợp | rỗng",\n'
     '  "vat_amount": số nguyên VND tiền thuế GTGT (hoặc null),\n'
-    '  "total_amount": số nguyên VND tổng cộng thanh toán sau thuế,\n'
+    '  "total_amount": số nguyên VND tổng cộng thanh toán sau thuế và sau giảm trừ,\n'
     '  "line_items": [{"description": "...", "unit": "...", "quantity": 1, "unit_price": 0, "vat_rate": "...", "line_tax": 0, "total": 0}]\n'
     "}\n"
-    "Lưu ý: Phân biệt rõ KCT (không chịu thuế) với 0%. Không tự bịa số không nhìn thấy trên ảnh."
+    "Lưu ý: Phân biệt rõ KCT (không chịu thuế) với 0%. Chỉ ghi discount_amount > 0 khi có dòng chữ giảm trừ thật sự trên ảnh và trích lại vào discount_evidence. Không tự bịa số không nhìn thấy trên ảnh."
 )
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
@@ -61,7 +63,163 @@ _STRICT_MONEY_RE = re.compile(
     re.IGNORECASE,
 )
 _DATE_RE = re.compile(r"\b(\d{1,2})[./\-](\d{1,2})[./\-](\d{4})\b")
-_MST_DIGITS_RE = re.compile(r"^\d{10}(?:\d{3})?$")
+_MST_DIGITS_RE = re.compile(r"^\d{10}(?:\d{3})?$", re.ASCII)
+_MST_MOD11_WEIGHTS = (31, 29, 23, 19, 17, 13, 7, 5, 3)
+_DISCOUNT_NEG_RE = re.compile(r"\b(?:khong|chua|no|not|none|without)\b")
+_DISCOUNT_CLAUSE_SPLIT_RE = re.compile(r"[\n\r;]+|[.,](?!\d)")
+_DISCOUNT_CUE_RE = re.compile(
+    r"\b(?:giam(?:\s*tru)?|chiet\s*khau|khuyen\s*mai|ho\s*tro|tru(?:\s*tien)?|ck|discount)\b"
+    r"(?:\s+(?:tien|gia|truc\s+tiep|hoa\s+don|thue))?"
+    r"[\s:\-–]{0,6}(\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?)(?!\d|\s*%|[\s.,]\d)"
+)
+
+
+def _discount_evidence_matches(
+    evidence: Any,
+    discount_amount: float,
+    math_tolerance: float = 1000.0,
+) -> bool:
+    """Verify discount_evidence is a non-negated string whose directly-cued discount amounts match discount_amount."""
+    if not isinstance(evidence, str):
+        return False
+    ev_folded = _fold(evidence)
+    if not ev_folded or not math.isfinite(discount_amount) or discount_amount <= 0:
+        return False
+    if _DISCOUNT_NEG_RE.search(ev_folded):
+        return False
+    tol = min(float(math_tolerance), max(1.0, float(discount_amount) * 0.01))
+    matched_vals: List[float] = []
+    for clause in _DISCOUNT_CLAUSE_SPLIT_RE.split(evidence):
+        cf = _fold(clause)
+        if not cf:
+            continue
+        for tok in _DISCOUNT_CUE_RE.findall(cf):
+            val = _parse_money(tok)
+            if val is None or not math.isfinite(val):
+                return False
+            matched_vals.append(val)
+    return bool(matched_vals) and all(abs(v - discount_amount) <= tol for v in matched_vals)
+
+
+def validate_vn_mst(mst_raw: Any) -> Tuple[bool, Optional[str]]:
+    """Validate Vietnamese 10/13-digit ASCII MST structure and Mod-11 check digit.
+
+    Does NOT hard-reject prefixes outside 01-64 (per Circular 90/2026/TT-BTC)
+    and NEVER mutates digits to force a checksum pass.
+    """
+    mst_clean = re.sub(r"[\s\-]", "", str(mst_raw or ""))
+    if not mst_clean:
+        return False, "MISSING_SELLER_MST"
+    if not mst_clean.isascii() or not _MST_DIGITS_RE.match(mst_clean):
+        return False, "INVALID_SELLER_MST_FORMAT"
+    if len(mst_clean) == 13 and mst_clean[10:] == "000":
+        return False, "INVALID_SELLER_MST_FORMAT"
+    if mst_clean[:2] == "00" or mst_clean[2:9] == "0000000":
+        return False, "INVALID_SELLER_MST_CHECKSUM"
+    total = sum(int(d) * w for d, w in zip(mst_clean[:9], _MST_MOD11_WEIGHTS))
+    check_digit = 10 - (total % 11)
+    if check_digit == 10 or int(mst_clean[9]) != check_digit:
+        return False, "INVALID_SELLER_MST_CHECKSUM"
+    return True, None
+
+
+def _select_cuda_dtype(torch_mod: Any) -> Any:
+    """Select fp16 on Turing/older GPUs (CC < 8.0, e.g. Tesla T4); use bf16 on Ampere+ (CC >= 8.0) when PyTorch reports bf16 support, else safely fall back to fp16."""
+    cap = (0, 0)
+    if hasattr(torch_mod.cuda, "get_device_capability"):
+        try:
+            cap = torch_mod.cuda.get_device_capability(0)
+        except Exception:
+            cap = (0, 0)
+    bf16_ok = (
+        cap[0] >= 8
+        and hasattr(torch_mod.cuda, "is_bf16_supported")
+        and bool(torch_mod.cuda.is_bf16_supported())
+    )
+    return torch_mod.bfloat16 if bf16_ok else torch_mod.float16
+
+
+def crop_seller_mst_roi(
+    image: Image.Image,
+    ocr_tokens: List[Dict[str, Any]],
+    *,
+    pad_x: int = 120,
+    pad_y: int = 45,
+) -> Optional[Image.Image]:
+    """Crop high-res seller MST region from upper page while clamping away from buyer/bank/provider tokens."""
+    if not ocr_tokens or image is None:
+        return None
+    w, h = image.size
+    if w <= 0 or h <= 0:
+        return None
+
+    seller_anchor_terms = ("don vi ban", "nguoi ban", "ma so thue", "mst")
+    exclude_terms = ("nguoi mua", "don vi mua", "khach hang", "so tai khoan", "stk", "dien thoai", "vnpt", "misa", "viettel", "bkav")
+
+    valid_tokens: List[Tuple[str, List[int]]] = []
+    for t in ocr_tokens:
+        if not isinstance(t, dict):
+            continue
+        bb = _valid_bbox(t.get("bbox"))
+        txt = _fold(t.get("text"))
+        if bb is not None and txt:
+            valid_tokens.append((txt, bb))
+    if not valid_tokens:
+        return None
+
+    excluded_boxes: List[List[int]] = [
+        bb
+        for txt, bb in valid_tokens
+        if any(ex in txt for ex in exclude_terms)
+    ]
+    excluded_ys: List[int] = [(bb[1] + bb[3]) // 2 for bb in excluded_boxes]
+
+    def _is_near_excluded(bb: List[int]) -> bool:
+        cy = (bb[1] + bb[3]) // 2
+        return any(abs(cy - ey) <= 35 for ey in excluded_ys)
+
+    seller_boxes = [
+        bb
+        for txt, bb in valid_tokens
+        if bb[1] < 550
+        and any(term in txt for term in seller_anchor_terms)
+        and not any(ex in txt for ex in exclude_terms)
+        and not _is_near_excluded(bb)
+    ]
+    if not seller_boxes:
+        return None
+
+    # Pick the earliest (topmost) seller band and union nearby tokens on the same horizontal band
+    top_y = min(b[1] for b in seller_boxes)
+    band_boxes = [b for b in seller_boxes if b[1] <= top_y + 120]
+    ux1, uy1, ux2, uy2 = _union_bboxes(band_boxes)
+
+    # Convert [0, 1000] normalized bbox to pixel coordinates with padding
+    px1 = max(0, int((ux1 / 1000.0) * w) - pad_x)
+    py1 = max(0, int((uy1 / 1000.0) * h) - pad_y)
+    px2 = min(w, int((ux2 / 1000.0) * w) + pad_x * 2)
+    py2 = min(h, int((uy2 / 1000.0) * h) + pad_y)
+
+    # Strictly clamp vertical crop bounds away from excluded buyer/bank/provider token bboxes
+    band_y1_px = int((uy1 / 1000.0) * h)
+    band_y2_px = int((uy2 / 1000.0) * h)
+    for eb in excluded_boxes:
+        ey1_px = int((eb[1] / 1000.0) * h)
+        ey2_px = int((eb[3] / 1000.0) * h)
+        if eb[1] >= uy2 or ey1_px >= band_y2_px:
+            py2 = min(py2, ey1_px - 2)
+        elif eb[3] <= uy1 or ey2_px <= band_y1_px:
+            py1 = max(py1, ey2_px + 2)
+
+    if px2 <= px1 or py2 <= py1:
+        return None
+    # Fail closed if any excluded buyer/bank/provider token still overlaps the final vertical crop
+    for eb in excluded_boxes:
+        ey1_px = int((eb[1] / 1000.0) * h)
+        ey2_px = int((eb[3] / 1000.0) * h)
+        if not (ey2_px < py1 or ey1_px > py2):
+            return None
+    return image.crop((px1, py1, px2, py2))
 
 
 def _fold(text: Any) -> str:
@@ -229,6 +387,14 @@ def parse_vlm_json_response(raw_text: str) -> Dict[str, Any]:
     seller_mst_raw = str(obj.get("seller_tax_id") or obj.get("vendor_tax_id") or "").strip()
     buyer_mst_raw = str(obj.get("buyer_tax_id") or "").strip()
     vat_rate, vat_treatment = _normalize_vat_rate(obj.get("vat_rate"))
+    raw_disc = obj.get("discount_amount")
+    if raw_disc is None or str(raw_disc).strip() == "":
+        discount_amount: Optional[float] = 0.0
+    else:
+        parsed_disc = _parse_money(raw_disc)
+        discount_amount = parsed_disc if (parsed_disc is not None and math.isfinite(parsed_disc) and parsed_disc >= 0) else None
+    raw_disc_ev = obj.get("discount_evidence")
+    discount_evidence = raw_disc_ev.strip() if isinstance(raw_disc_ev, str) else ""
 
     return {
         "_parse_ok": True,
@@ -241,6 +407,8 @@ def parse_vlm_json_response(raw_text: str) -> Dict[str, Any]:
         "buyer_name": str(obj.get("buyer_name") or "").strip(),
         "buyer_tax_id": re.sub(r"\s+", "", buyer_mst_raw),
         "subtotal": _parse_money(obj.get("subtotal") if "subtotal" in obj else obj.get("net_amount")),
+        "discount_amount": discount_amount,
+        "discount_evidence": discount_evidence,
         "vat_rate": vat_rate,
         "vat_treatment": vat_treatment,
         "vat_amount": _parse_money(obj.get("vat_amount")),
@@ -267,15 +435,12 @@ def verify_vlm_output(
             "requires_human_review": True,
         }
 
-    # 1. MST validation
-    seller_mst_clean = str(parsed.get("seller_tax_id") or "").replace("-", "").replace(" ", "")
-    seller_mst_ok = bool(_MST_DIGITS_RE.match(seller_mst_clean))
-    if seller_mst_clean and not seller_mst_ok:
-        warnings.append("INVALID_SELLER_MST_FORMAT")
-    elif not seller_mst_clean:
-        warnings.append("MISSING_SELLER_MST")
+    # 1. MST structural & Mod-11 validation
+    seller_mst_ok, mst_err = validate_vn_mst(parsed.get("seller_tax_id"))
+    if not seller_mst_ok and mst_err:
+        warnings.append(mst_err)
 
-    # 2. VAT treatment consistency (KCT / ZERO_RATE must NOT have positive vat_amount)
+    # 2. VAT treatment & discount evidence consistency
     vat_treatment = str(parsed.get("vat_treatment") or "UNKNOWN").upper()
     if parsed.get("vat_rate") == "UNKNOWN":
         warnings.append("INVALID_VAT_RATE")
@@ -285,23 +450,39 @@ def verify_vlm_output(
     if vat_treatment in ("KCT", "ZERO_RATE") and isinstance(vat, (int, float)) and vat > 0:
         warnings.append("VAT_TREATMENT_MISMATCH")
 
-    # 3. Fail-closed arithmetic verification
+    raw_disc = parsed.get("discount_amount", 0.0)
+    raw_disc_ev = parsed.get("discount_evidence")
+    disc_ev = raw_disc_ev.strip() if isinstance(raw_disc_ev, str) else ""
+    disc = 0.0
+    if raw_disc is None or not isinstance(raw_disc, (int, float)) or not math.isfinite(raw_disc) or raw_disc < 0:
+        warnings.append("UNVERIFIED_DISCOUNT_CLAIM")
+    elif raw_disc > 0:
+        if _discount_evidence_matches(disc_ev, float(raw_disc), math_tolerance):
+            disc = float(raw_disc)
+        else:
+            warnings.append("UNVERIFIED_DISCOUNT_CLAIM")
+
+    # 3. Fail-closed, adjustment-aware arithmetic verification
     arithmetic_status = "UNVERIFIED"
     arithmetic_ok = False
     if tot is None or not isinstance(tot, (int, float)) or not math.isfinite(tot) or tot <= 0:
         arithmetic_status = "FAIL"
         warnings.append("MISSING_OR_INVALID_TOTAL")
     elif sub is not None and vat is not None:
-        if (
+        math_ok = (
             isinstance(sub, (int, float))
             and isinstance(vat, (int, float))
             and math.isfinite(sub)
             and math.isfinite(vat)
             and sub >= 0
             and vat >= 0
-            and abs((sub + vat) - tot) <= math_tolerance
+            and (
+                abs((sub + vat) - tot) <= math_tolerance
+                or (disc > 0 and disc_ev and abs((sub - disc + vat) - tot) <= math_tolerance)
+            )
             and "VAT_TREATMENT_MISMATCH" not in warnings
-        ):
+        )
+        if math_ok:
             arithmetic_status = "PASS"
             arithmetic_ok = True
         else:
@@ -309,7 +490,10 @@ def verify_vlm_output(
             if "VAT_TREATMENT_MISMATCH" not in warnings:
                 warnings.append("ARITHMETIC_MISMATCH")
     elif sub is not None and vat is None and vat_treatment in ("KCT", "ZERO_RATE"):
-        if isinstance(sub, (int, float)) and math.isfinite(sub) and abs(sub - tot) <= math_tolerance:
+        if isinstance(sub, (int, float)) and math.isfinite(sub) and (
+            abs(sub - tot) <= math_tolerance
+            or (disc > 0 and disc_ev and abs((sub - disc) - tot) <= math_tolerance)
+        ):
             arithmetic_status = "PASS"
             arithmetic_ok = True
         else:
@@ -320,20 +504,24 @@ def verify_vlm_output(
         arithmetic_status = "UNVERIFIED"
         warnings.append("ARITHMETIC_UNVERIFIED")
 
-    # 4. Line-item sum consistency check
+    # 4. Adjustment-aware line-item sum consistency check
     items = parsed.get("line_items") or []
     item_totals = [it["total"] for it in items if isinstance(it, dict) and isinstance(it.get("total"), (int, float))]
     if items and len(item_totals) == len(items):
         items_sum = sum(item_totals)
         sub_ok = sub is not None and abs(items_sum - sub) <= math_tolerance
         tot_ok = tot is not None and abs(items_sum - tot) <= math_tolerance
-        if not (sub_ok or tot_ok):
+        disc_sub_ok = disc > 0 and disc_ev and sub is not None and abs((items_sum - disc) - sub) <= math_tolerance
+        disc_tot_ok = disc > 0 and disc_ev and tot is not None and abs((items_sum - disc) - tot) <= math_tolerance
+        if not (sub_ok or tot_ok or disc_sub_ok or disc_tot_ok):
             warnings.append("LINE_ITEMS_SUM_MISMATCH")
 
     blocking_warnings = {
         "INVALID_SELLER_MST_FORMAT",
+        "INVALID_SELLER_MST_CHECKSUM",
         "INVALID_VAT_RATE",
         "VAT_TREATMENT_MISMATCH",
+        "UNVERIFIED_DISCOUNT_CLAIM",
         "MISSING_OR_INVALID_TOTAL",
         "ARITHMETIC_MISMATCH",
         "ARITHMETIC_UNVERIFIED",
@@ -491,11 +679,7 @@ class VLMChallengerExtractor(BaseExtractor):
         from transformers import AutoProcessor
 
         use_cuda = self.device == "cuda" and torch.cuda.is_available()
-        if use_cuda:
-            bf16_ok = hasattr(torch.cuda, "is_bf16_supported") and torch.cuda.is_bf16_supported()
-            torch_dtype = torch.bfloat16 if bf16_ok else torch.float16
-        else:
-            torch_dtype = torch.float32
+        torch_dtype = _select_cuda_dtype(torch) if use_cuda else torch.float32
 
         load_kwargs: Dict[str, Any] = {"torch_dtype": torch_dtype}
         if self.revision:
