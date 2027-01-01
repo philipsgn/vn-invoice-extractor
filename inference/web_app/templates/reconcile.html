@@ -120,8 +120,7 @@
       Đã chọn <span id="selected-count">0</span> hóa đơn
     </div>
     <div style="display:flex; gap:8px;">
-      <button class="btn btn-sm" onclick="batchAcceptSuggested()">Chấp nhận gợi ý đã chọn</button>
-      <button class="btn btn-sm btn-primary" onclick="batchReconcileSelected()">Đối soát lại mục đã chọn</button>
+      <button class="btn btn-sm btn-primary" onclick="runSelectedReconciliation()">Chạy lại đối soát mục đã chọn</button>
     </div>
   </div>
 
@@ -134,9 +133,9 @@
             <th style="width:40px; text-align:center;">
               <input type="checkbox" id="select-all" onclick="toggleSelectAll(this.checked)" style="accent-color:var(--primary-color);" />
             </th>
-            <th style="width:34%;">1. Hóa đơn Đầu vào</th>
-            <th style="width:34%;">2. Chứng từ Ngân hàng</th>
-            <th style="width:32%;">3. Kiểm tra Quy định &amp; Định khoản</th>
+            <th style="width:34%;">Hóa đơn đầu vào</th>
+            <th style="width:34%;">Chứng từ ngân hàng</th>
+            <th style="width:32%;">Quy định &amp; định khoản</th>
           </tr>
         </thead>
         <tbody id="reconcile-tbody">
@@ -187,7 +186,7 @@
     <div style="display:grid; grid-template-columns:1fr 1.5fr; gap:16px; align-items:start;">
       <div class="bento-card" style="padding:18px; display:flex; flex-direction:column; gap:10px;">
         <div style="font-weight:700; font-size:0.95rem; color:var(--text-primary);">Thêm Báo giá Nhà cung cấp (RFQ)</div>
-        <div style="font-size:0.76rem; color:var(--text-muted);">Lưu báo giá theo workspace (`accountant+`) để đối chiếu trước khi chốt PO/thanh toán.</div>
+        <div style="font-size:0.76rem; color:var(--text-muted);">Lưu báo giá theo không gian làm việc (Kế toán trở lên) để đối chiếu trước khi chốt thanh toán.</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:0.78rem;">
           <div>
             <label style="display:block; margin-bottom:3px; color:var(--text-secondary);">Mã RFQ *</label>
@@ -381,17 +380,25 @@ function cleanStr(v) {
 }
 
 async function loadReconciliations() {
+  const tbody = document.getElementById('reconcile-tbody');
   try {
     const url = `/api/v1/workspaces/${WORKSPACE_ID}/reconcile${currentFilter !== 'all' ? '?status=' + currentFilter : ''}`;
     const res = await fetch(url);
     const json = await res.json();
     if (json.success) {
-      allReconciliations = json.data.items;
-      updateCounts();
+      allReconciliations = json.data.items || [];
+      if (currentFilter === 'all') {
+        updateCounts();
+      }
       renderTable();
+    } else if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:36px; color:var(--color-danger);">${escapeHtml(json.error?.message || 'Không thể tải dữ liệu đối soát.')} <button class="btn btn-sm" style="margin-left:8px;" onclick="loadReconciliations()">Thử lại</button></td></tr>`;
     }
   } catch (e) {
     console.error('Lỗi nạp dữ liệu đối soát:', e);
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:36px; color:var(--color-danger);">Lỗi kết nối khi tải dữ liệu đối soát. <button class="btn btn-sm" style="margin-left:8px;" onclick="loadReconciliations()">Thử lại</button></td></tr>`;
+    }
   }
 }
 
@@ -412,8 +419,10 @@ function updateCounts() {
 
 function setFilter(filter, btn) {
   currentFilter = filter;
-  document.querySelectorAll('.segmented-btn').forEach(b => b.classList.remove('active'));
-  if (btn) btn.classList.add('active');
+  if (btn && btn.parentElement) {
+    btn.parentElement.querySelectorAll('.segmented-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  }
   loadReconciliations();
 }
 
@@ -451,43 +460,47 @@ function renderTable() {
         <span>•</span>
         <span class="font-mono">${escapeHtml(cleanStr(item.invoice_date) || '---')}</span>
       </div>
-      <div style="display:flex; align-items:baseline; gap:8px;">
-        <span style="font-size:0.74rem; color:var(--text-muted);">Tổng thanh toán:</span>
-        <span class="font-mono" style="font-size:1rem; font-weight:800; color:var(--primary-color);">
+      <div style="display:flex; align-items:baseline; gap:6px; flex-wrap:wrap;">
+        <span style="font-size:0.74rem; color:var(--text-muted); white-space:nowrap;">Tổng tiền:</span>
+        <span class="font-mono" style="font-size:0.96rem; font-weight:700; color:var(--primary-color); white-space:nowrap;">
           ${totalAmt.toLocaleString('vi-VN')} đ
         </span>
       </div>
       <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">
-        Tiền hàng: ${Number(item.net_amount || 0).toLocaleString('vi-VN')} đ · VAT (${escapeHtml(item.vat_rate || '—')}): ${Number(item.vat_amount || 0).toLocaleString('vi-VN')} đ
+        Tiền hàng: ${Number(item.net_amount || 0).toLocaleString('vi-VN')} đ · Thuế GTGT: ${Number(item.vat_amount || 0).toLocaleString('vi-VN')} đ
       </div>
     `;
 
     let col2 = '';
     if (item.reconcile_status === 'matched' || item.reconcile_status === 'manual_matched') {
       const isManual = item.reconcile_status === 'manual_matched';
+      const hasScore = Number.isFinite(Number(item.match_score)) && Number(item.match_score) > 0;
+      const autoLabel = hasScore ? `Khớp tự động (${Math.round(Number(item.match_score) * 100)}%)` : 'Khớp tự động';
       col2 = `
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
-          <span class="badge badge-success">${isManual ? 'Đã ghép thủ công' : 'Khớp chính xác (100%)'}</span>
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; gap:6px;">
+          <span class="badge badge-success">${isManual ? 'Đã ghép thủ công' : autoLabel}</span>
           <button class="btn btn-sm" onclick="unmatchInvoice('${item.document_id}')">Hủy ghép</button>
         </div>
         <div style="font-size:0.82rem; font-weight:700; font-family:var(--font-mono);">
           ${Number(item.bank_amount || totalAmt).toLocaleString('vi-VN')} đ
         </div>
         <div style="font-size:0.74rem; color:var(--text-secondary); margin-top:2px;">
-          Mã GD: <span class="font-mono">${escapeHtml(item.bank_ref || 'N/A')}</span> · Ngày: <span class="font-mono">${escapeHtml(String(item.bank_date || '').slice(0, 10))}</span>
+          Mã GD: <span class="font-mono">${escapeHtml(item.bank_ref || 'Chưa có')}</span> · Ngày: <span class="font-mono">${escapeHtml(String(item.bank_date || '').slice(0, 10) || '—')}</span>
         </div>
       `;
     } else if (item.reconcile_status === 'suggested') {
+      const hasScore = Number.isFinite(Number(item.match_score)) && Number(item.match_score) > 0;
+      const sugLabel = hasScore ? `Gợi ý khớp (${Math.round(Number(item.match_score) * 100)}%)` : 'Gợi ý khớp';
       col2 = `
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
-          <span class="badge badge-warning">Gợi ý khớp (${Math.round((item.match_score || 0.8) * 100)}%)</span>
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; gap:6px;">
+          <span class="badge badge-warning">${sugLabel}</span>
           <button class="btn btn-sm btn-primary" onclick="matchManualPrompt('${item.document_id}')">Xác nhận</button>
         </div>
         <div style="font-size:0.82rem; font-weight:700; font-family:var(--font-mono);">
           ${Number(item.bank_amount || totalAmt).toLocaleString('vi-VN')} đ
         </div>
         <div style="font-size:0.74rem; color:var(--text-secondary); margin-top:2px;">
-          Mã GD: <span class="font-mono">${escapeHtml(item.bank_ref || 'N/A')}</span> · Ngày: <span class="font-mono">${escapeHtml(String(item.bank_date || '').slice(0, 10))}</span>
+          Mã GD: <span class="font-mono">${escapeHtml(item.bank_ref || 'Chưa có')}</span> · Ngày: <span class="font-mono">${escapeHtml(String(item.bank_date || '').slice(0, 10) || '—')}</span>
         </div>
       `;
     } else {
@@ -603,6 +616,30 @@ async function unmatchInvoice(docId) {
     }
   } catch (e) {
     showToast("Lỗi: " + e.message);
+  }
+}
+
+async function runSelectedReconciliation() {
+  const docIds = Array.from(selectedDocIds || []);
+  if (docIds.length === 0) {
+    showToast("Vui lòng chọn ít nhất một hóa đơn để đối soát lại.", "warning");
+    return;
+  }
+  try {
+    const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/reconcile/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_ids: docIds })
+    });
+    const json = await res.json();
+    if (json.success) {
+      showToast(`Đã đối soát lại ${json.data.processed_count} hóa đơn đã chọn.`);
+      await loadReconciliations();
+    } else {
+      showToast(json.error?.message || "Không thể đối soát mục đã chọn.", "danger");
+    }
+  } catch (e) {
+    showToast("Lỗi chạy đối soát: " + e.message, "danger");
   }
 }
 
@@ -824,12 +861,19 @@ function renderThreeWayTable() {
     const col3 = `${payHtml}<button class="btn btn-sm" data-three-way="open-allocation" data-id="${escapeHtml(item.document_id)}" data-amount="${remDue}">+ Phân bổ thanh toán</button>`;
 
     const rp = item.rule_evaluation || {};
+    const twMap = { reviewed: 'Đã duyệt 3 bên', matched: 'Đã khớp 3 bên', conflict: 'Xung đột số liệu', unmatched: 'Chưa khớp 3 bên', partial: 'Khớp một phần' };
+    const dsMap = { approved: 'Đã duyệt', exported: 'Đã xuất sổ', needs_review: 'Chờ duyệt', rejected: 'Đã từ chối', failed: 'Lỗi trích xuất', uploaded: 'Chờ xử lý' };
+    const rpMap = { PASS: 'Đạt', ALLOW_DEDUCTION: 'Được khấu trừ', NEEDS_REVIEW: 'Cần rà soát', FAIL: 'Chưa đạt', NON_CASH_REQUIRED: 'Cần chuyển khoản' };
+    const twLabel = twMap[item.three_way_status] || String(item.three_way_status || 'Chưa khớp');
+    const dsLabel = dsMap[item.doc_status] || String(item.doc_status || '—');
+    const rpCode = rp.status || 'NEEDS_REVIEW';
+    const rpLabel = rpMap[rpCode] || String(rpCode);
     const col4 = `
-      <div style="margin-bottom:6px;">
-        <span class="badge ${item.three_way_status === 'reviewed' ? 'badge-success' : (item.three_way_status === 'conflict' ? 'badge-danger' : 'badge-warning')}">3-Way: ${escapeHtml(item.three_way_status)}</span>
-        <span class="badge" style="margin-left:4px;">Hồ sơ: ${escapeHtml(item.doc_status)}</span>
+      <div style="margin-bottom:6px; display:flex; flex-wrap:wrap; gap:4px;">
+        <span class="badge ${item.three_way_status === 'reviewed' ? 'badge-success' : (item.three_way_status === 'conflict' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(twLabel)}</span>
+        <span class="badge">${escapeHtml(dsLabel)}</span>
       </div>
-      <div style="font-size:0.74rem; color:var(--text-secondary);">Rule Pack: <strong>${escapeHtml(rp.status || 'NEEDS_REVIEW')}</strong> · ${escapeHtml(rp.legal_basis || '')}</div>
+      <div style="font-size:0.74rem; color:var(--text-secondary);" title="${escapeHtml(rp.legal_basis || '')}">Thuế: <strong>${escapeHtml(rpLabel)}</strong>${rp.legal_basis ? ' <span style="color:var(--text-muted); cursor:help;">ⓘ</span>' : ''}</div>
     `;
     return `<tr><td>${col1}</td><td>${col2}</td><td>${col3}</td><td>${col4}</td></tr>`;
   }).join('');

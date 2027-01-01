@@ -129,7 +129,8 @@ class DocumentService:
         search_query: Optional[str] = None,
         cursor: Optional[str] = None,
         limit: int = 25,
-        include_deleted: bool = False
+        include_deleted: bool = False,
+        status_filter: Optional[str] = None,
     ) -> Dict[str, Any]:
         """List documents with cursor pagination and smart folder filtering."""
         params: List[Any] = [workspace_id]
@@ -139,6 +140,10 @@ class DocumentService:
             where_clauses.append("d.deleted_at IS NULL")
         else:
             where_clauses.append("d.deleted_at IS NOT NULL")
+
+        if status_filter and str(status_filter).strip():
+            where_clauses.append("d.status = ?")
+            params.append(str(status_filter).strip())
 
         if folder_id == "__root__":
             where_clauses.append("d.folder_id IS NULL")

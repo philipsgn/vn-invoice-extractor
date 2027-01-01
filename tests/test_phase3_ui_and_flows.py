@@ -370,6 +370,26 @@ def test_minimal_invoice_flow_scan_alias_login_and_inspector_failed_state(monkey
     assert "NEEDS_EXTRACTION" in insp_html
     assert "Trích xuất thất bại" in insp_html
 
+    # Floating Messenger Tax Copilot replaces left-sidebar nav item across workspace tabs
+    assert 'id="copilot-fab"' in insp_html
+    assert 'id="copilot-drawer"' in insp_html
+    assert 'copilot_widget.js' in insp_html
+    for tab_path in (
+        f"/workspaces/{ws_id}/explorer",
+        f"/workspaces/{ws_id}/reconcile",
+        f"/workspaces/{ws_id}/exports",
+        f"/workspaces/{ws_id}/dashboard",
+    ):
+        r_tab = client.get(tab_path, headers={"X-User-ID": uid})
+        assert r_tab.status_code == 200
+        tab_html = r_tab.get_data(as_text=True)
+        assert 'id="copilot-fab"' in tab_html, f"Missing copilot FAB on {tab_path}"
+        assert 'id="copilot-drawer"' in tab_html, f"Missing copilot drawer on {tab_path}"
+        assert f'/workspaces/{ws_id}/rag" class="sidebar-nav-item' not in tab_html
+    r_rag = client.get(f"/workspaces/{ws_id}/rag", headers={"X-User-ID": uid})
+    assert r_rag.status_code == 200
+    assert 'id="copilot-fab"' not in r_rag.get_data(as_text=True)
+
     # Server-side P0 guard: approving a failed doc without extraction MUST return 409
     r_approve = client.post(
         f"/api/v1/workspaces/{ws_id}/documents/{doc_id}/review",

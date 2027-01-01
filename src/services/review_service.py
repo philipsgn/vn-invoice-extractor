@@ -143,7 +143,16 @@ class ReviewService:
     ALLOWED_APPROVE_ROLES = {"chief", "admin", "director"}
 
     @classmethod
-    def review_document(cls, workspace_id: str, document_id: str, action: str, comment: str, user_id: str, user_role: str) -> Dict[str, Any]:
+    def review_document(
+        cls,
+        workspace_id: str,
+        document_id: str,
+        action: str,
+        comment: str,
+        user_id: str,
+        user_role: str,
+        expected_version: Optional[int] = None,
+    ) -> Dict[str, Any]:
         """
         Approves or Rejects document.
         Strict RBAC rule: Explicit allowlist check against ALLOWED_APPROVE_ROLES ('chief', 'admin', 'director').
@@ -185,6 +194,11 @@ class ReviewService:
                 if not extraction_id:
                     raise ReviewError(
                         "Không thể phê duyệt chứng từ chưa có dữ liệu trích xuất.",
+                        409,
+                    )
+                if expected_version is not None and int(expected_version) != int(extraction_version):
+                    raise ReviewError(
+                        f"Phiên bản chứng từ đã thay đổi (đang xem v{expected_version}, hiện tại v{extraction_version}). Vui lòng tải lại trước khi phê duyệt.",
                         409,
                     )
 

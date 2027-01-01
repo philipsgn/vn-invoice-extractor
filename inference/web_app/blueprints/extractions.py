@@ -271,6 +271,13 @@ def review_document(workspace_id, document_id):
     data = request.get_json() or {}
     action = data.get("action", "").lower()
     comment = data.get("comment", "")
+    raw_expected_ver = data.get("expected_version")
+    expected_version = None
+    if raw_expected_ver is not None and raw_expected_ver != "":
+        try:
+            expected_version = int(raw_expected_ver)
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "data": None, "error": {"code": "INVALID_VERSION", "message": "expected_version không hợp lệ."}}), 400
 
     if action not in ("approve", "reject"):
         return jsonify({"success": False, "data": None, "error": {"code": "INVALID_ACTION", "message": "Action phải là 'approve' hoặc 'reject'."}}), 400
@@ -278,7 +285,9 @@ def review_document(workspace_id, document_id):
     try:
         ws = WorkspaceService.enforce_access(workspace_id, user_id, "auditor")
         user_role = ws["role"]
-        res = ReviewService.review_document(workspace_id, document_id, action, comment, user_id, user_role)
+        res = ReviewService.review_document(
+            workspace_id, document_id, action, comment, user_id, user_role, expected_version=expected_version
+        )
         return jsonify({"success": True, "data": res, "error": None})
     except ReviewError as re:
         return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN" if re.status_code == 403 else "BAD_REQUEST", "message": str(re)}}), re.status_code

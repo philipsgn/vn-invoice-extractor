@@ -100,8 +100,9 @@ class ExportService:
             cand_ids = [c["id"] for c in candidates]
             cand_ext_ids = [c["extraction_id"] for c in candidates if c.get("extraction_id")]
 
-            # Kiểm tra validations FAIL
+            # Kiểm tra validations FAIL và giữ nguyên nhân thực tế (không gán cứng Toán học/MST)
             fail_docs = set()
+            fail_reasons = {}
             if cand_ext_ids:
                 p_ext = ",".join(["?"] * len(cand_ext_ids))
                 cur.execute(f"""
@@ -110,7 +111,13 @@ class ExportService:
                     WHERE extraction_id IN ({p_ext}) AND status = 'FAIL'
                 """, tuple(cand_ext_ids))
                 for row in cur.fetchall():
-                    fail_docs.add(row["extraction_id"])
+                    ext_id = row["extraction_id"]
+                    fail_docs.add(ext_id)
+                    reason = str(row["message"] or row["rule_name"] or "").strip()
+                    if reason:
+                        bucket = fail_reasons.setdefault(ext_id, [])
+                        if reason not in bucket:
+                            bucket.append(reason)
 
             warnings = []
             blocking_errors = []
@@ -143,10 +150,16 @@ class ExportService:
 
                 if doc.get("extraction_id") in fail_docs:
                     failed_val_count += 1
+                    reasons = fail_reasons.get(doc.get("extraction_id"), [])
+                    detail_msg = (
+                        f"Hóa đơn {inv_no} vi phạm quy tắc kiểm toán: {'; '.join(reasons[:2])}."
+                        if reasons
+                        else f"Hóa đơn {inv_no} vi phạm quy tắc kiểm toán."
+                    )
                     warnings.append({
                         "document_id": d_id,
                         "type": "VALIDATION_FAIL",
-                        "message": f"Hóa đơn {inv_no} vi phạm quy tắc kiểm toán (Toán học hoặc MST FAIL).",
+                        "message": detail_msg,
                     })
 
             # Quyết định can_export: nếu có HĐ không hợp lệ, cần xác nhận force

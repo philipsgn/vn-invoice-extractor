@@ -34,15 +34,17 @@ class AuditService:
         return audit_id
 
     @staticmethod
-    def get_document_audit_trail(document_id: str) -> List[Dict[str, Any]]:
-        """Fetch audit trail for a specific document with user details."""
+    def get_document_audit_trail(document_id: str, workspace_id: str) -> List[Dict[str, Any]]:
+        """Fetch audit trail for a specific document strictly scoped to workspace_id."""
+        if not workspace_id or not str(workspace_id).strip():
+            raise ValueError("workspace_id is required for tenant-isolated audit history lookup.")
         with get_db_cursor(commit=False) as cur:
             cur.execute("""
                 SELECT a.*, COALESCE(u.full_name, 'Hệ thống') as user_name, u.email as user_email
                 FROM audit_log a
                 LEFT JOIN users u ON a.user_id = u.id
-                WHERE a.entity_id = ?
+                WHERE a.workspace_id = ? AND a.entity_id = ?
                 ORDER BY a.created_at DESC
-            """, (document_id,))
+            """, (workspace_id, document_id))
             rows = cur.fetchall()
             return [dict(r) for r in rows]

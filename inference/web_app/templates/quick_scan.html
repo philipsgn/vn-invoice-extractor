@@ -408,7 +408,7 @@
     }
     .qs-grid {
       display: grid;
-      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr);
+      grid-template-columns: minmax(280px, 0.78fr) minmax(0, 1.42fr);
       gap: 16px;
       align-items: start;
     }
@@ -534,14 +534,27 @@
       width: 100%;
       border-collapse: collapse;
       font-size: 0.78rem;
-      min-width: 460px;
+      table-layout: auto;
     }
     .qs-table th, .qs-table td {
-      padding: 8px 10px;
+      padding: 8px 8px;
       border-bottom: 1px solid rgba(217, 220, 212, 0.55);
       text-align: left;
+      vertical-align: top;
     }
-    .qs-table th { color: var(--quiet); font-weight: 600; background: rgba(247, 246, 242, 0.8); }
+    .qs-table th {
+      color: var(--quiet);
+      font-weight: 600;
+      background: rgba(247, 246, 242, 0.8);
+      white-space: nowrap;
+    }
+    .qs-table th:first-child, .qs-table td:first-child { width: 28px; text-align: center; }
+    .qs-table th:nth-child(2), .qs-table td:nth-child(2) {
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .qs-table th:nth-child(3), .qs-table td:nth-child(3) { width: 42px; }
     .qs-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .qs-empty {
       padding: 28px 14px;

@@ -67,6 +67,8 @@ async function loadExtractionData(targetDocId = null, targetVersion = null) {
       InspectorState.lineItems = json.data.line_items || [];
       InspectorState.validations = json.data.validations || [];
       InspectorState.documentVersion = InspectorState.extraction.version || Number(targetVersion || 1);
+      const verBadgeEl = document.getElementById('disp-version-badge');
+      if (verBadgeEl) verBadgeEl.textContent = `Phiên bản ${InspectorState.documentVersion}`;
       InspectorState.confidenceSummary = InspectorState.extraction.confidence_summary || {};
       InspectorState.semanticAudit = InspectorState.extraction.semantic_audit || {};
       if (json.data.document && json.data.document.page_count) {
@@ -74,7 +76,10 @@ async function loadExtractionData(targetDocId = null, targetVersion = null) {
         updatePageIndicator();
       }
       if (json.data.is_locked_version || (targetVersion !== null && targetVersion !== undefined)) {
+        InspectorState.isLockedVersion = true;
         updateLockedVersionBanner(true, InspectorState.documentVersion, json.data.document?.filename || docId);
+      } else {
+        InspectorState.isLockedVersion = false;
       }
 
       const ext = InspectorState.extraction;
@@ -603,8 +608,8 @@ function renderLineItems() {
             <input class="table-input font-mono text-right" type="number" step="any" value="${item.quantity || 0}"
                    onchange="updateLineItemField(${idx}, 'quantity', this.value)" />
           </td>
-          <td style="width:100px;" data-table-id="line_items" data-row="${rowNo}" data-column="unit_price">
-            <input class="table-input font-mono text-right" type="number" step="any" value="${item.unit_price || 0}"
+          <td style="width:112px; min-width:104px;" data-table-id="line_items" data-row="${rowNo}" data-column="unit_price">
+            <input class="table-input font-mono text-right" style="min-width:96px;" type="number" step="any" value="${item.unit_price || 0}"
                    onchange="updateLineItemField(${idx}, 'unit_price', this.value)" />
           </td>
           <td style="width:115px; font-weight:700;" class="font-mono text-right" data-table-id="line_items" data-row="${rowNo}" data-column="total_amount">
@@ -622,12 +627,24 @@ function renderLineItems() {
   if (countBadge) countBadge.textContent = `Hàng hóa & dịch vụ (${InspectorState.lineItems.length} mục)`;
 }
 
+const RULE_LABELS_VI = {
+  Kiem_Tra_Dinh_Dang_MST: 'Kiểm tra mã số thuế',
+  Kiem_Tra_Toan_Hoc_Hoa_Don: 'Kiểm tra phép tính tổng tiền',
+  RULE_MATH_001: 'Kiểm tra phép tính',
+  RULE_MST_001: 'Kiểm tra mã số thuế',
+  RULE_DUP_EXACT: 'Phát hiện hóa đơn trùng',
+  RULE_DUP_NEAR: 'Nghi ngờ trùng lặp',
+  DUPLICATE_CHECK: 'Kiểm tra trùng lặp',
+  RULE_NON_CASH_5M: 'Ngưỡng thanh toán không dùng tiền mặt',
+  RULE_VAT_RATE: 'Kiểm tra thuế suất GTGT',
+};
+
 function renderValidations() {
   const list = document.getElementById('validations-list');
   if (!list) return;
 
   if (InspectorState.validations.length === 0) {
-    list.innerHTML = `<div style="font-size:0.76rem; color:var(--color-success); font-weight:500;">Tất cả phép tính tổng tiền và mã số thuế đều hợp lệ.</div>`;
+    list.innerHTML = `<div style="font-size:0.76rem; color:var(--text-muted); font-weight:500;">Chưa có kết quả kiểm tra quy tắc.</div>`;
     return;
   }
 
@@ -636,7 +653,8 @@ function renderValidations() {
     const isPass = status === 'PASS' || v.severity === 'info';
     const isFail = status === 'FAIL';
     const color = isPass ? 'var(--color-success)' : (isFail ? 'var(--color-danger)' : 'var(--color-warning)');
-    const title = v.rule_name || 'Kiểm tra quy tắc';
+    const rawKey = v.rule_name || v.rule_id || '';
+    const title = RULE_LABELS_VI[rawKey] || RULE_LABELS_VI[v.rule_id] || rawKey || 'Kiểm tra quy tắc';
     return `
       <div style="font-size:0.76rem; margin-bottom:4px; color:${color}; display:flex; align-items:flex-start; gap:8px;">
         <span style="width:6px; height:6px; border-radius:50%; background:${color}; margin-top:6px; flex-shrink:0;"></span>
@@ -815,6 +833,10 @@ async function reviewDocument(action) {
     notifyInspector('Không thể phê duyệt chứng từ chưa có dữ liệu trích xuất.', 'warning');
     return;
   }
+  if (action === 'approve' && InspectorState.isLockedVersion) {
+    notifyInspector('Đang xem phiên bản lịch sử. Vui lòng quay về phiên bản hiện tại trước khi phê duyệt.', 'warning');
+    return;
+  }
   const wsId = InspectorState.workspaceId;
   const docId = InspectorState.documentId;
   const comment = await requestReviewComment(action);
@@ -824,7 +846,11 @@ async function reviewDocument(action) {
     const res = await fetch(`/api/v1/workspaces/${wsId}/documents/${docId}/review`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: action, comment: comment })
+      body: JSON.stringify({
+        action: action,
+        comment: comment,
+        expected_version: InspectorState.documentVersion
+      })
     });
     const json = await res.json();
 
@@ -839,6 +865,59 @@ async function reviewDocument(action) {
   } catch (err) {
     notifyInspector(`Lỗi kết nối: ${err.message}`, 'danger');
   }
+}
+
+function isCurrentDocXml() {
+  const extType = String((InspectorState.extraction && InspectorState.extraction.invoice_type) || '').toUpperCase();
+  const bcEl = document.getElementById('disp-inv-no-breadcrumb');
+  const docName = String((bcEl && bcEl.textContent) || '').toLowerCase();
+  return extType.includes('XML') || docName.endsWith('.xml');
+}
+
+function showPreviewPlaceholder(img, title, message, isError) {
+  if (img) img.style.display = 'none';
+  const viewport = document.getElementById('canvas-viewport');
+  if (!viewport) return;
+  let ph = document.getElementById('xml-preview-placeholder');
+  if (!ph) {
+    ph = document.createElement('div');
+    ph.id = 'xml-preview-placeholder';
+    ph.style.cssText = 'max-width:340px; padding:28px 24px; border-radius:16px; background:var(--bg-surface); border:1px solid var(--border-color); text-align:center; color:var(--text-secondary); font-size:0.84rem; line-height:1.6; box-shadow:var(--shadow-sm);';
+    viewport.appendChild(ph);
+  }
+  ph.innerHTML = '';
+  const heading = document.createElement('div');
+  heading.style.cssText = `font-weight:600; color:${isError ? 'var(--color-danger)' : 'var(--text-primary)'}; margin-bottom:6px;`;
+  heading.textContent = title;
+  const body = document.createElement('div');
+  body.textContent = message;
+  ph.appendChild(heading);
+  ph.appendChild(body);
+  ph.style.display = 'block';
+}
+
+function showXmlPreviewPlaceholder(img, httpStatus = 0) {
+  if (isCurrentDocXml()) {
+    showPreviewPlaceholder(
+      img,
+      'Hóa đơn điện tử XML TT78',
+      'Dữ liệu gốc đã được đọc trực tiếp từ tệp XML. Xem chi tiết và kiểm tra thuế ở cột bên phải.',
+      false
+    );
+    return;
+  }
+  showPreviewPlaceholder(
+    img,
+    'Không tải được bản xem trước',
+    httpStatus ? `Máy chủ trả về lỗi HTTP ${httpStatus} khi tạo ảnh xem trước chứng từ.` : 'Chưa thể hiển thị ảnh xem trước cho chứng từ này.',
+    true
+  );
+}
+
+function hideXmlPreviewPlaceholder(img) {
+  const ph = document.getElementById('xml-preview-placeholder');
+  if (ph) ph.style.display = 'none';
+  if (img) img.style.display = '';
 }
 
 // ── 4. CANVAS PREVIEW, MULTI-PAGE, ZOOM & ROTATION ──
@@ -856,10 +935,15 @@ async function loadDocumentPreview(pageOverride = null) {
     const url = `/api/v1/workspaces/${wsId}/documents/${docId}/preview?page=${targetPage}`;
     const res = await fetch(url);
     if (!res.ok) {
+      if (targetPage === 0) showXmlPreviewPlaceholder(img, res.status);
       return false;
     }
     const contentType = res.headers?.get('Content-Type');
-    if (contentType && !contentType.startsWith('image/')) return false;
+    if (contentType && !contentType.startsWith('image/')) {
+      if (targetPage === 0) showXmlPreviewPlaceholder(img, res.status);
+      return false;
+    }
+    hideXmlPreviewPlaceholder(img);
     const canUseBlob = img && typeof res.blob === 'function' && typeof URL.createObjectURL === 'function';
     const blob = canUseBlob ? await res.blob() : null;
     if (previewRequest !== InspectorState.previewRequest || docId !== InspectorState.previewDocumentId) return false;

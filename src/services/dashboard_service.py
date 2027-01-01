@@ -214,7 +214,7 @@ class DashboardService:
                     audit_counts[st] = int(r["cnt"])
 
             total_validations = sum(audit_counts.values())
-            pass_rate = round((audit_counts["PASS"] / total_validations * 100), 1) if total_validations > 0 else 100.0
+            pass_rate = round((audit_counts["PASS"] / total_validations * 100), 1) if total_validations > 0 else 0.0
 
             # 6. Average Handling Time / Processing Time (from jobs)
             duration_expr = (

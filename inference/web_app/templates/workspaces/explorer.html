@@ -851,15 +851,16 @@ async function loadDocuments() {
   const search = document.getElementById('search-input')?.value.trim() || '';
   const status = document.getElementById('status-filter')?.value || '';
 
-  let url = `/api/v1/workspaces/${WS_ID}/documents?limit=50`;
+  let url = `/api/v1/workspaces/${WS_ID}/documents?limit=200`;
   if (currentFolderId) {
     url += `&folder_id=${encodeURIComponent(currentFolderId)}`;
-  } else if (!currentFilterType && !search) {
-    // Finder model: "Tài liệu (Documents)" displays root files alongside subfolder chips
+  } else if (!currentFilterType && !search && !status) {
+    // Finder model: "Hóa đơn" displays root files alongside subfolder chips
     url += `&folder_id=__root__`;
   }
   if (currentFilterType) url += `&filter_type=${encodeURIComponent(currentFilterType)}`;
   if (search) url += `&search=${encodeURIComponent(search)}`;
+  if (status) url += `&status=${encodeURIComponent(status)}`;
 
   try {
     const res = await fetch(url);

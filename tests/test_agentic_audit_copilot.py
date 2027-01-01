@@ -330,6 +330,69 @@ def test_agentic_audit_empty_workspace_abstains_and_redacts_pii():
     assert "sk_live_secret_token_999" not in serialized
 
 
+def test_resolve_period_key_prefers_invoice_date_over_newer_unextracted_upload():
+    from src.rag.audit_agent import _resolve_period_key
+
+    ctx = _seed_audit_workspaces()
+    doc_unext = f"doc_unext_{uuid.uuid4().hex[:8]}"
+    with get_db_cursor(commit=True) as cur:
+        cur.execute(
+            "INSERT INTO documents (id, workspace_id, filename, file_path, file_size, mime_type, file_hash, doc_type, status, created_at) "
+            "VALUES (?, ?, 'newer_failed.jpg', '/tmp/n.jpg', 100, 'image/jpeg', ?, 'invoice_image', 'failed', '2026-12-31 23:59:59')",
+            (doc_unext, ctx["ws_a"], uuid.uuid4().hex),
+        )
+    resolved = _resolve_period_key(ctx["ws_a"], "Rà soát rủi ro thuế và điều kiện khóa kỳ", None)
+    assert resolved == "2026-11"
+
+
+def test_export_precheck_reports_real_validation_reason_not_hardcoded_math_mst():
+    from src.services.export_service import ExportService
+
+    ctx = _seed_audit_workspaces()
+    doc_dup = f"doc_dup_{uuid.uuid4().hex[:8]}"
+    ext_dup = f"ext_dup_{uuid.uuid4().hex[:8]}"
+    with get_db_cursor(commit=True) as cur:
+        cur.execute(
+            "INSERT INTO documents (id, workspace_id, filename, file_path, file_size, mime_type, file_hash, doc_type, status) "
+            "VALUES (?, ?, 'dup.xml', '/tmp/d.xml', 100, 'text/xml', ?, 'invoice_xml_hddt', 'approved')",
+            (doc_dup, ctx["ws_a"], uuid.uuid4().hex),
+        )
+        cur.execute(
+            "INSERT INTO extractions (id, document_id, version, is_current, invoice_type, invoice_number, invoice_date, "
+            "vendor_name, vendor_tax_id, net_amount, vat_amount, total_amount) "
+            "VALUES (?, ?, 1, 1, 'HOA_DON_XML', '0000013', '2026-11-13', 'CTY A', '0315556667', 6000000, 600000, 6600000)",
+            (ext_dup, doc_dup),
+        )
+        cur.execute(
+            "INSERT INTO validations (id, extraction_id, rule_id, rule_name, category, status, message) "
+            "VALUES (?, ?, 'DUPLICATE_CHECK', 'DUPLICATE_CHECK', 'Deterministic', 'FAIL', 'Phát hiện hóa đơn trùng số 0000013')",
+            (f"val_{uuid.uuid4().hex[:8]}", ext_dup),
+        )
+    res = ExportService.validate_and_precheck(ctx["ws_a"], document_ids=[doc_dup])
+    val_warns = [w for w in res["warnings"] if w["type"] == "VALIDATION_FAIL"]
+    assert len(val_warns) == 1
+    assert "trùng số 0000013" in val_warns[0]["message"]
+    assert "Toán học hoặc MST FAIL" not in val_warns[0]["message"]
+
+
+def test_audit_history_is_strictly_tenant_isolated():
+    from src.services.audit_service import AuditService
+
+    ctx = _seed_audit_workspaces()
+    doc_b = f"doc_audit_b_{uuid.uuid4().hex[:8]}"
+    with get_db_cursor(commit=True) as cur:
+        cur.execute(
+            "INSERT INTO documents (id, workspace_id, filename, file_path, file_size, mime_type, file_hash, doc_type, status) "
+            "VALUES (?, ?, 'b_secret.xml', '/tmp/b.xml', 100, 'text/xml', ?, 'invoice_xml_hddt', 'approved')",
+            (doc_b, ctx["ws_empty"], uuid.uuid4().hex),
+        )
+    AuditService.log_change(ctx["ws_empty"], ctx["chief_id"], "REVIEW_APPROVE", "document", doc_b, {"note": "WS_B_SECRET"})
+    client = app.test_client()
+    r = client.get(f"/api/v1/workspaces/{ctx['ws_a']}/documents/{doc_b}/audit", headers={"X-User-ID": ctx["chief_id"]})
+    assert r.status_code == 200
+    assert r.get_json()["data"] == []
+
+
 def test_agentic_audit_langgraph_adapter_branch(monkeypatch):
     ctx = _seed_audit_workspaces()
 

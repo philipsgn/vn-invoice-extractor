@@ -79,9 +79,11 @@ def _resolve_period_key(
     if m_month_only and m_year_only:
         return f"{m_year_only.group(1)}-{int(m_month_only.group(1)):02d}"
 
-    # Read latest invoice dates in workspace (read-only) to anchor bare month/audit prompts accurately.
+    # Prefer business invoice_date periods over unextracted created_at timestamps so a newer
+    # failed/unextracted upload never hijacks the audit period to an empty month.
     target_month = int(m_month_only.group(1)) if m_month_only else None
-    parsed_periods: List[str] = []
+    invoice_periods: List[str] = []
+    created_periods: List[str] = []
     with get_db_cursor(commit=False) as cur:
         cur.execute(
             """
@@ -91,7 +93,6 @@ def _resolve_period_key(
             WHERE d.workspace_id = ? AND d.deleted_at IS NULL
               AND COALESCE(d.doc_type, '') NOT IN ('bank_statement', 'docx_knowledge', 'pdf_knowledge')
             ORDER BY d.created_at DESC
-            LIMIT 100
             """,
             (workspace_id,),
         )
@@ -99,22 +100,24 @@ def _resolve_period_key(
             r = dict(row)
             dt = parse_business_date(r.get("invoice_date"))
             if dt is not None:
-                parsed_periods.append(f"{dt.year:04d}-{dt.month:02d}")
+                invoice_periods.append(f"{dt.year:04d}-{dt.month:02d}")
             else:
                 created = str(r.get("created_at") or "")
                 m_cr = re.match(r"^(\d{4})-(\d{2})", created)
                 if m_cr:
-                    parsed_periods.append(f"{m_cr.group(1)}-{m_cr.group(2)}")
+                    created_periods.append(f"{m_cr.group(1)}-{m_cr.group(2)}")
+
+    effective_periods = invoice_periods if invoice_periods else created_periods
 
     if target_month is not None:
         mm_suffix = f"-{target_month:02d}"
-        matching = sorted((p for p in parsed_periods if p.endswith(mm_suffix)), reverse=True)
+        matching = sorted((p for p in effective_periods if p.endswith(mm_suffix)), reverse=True)
         if matching:
             return matching[0]
         return f"{datetime.utcnow().year:04d}{mm_suffix}"
 
-    if parsed_periods:
-        return max(parsed_periods)
+    if effective_periods:
+        return max(effective_periods)
     return datetime.utcnow().strftime("%Y-%m")
 
 

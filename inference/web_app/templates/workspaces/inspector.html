@@ -263,11 +263,11 @@
 
     <!-- FLOATING CANVAS DOCK -->
     <div class="canvas-floating-dock">
-      <button class="dock-btn" onclick="prevDocPage()" title="Trang trước (J)">
+      <button class="dock-btn" onclick="prevDocPage()" title="Trang trước (K)">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
       </button>
       <span id="page-num-indicator" style="font-size:0.75rem; font-family:var(--font-mono); font-weight:600; min-width:36px; text-align:center; white-space:nowrap;">1 / 1</span>
-      <button class="dock-btn" onclick="nextDocPage()" title="Trang sau (K)">
+      <button class="dock-btn" onclick="nextDocPage()" title="Trang sau (J)">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
       </button>
       <span style="width:1px; height:14px; background:var(--border-color); margin:0 4px;"></span>
@@ -467,7 +467,7 @@
           <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
           <span>Kiểm tra thuế</span>
         </div>
-        <span class="badge badge-mint" id="advisory-framework-pill">Luật 48/2024 &amp; TT 69/2025</span>
+        <span class="badge badge-mint" id="advisory-framework-pill" style="max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="Luật 48/2024 &amp; TT 69/2025">Luật 48/2024 &amp; TT 69/2025</span>
       </div>
       <div class="bento-section-body" style="display:flex; flex-direction:column; gap:10px;">
         <div id="validations-list" style="display:flex; flex-direction:column; gap:6px;"></div>
@@ -482,17 +482,18 @@
           <svg class="chevron-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
           <span>Trạng thái &amp; lịch sử</span>
         </div>
-        <span class="badge">Phiên bản 1</span>
+        <span class="badge" id="disp-version-badge">Phiên bản 1</span>
       </div>
       <div class="bento-section-body" style="font-size:0.78rem; color:var(--text-secondary); display:flex; flex-direction:column; gap:6px;">
-        <div style="display:flex; justify-content:space-between;">
+        <div style="display:flex; justify-content:space-between; gap:8px;">
           <span>Phương thức xử lý:</span>
-          <span style="font-weight:600; color:var(--text-primary);">Trích xuất tự động &amp; Đối chiếu quy tắc thuế</span>
+          <span style="font-weight:600; color:var(--text-primary); text-align:right;">Tự động trích xuất &amp; kiểm tra thuế</span>
         </div>
-        <div style="display:flex; justify-content:space-between;">
+        <div style="display:flex; justify-content:space-between; gap:8px;">
           <span>Trạng thái hồ sơ:</span>
           <span id="disp-doc-status-text" style="font-weight:600; color:{% if document.status == 'failed' %}var(--color-danger){% else %}var(--primary-color){% endif %};">{% if document.status == 'failed' %}Trích xuất thất bại{% elif document.status == 'uploaded' %}Chờ trích xuất{% elif document.status == 'queued' %}Đang chờ xử lý{% elif document.status == 'processing' %}Đang xử lý{% elif document.status == 'approved' %}Đã phê duyệt{% elif document.status == 'exported' %}Đã xuất dữ liệu{% elif document.status == 'rejected' %}Đã từ chối{% else %}Chờ kiểm duyệt kế toán{% endif %}</span>
         </div>
+        <div class="audit-timeline" style="margin-top:6px; border-top:1px solid var(--border-subtle); padding-top:6px;"></div>
       </div>
     </div>
 
@@ -527,7 +528,7 @@
           </div>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-primary" id="btn-approve-coa-rule">
-              <span>Duyệt quy tắc NCC (Chief+)</span>
+              <span>Duyệt quy tắc NCC (Kế toán trưởng)</span>
             </button>
             <span id="coa-approve-feedback" style="font-size:0.74rem; color:var(--text-secondary);"></span>
           </div>
@@ -550,6 +551,18 @@
   </aside>
 
 </div>
+
+<dialog id="review-comment-dialog" aria-labelledby="review-comment-title" style="border:1px solid var(--border-color); border-radius:16px; padding:20px; width:min(420px, calc(100vw - 32px)); background:var(--bg-surface); color:var(--text-primary); box-shadow:var(--shadow-lg);">
+  <form method="dialog" id="review-comment-form" style="display:flex; flex-direction:column; gap:12px;">
+    <h2 id="review-comment-title" style="margin:0; font-size:1rem; font-weight:600;">Ghi chú soát xét</h2>
+    <label for="review-comment-input" style="font-size:0.78rem; color:var(--text-secondary);">Ghi chú (không bắt buộc)</label>
+    <textarea id="review-comment-input" rows="4" maxlength="1000" placeholder="Nhập ghi chú cho nhật ký soát xét" class="form-control" style="width:100%; resize:vertical; font-size:0.82rem; padding:10px;"></textarea>
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button type="submit" value="cancel" class="btn btn-sm">Hủy</button>
+      <button type="submit" value="submit" class="btn btn-sm btn-primary" id="review-comment-submit">Tiếp tục</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}
 
 {% block extra_js %}
@@ -598,6 +611,21 @@
       el.className = 'badge' + (kind === 'ok' ? ' badge-success' : kind === 'warn' ? ' badge-warning' : kind === 'err' ? ' badge-danger' : '');
     }
 
+    const COA_LABELS = {
+      ABSTAIN: 'Chưa đủ dữ liệu',
+      SUGGESTED: 'Gợi ý định khoản',
+      INSUFFICIENT_EVIDENCE: 'Chưa đủ bằng chứng',
+      NO_ACTIVE_POLICY: 'Chưa cấu hình',
+      NEEDS_EXTRACTION: 'Chờ trích xuất',
+      PASS: 'Đạt',
+      POLICY_WARN: 'Cần lưu ý',
+      POLICY_DISALLOWED: 'Vượt quy định',
+    };
+
+    function labelVi(code) {
+      return COA_LABELS[String(code || '')] || String(code || '--');
+    }
+
     async function loadCoaSuggestion() {
       const pill = document.getElementById('coa-status-pill');
       const reasonEl = document.getElementById('coa-reason-text');
@@ -606,13 +634,13 @@
         const json = await res.json();
         const sug = json && json.success && json.data ? json.data.suggestion : null;
         if (!sug) {
-          setPillStyle(pill, 'ABSTAIN', 'warn');
-          if (reasonEl) reasonEl.textContent = 'Chưa có đề xuất CoA';
+          setPillStyle(pill, labelVi('ABSTAIN'), 'warn');
+          if (reasonEl) reasonEl.textContent = 'Chưa có đề xuất định khoản';
           return;
         }
         const status = String(sug.status || 'ABSTAIN');
-        setPillStyle(pill, status, status === 'SUGGESTED' ? 'ok' : 'warn');
-        if (reasonEl) reasonEl.textContent = String(sug.reason_code || '--');
+        setPillStyle(pill, labelVi(status), status === 'SUGGESTED' ? 'ok' : 'warn');
+        if (reasonEl) reasonEl.textContent = labelVi(sug.reason_code || '--');
         if (sug.debit_account) document.getElementById('coa-debit-inp').value = String(sug.debit_account);
         if (sug.credit_account) document.getElementById('coa-credit-inp').value = String(sug.credit_account);
       } catch (e) {
@@ -633,7 +661,8 @@
         const d = json.data;
         const st = String(d.status || 'NO_ACTIVE_POLICY');
         const kind = st === 'PASS' || st === 'NO_ACTIVE_POLICY' ? 'ok' : st === 'POLICY_DISALLOWED' ? 'err' : 'warn';
-        setPillStyle(pill, st, kind);
+        setPillStyle(pill, labelVi(st), kind);
+        pill.title = st;
         if (!list) return;
         list.innerHTML = '';
         const violations = Array.isArray(d.violations) ? d.violations : [];

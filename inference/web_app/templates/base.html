@@ -136,15 +136,6 @@
             <span class="nav-item-text">Báo cáo</span>
           </div>
         </a>
-
-        <a href="/workspaces/{{ workspace.id }}/rag" class="sidebar-nav-item {% if active_page == 'rag' %}active{% endif %}">
-          <div class="sidebar-nav-left">
-            <span class="nav-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
-            </span>
-            <span class="nav-item-text">Trợ lý Thuế</span>
-          </div>
-        </a>
       </nav>
 
       <div class="sidebar-footer">
@@ -1027,6 +1018,55 @@
     }, 3200);
   }
 </script>
+
+{% if workspace and active_page != 'rag' %}
+<button type="button" id="copilot-fab" class="copilot-fab" aria-label="Mở Trợ lý Thuế" title="Trợ lý Thuế" aria-expanded="false" aria-controls="copilot-drawer">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+  </svg>
+</button>
+
+<section id="copilot-drawer" class="copilot-drawer" role="dialog" aria-label="Trợ lý Thuế" hidden>
+  <header class="copilot-head">
+    <div class="copilot-title-wrap">
+      <strong>Trợ lý Thuế</strong>
+      <div class="copilot-mode-pills" role="tablist" aria-label="Chế độ trợ lý">
+        <button type="button" class="copilot-mode-btn is-active" data-copilot-mode="chat" role="tab" aria-selected="true">Hỏi nhanh</button>
+        <button type="button" class="copilot-mode-btn" data-copilot-mode="audit" role="tab" aria-selected="false">Kiểm toán</button>
+      </div>
+    </div>
+    <div class="copilot-head-actions">
+      <a href="/workspaces/{{ workspace.id }}/rag" class="copilot-expand-link" title="Mở toàn màn hình">↗</a>
+      <button type="button" id="copilot-close-btn" class="copilot-icon-btn" aria-label="Đóng Trợ lý Thuế">×</button>
+    </div>
+  </header>
+
+  <div id="copilot-messages" class="copilot-messages">
+    <div class="copilot-empty">
+      <p>Hỏi nhanh số liệu hóa đơn, thuế GTGT hoặc rà soát rủi ro khóa kỳ.</p>
+      <div class="copilot-chips">
+        <button type="button" class="copilot-chip" data-copilot-prompt="Tổng chi phí các hóa đơn trong workspace là bao nhiêu?" data-copilot-chip-mode="chat">Tổng chi phí hóa đơn?</button>
+        <button type="button" class="copilot-chip" data-copilot-prompt="Rà soát rủi ro thuế và điều kiện khóa kỳ" data-copilot-chip-mode="audit">Rà soát rủi ro thuế</button>
+      </div>
+    </div>
+  </div>
+
+  <form id="copilot-form" class="copilot-form">
+    <input type="text" id="copilot-input" class="copilot-input" placeholder="Hỏi về hóa đơn, thuế, đối soát..." autocomplete="off" />
+    <button type="submit" id="copilot-send-btn" class="copilot-send-btn" aria-label="Gửi">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="22" y1="2" x2="11" y2="13"></line>
+        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+      </svg>
+    </button>
+  </form>
+</section>
+
+<script>
+  window.__COPILOT_WS_ID = {{ workspace.id | tojson }};
+</script>
+<script src="/static/js/copilot_widget.js"></script>
+{% endif %}
 
 <script src="/static/js/direct_upload.js"></script>
 <script src="/static/js/micro_3d.js"></script>

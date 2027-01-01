@@ -37,6 +37,7 @@ def list_documents(workspace_id):
     folder_id = request.args.get("folder_id")
     filter_type = request.args.get("filter_type")
     search_query = request.args.get("search")
+    status_filter = request.args.get("status")
     cursor = request.args.get("cursor")
     limit = int(request.args.get("limit", 25))
     include_deleted = request.args.get("include_deleted", "false").lower() == "true"
@@ -50,7 +51,8 @@ def list_documents(workspace_id):
             search_query=search_query,
             cursor=cursor,
             limit=limit,
-            include_deleted=include_deleted
+            include_deleted=include_deleted,
+            status_filter=status_filter,
         )
         return jsonify({"success": True, "data": data, "error": None})
     except WorkspaceError as we:
@@ -875,7 +877,7 @@ def get_document_audit(workspace_id, document_id):
     try:
         WorkspaceService.enforce_access(workspace_id, user_id, "viewer")
         from src.services.audit_service import AuditService
-        trail = AuditService.get_document_audit_trail(document_id)
+        trail = AuditService.get_document_audit_trail(document_id, workspace_id=workspace_id)
         for row in trail:
             if isinstance(row.get("change_diff_json"), str):
                 try:

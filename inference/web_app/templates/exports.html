@@ -200,21 +200,20 @@
       </div>
 
       <div style="overflow-x:auto;">
-        <table class="data-table" style="width:100%; border-collapse:collapse; font-size:0.8rem;">
+        <table class="data-table" style="width:100%; border-collapse:collapse; font-size:0.78rem;">
           <thead>
             <tr>
-              <th style="padding:11px 14px;">Thời gian</th>
-              <th style="padding:11px 14px;">Loại báo cáo</th>
-              <th style="padding:11px 14px;">Tên tệp tin</th>
-              <th style="padding:11px 14px; text-align:center;">Số HĐ</th>
-              <th style="padding:11px 14px;">Dung lượng</th>
-              <th style="padding:11px 14px;">Kiểm định</th>
-              <th style="padding:11px 14px; text-align:right;">Thao tác</th>
+              <th style="padding:10px 10px; white-space:nowrap;">Ngày xuất</th>
+              <th style="padding:10px 8px; white-space:nowrap;">Định dạng</th>
+              <th style="padding:10px 6px; text-align:center; white-space:nowrap;">SL</th>
+              <th style="padding:10px 8px; white-space:nowrap;">Kích thước</th>
+              <th style="padding:10px 8px; white-space:nowrap;">Trạng thái</th>
+              <th style="padding:10px 10px; text-align:right; white-space:nowrap;">Tải về</th>
             </tr>
           </thead>
           <tbody id="history-tbody">
             <tr>
-              <td colspan="7" style="text-align:center; padding:36px; color:var(--text-muted);">
+              <td colspan="6" style="text-align:center; padding:36px; color:var(--text-muted);">
                 Đang tải lịch sử xuất dữ liệu...
               </td>
             </tr>
@@ -249,6 +248,10 @@ function selectTemplate(type) {
 async function runPrecheck() {
   const scope = document.getElementById("scope-select").value;
   const statusParam = (scope === "approved_only") ? "approved" : "";
+  currentPrecheck = null;
+  document.getElementById("stat-total").innerText = "—";
+  document.getElementById("stat-approved").innerText = "—";
+  document.getElementById("stat-warn").innerText = "—";
 
   try {
     const url = `/api/v1/workspaces/${WORKSPACE_ID}/exports/precheck` + (statusParam ? `?status=${statusParam}` : "");
@@ -272,7 +275,7 @@ async function runPrecheck() {
       warnList.innerHTML = currentPrecheck.warnings.map(w => `
         <div style="display:flex; align-items:flex-start; gap:6px;">
           <span style="width:6px; height:6px; border-radius:50%; background:var(--color-warning); margin-top:5px; flex-shrink:0;"></span>
-          <span>${escapeExportHtml(w.message)}</span>
+          <span>${escapeExportHtml(String(w.message || "").replace(/\.{2,}$/g, "."))}</span>
         </div>
       `).join("");
     } else {
@@ -287,8 +290,15 @@ async function executeExport() {
   const selectedRadio = document.querySelector('input[name="batch_type"]:checked');
   const batchType = selectedRadio ? selectedRadio.value : "misa_sme_2024";
 
-  if (currentPrecheck && !currentPrecheck.can_export) {
-    showToast("Chỉ có thể xuất các hóa đơn đã được Kế toán trưởng hoặc Quản trị viên phê duyệt.", "danger");
+  if (!currentPrecheck || !Array.isArray(currentPrecheck.candidate_ids) || currentPrecheck.candidate_ids.length === 0) {
+    showToast("Chưa có hóa đơn hợp lệ để xuất. Hãy bấm \"Quét lại\" trước khi xuất.", "danger");
+    return;
+  }
+  if (!currentPrecheck.can_export) {
+    const firstWarn = (currentPrecheck.warnings && currentPrecheck.warnings[0] && currentPrecheck.warnings[0].message)
+      ? String(currentPrecheck.warnings[0].message).replace(/\.{2,}$/g, ".")
+      : "Lô còn hóa đơn chưa đủ điều kiện xuất dữ liệu.";
+    showToast(firstWarn, "danger");
     return;
   }
 
@@ -299,7 +309,7 @@ async function executeExport() {
   try {
     const payload = {
       batch_type: batchType,
-      document_ids: (currentPrecheck && currentPrecheck.candidate_ids) ? currentPrecheck.candidate_ids : null
+      document_ids: currentPrecheck.candidate_ids
     };
 
     const res = await fetch(`/api/v1/workspaces/${WORKSPACE_ID}/exports`, {
@@ -345,8 +355,8 @@ async function loadExportHistory() {
     if (items.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="7" style="text-align:center; padding:40px; color:var(--text-muted);">
-            Chưa có đợt xuất dữ liệu nào trong doanh nghiệp này.
+          <td colspan="6" style="text-align:center; padding:40px; color:var(--text-muted);">
+            Chưa có đợt xuất dữ liệu nào.
           </td>
         </tr>
       `;
@@ -358,30 +368,34 @@ async function loadExportHistory() {
       let badgeLabel = "MISA SME 2024";
       if (b.batch_type === "vat_report") {
         badgeClass = "badge-success";
-        badgeLabel = "Bảng kê Mua vào Nội bộ";
+        badgeLabel = "Bảng kê mua vào";
       } else if (b.batch_type === "raw_csv") {
         badgeClass = "badge-warning";
-        badgeLabel = "CSV Chi tiết";
+        badgeLabel = "CSV chi tiết";
       }
 
       const sizeKb = (b.file_size / 1024).toFixed(1) + " KB";
+      const createdShort = String(b.created_at || "").slice(0, 16);
 
       return `
         <tr class="table-row-hover">
-          <td class="font-mono" style="white-space:nowrap;">${escapeExportHtml(b.created_at)}</td>
+          <td class="font-mono" style="white-space:nowrap;" title="${escapeExportHtml(b.filename)}">${escapeExportHtml(createdShort)}</td>
           <td><span class="badge ${badgeClass}">${badgeLabel}</span></td>
-          <td style="font-weight:600;">${escapeExportHtml(b.filename)}</td>
           <td class="font-mono" style="text-align:center;">${Number(b.document_count || 0)}</td>
-          <td class="font-mono">${sizeKb}</td>
-          <td><span class="badge badge-success">Đã khóa sổ</span></td>
-          <td style="text-align:right;">
-            <a href="/api/v1/workspaces/${encodeURIComponent(WORKSPACE_ID)}/exports/${encodeURIComponent(b.id)}/download" class="btn btn-sm btn-primary">Tải về</a>
+          <td class="font-mono" style="white-space:nowrap;">${sizeKb}</td>
+          <td><span class="badge badge-success">Đã xuất</span></td>
+          <td style="text-align:right; white-space:nowrap;">
+            <a href="/api/v1/workspaces/${encodeURIComponent(WORKSPACE_ID)}/exports/${encodeURIComponent(b.id)}/download" class="btn btn-sm btn-primary" title="${escapeExportHtml(b.filename)}">Tải về</a>
           </td>
         </tr>
       `;
     }).join("");
   } catch (err) {
     console.error("Load history error:", err);
+    const tbody = document.getElementById("history-tbody");
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:32px; color:var(--color-danger);">Không thể tải lịch sử xuất dữ liệu. <button class="btn btn-sm" style="margin-left:8px;" onclick="loadExportHistory()">Thử lại</button></td></tr>`;
+    }
   }
 }
 
