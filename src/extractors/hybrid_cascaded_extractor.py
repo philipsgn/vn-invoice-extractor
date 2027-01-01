@@ -18,13 +18,19 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
 from src.extractors.vlm_challenger import (
     _discount_evidence_matches,
+    _fold,
+    _line_items_sum,
     _parse_money,
+    _receipt_date,
+    _receipt_text,
+    _valid_bbox,
     ground_fields_to_ocr_bboxes,
     validate_vn_mst,
     verify_vlm_output,
@@ -49,6 +55,117 @@ _MONETARY_GROUP_KEYS = (
     "vat_treatment",
     "total_amount",
 )
+
+_RECEIPT_ID = re.compile(
+    r"\b(?:so|ma)\s*(?:gd|giao dich|hd|hoa don|phieu|bill)\b\s*[:#-]?\s*([a-z0-9][a-z0-9./-]*)"
+)
+_RECEIPT_METADATA = re.compile(
+    r"^(?:hoa don|phieu|bien lai|receipt|tel|hotline|dc|dia chi|dt|dien thoai|so dt|"
+    r"so dien thoai|mst|ma so thue|ngay|gio|so|ma|thu ngan|nhan vien|may|quay|"
+    r"stt|sl|ten hang|san pham|don gia|tong|thanh toan|cam on|www|https?)\b"
+)
+_PRODUCT = re.compile(r"^\d{6,18}\s+(.+)$")
+_VND = r"\d+(?:[.,]\d+)*(?:\s*(?:vnd|vnđ|đ|₫))?"
+_ITEM_VALUES = re.compile(
+    rf"(?<!\S)(?P<qty>\d+(?:[.,]\d+)?)\s+(?:[^\W\d_]+\s+)?"
+    rf"(?P<price>{_VND})\s+(?P<total>{_VND})$", re.IGNORECASE
+)
+_AMOUNT_SUFFIX = r"([\d.,]+)\s*(?:vnd|d|₫)?$"
+_DISCOUNT = re.compile(
+    r"^(?:giam gia(?:\s*/\s*ck)?|ck|chiet khau)\b\s*[:=]?\s*[-−]?\s*" + _AMOUNT_SUFFIX
+)
+_TOTAL = re.compile(
+    r"^(?:tong cong|tong tien(?: thanh toan)?|thanh toan|phai tra|total)\s*[:=]?\s*" + _AMOUNT_SUFFIX
+)
+
+
+def _ocr_lines(tokens: List[Dict[str, Any]]) -> List[str]:
+    """Reassemble word boxes in reading order, or retain already segmented OCR lines."""
+    words = []
+    for token in tokens:
+        text = token.get("text") if isinstance(token, dict) else token
+        if text:
+            box = _valid_bbox(token.get("bbox")) if isinstance(token, dict) else None
+            words.append((str(text).strip(), box))
+    if not all(box for _, box in words) or len({box[1] for _, box in words}) < 2:
+        return [text for text, _ in words]
+    rows = []
+    anchor = None
+    for text, box in sorted(words, key=lambda word: word[1][1] + word[1][3]):
+        center = (box[1] + box[3]) / 2
+        if anchor is None or center - anchor > (box[3] - box[1]) / 2:
+            rows.append([])
+            anchor = center
+        rows[-1].append((box[0], text))
+    return [" ".join(text for _, text in sorted(row)) for row in rows]
+
+
+def parse_vn_thermal_receipt_lines(ocr_lines: List[str]) -> Dict[str, Any]:
+    """Read printed receipt evidence only. Discounts belong to the preceding product."""
+    lines = [
+        " ".join(unicodedata.normalize("NFC", line).split())
+        for line in ocr_lines if line and line.strip()
+    ]
+    items: List[Dict[str, Any]] = []
+    seller = date = receipt_id = total = None
+    for index, line in enumerate(lines):
+        folded = _fold(line)
+        transaction = _RECEIPT_ID.search(folded)
+        if transaction and any(c.isdigit() for c in transaction[1]):
+            receipt_id = line[transaction.start(1):transaction.end(1)]
+        if not date:
+            date = _receipt_date(line)
+        amount = _TOTAL.fullmatch(folded)
+        if amount:
+            total = _parse_money(amount[1])
+            continue
+        discount = _DISCOUNT.fullmatch(folded)
+        if discount:
+            if items and total is None:
+                items[-1]["discount"] = _parse_money(discount[1])
+            continue
+
+        if transaction or _RECEIPT_METADATA.match(folded.lstrip("*-= ")) or total is not None:
+            continue
+        product = _PRODUCT.match(line)
+        values = None
+        if product and index + 1 < len(lines):
+            values = _ITEM_VALUES.fullmatch(lines[index + 1])
+        if values:
+            description = product[1]
+        else:
+            # Some POS printers keep the name and all three numeric columns on one row.
+            row = product[1] if product else line
+            values = _ITEM_VALUES.search(row)
+            description = row[:values.start()].strip() if values else ""
+        if values and description and any(c.isalpha() for c in description):
+            qty, price, net = (_parse_money(values[key]) for key in ("qty", "price", "total"))
+            if qty and price is not None and net is not None:
+                items.append({
+                    "description": description, "quantity": qty, "unit_price": price,
+                    "discount": None, "total": net,
+                })
+            continue
+        if (
+            index < 8 and not seller and not items and not product
+            and re.search(r"[a-z]{2}", folded) and not re.match(r"^\d+\s", folded)
+        ):
+            seller = line
+
+    # Only convert gross rows to net when both the row arithmetic and the bill agree.
+    if total is not None and items:
+        net_totals = [
+            item["total"] - item["discount"]
+            if item["discount"] and item["quantity"] * item["unit_price"] == item["total"]
+            else item["total"] for item in items
+        ]
+        if math.fsum(net_totals) == total:
+            for item, net in zip(items, net_totals):
+                item["total"] = net
+    return {
+        "seller_name": seller, "invoice_date": date, "receipt_id": receipt_id,
+        "total_amount": total, "line_items": items,
+    }
 
 
 def _extract_upstream_blocking_flags(tier1_result: Dict[str, Any]) -> List[str]:
@@ -115,7 +232,7 @@ def _canonicalize_tier1_fields(tier1_result: Dict[str, Any]) -> Dict[str, Any]:
         out["seller_tax_id"] = out["vendor_tax_id"]
     if out.get("subtotal") is None and out.get("net_amount") is not None:
         out["subtotal"] = out["net_amount"]
-    if not out.get("seller_name") and out.get("vendor_name"):
+    if not _receipt_text(out.get("seller_name")) and _receipt_text(out.get("vendor_name")):
         out["seller_name"] = out["vendor_name"]
     if not out.get("invoice_symbol") and out.get("invoice_series"):
         out["invoice_symbol"] = out["invoice_series"]
@@ -127,13 +244,40 @@ def _is_valid_pos_amount(val: Any) -> bool:
     return parsed is not None and math.isfinite(parsed) and parsed > 0
 
 
+def _fill_thermal_fields(fields: Dict[str, Any], tokens: List[Dict[str, Any]], is_b2b: bool) -> List[str]:
+    """Fill only gaps in the canonical copy, never mutate the upstream extraction."""
+    if not tokens:
+        return []
+    parsed = parse_vn_thermal_receipt_lines(_ocr_lines(tokens))
+    # Ordinary invoices also have a date and a total. Require a POS signal before
+    # treating an arbitrary header as a store name.
+    if not (parsed["line_items"] or parsed["receipt_id"] or (not is_b2b and parsed["total_amount"])):
+        return []
+    present = {
+        "seller_name": _receipt_text(fields.get("seller_name")),
+        "invoice_date": _receipt_date(fields.get("invoice_date")),
+        "receipt_id": _receipt_text(fields.get("receipt_id")),
+        "total_amount": _is_valid_pos_amount(fields.get("total_amount")),
+        "line_items": fields.get("line_items"),
+    }
+    filled = []
+    for key, value in parsed.items():
+        if value and not present[key]:
+            fields[key] = value
+            filled.append(key)
+    return filled
+
+
 def should_trigger_tier2(
     tier1_result: Dict[str, Any],
     *,
     is_b2b: bool = True,
     math_tolerance: float = 1000.0,
+    require_complete: bool = False,
 ) -> Tuple[bool, List[str]]:
-    """Return `(should_trigger, reason_codes)` deciding whether to escalate to Tier 2 VLM."""
+    """Route invoice/receipt fields. Use require_complete for live B2B data
+    to distinguish sparse extractions from legacy accounting-only snapshots.
+    """
     reasons: List[str] = []
     fields = _canonicalize_tier1_fields(tier1_result)
     for opt in _extract_upstream_blocking_flags(tier1_result):
@@ -143,6 +287,22 @@ def should_trigger_tier2(
     sub = _parse_money(fields.get("subtotal"))
     vat = _parse_money(fields.get("vat_amount"))
     vat_treatment = str(fields.get("vat_treatment") or "").upper()
+    items = fields.get("line_items")
+    # Older B2B benchmark snapshots contain only accounting columns, with no
+    # seller/date schema. The live cascade always requests complete documents.
+    accounting_snapshot = (
+        is_b2b and sub is not None and vat is not None and not items
+        and not {"seller_name", "vendor_name", "invoice_date", "receipt_id", "invoice_type"} & fields.keys()
+    )
+    if require_complete or not accounting_snapshot:
+        if not _receipt_text(fields.get("seller_name")):
+            reasons.append("MISSING_SELLER_NAME")
+        if not _receipt_date(fields.get("invoice_date")):
+            reasons.append("MISSING_INVOICE_DATE")
+        if not items:
+            reasons.append("MISSING_LINE_ITEMS")
+    if items and (tot is None or _line_items_sum(items) != tot):
+        reasons.append("LINE_ITEMS_SUM_MISMATCH")
 
     if tot is None or not math.isfinite(tot) or tot <= 0:
         reasons.append("MISSING_OR_INVALID_TOTAL")
@@ -262,9 +422,16 @@ def merge_tier1_and_tier2(
                 conflict_fields.append("seller_tax_id")
 
         # 3. Fill missing non-monetary header fields safely (clearing any stale bbox)
-        for hk in ("invoice_number", "invoice_symbol", "invoice_date", "seller_name", "buyer_name", "buyer_tax_id"):
+        for hk in (
+            "invoice_number", "receipt_id", "invoice_symbol", "invoice_date",
+            "seller_name", "buyer_name", "buyer_tax_id",
+        ):
             t1_val = str(t1_fields.get(hk) or "").strip()
             t2_val = str(t2_fields.get(hk) or "").strip()
+            if hk == "invoice_date":
+                t1_val, t2_val = _receipt_date(t1_val), _receipt_date(t2_val)
+            elif hk in ("seller_name", "receipt_id"):
+                t1_val, t2_val = _receipt_text(t1_val), _receipt_text(t2_val)
             if not t1_val and t2_val:
                 merged_fields[hk] = t2_fields[hk]
                 field_sources[hk] = "tier2_vlm"
@@ -326,7 +493,33 @@ class HybridCascadedExtractor(BaseExtractor):
 
     def extract(self, image: Image.Image, ocr_tokens: List[Dict[str, Any]]) -> Dict[str, Any]:
         t1_out = self.tier1_extractor.extract(image, ocr_tokens)
+        # Route on original evidence. A heuristic fill must never suppress an escalation.
+        should_call, reasons = should_trigger_tier2(
+            t1_out, is_b2b=self.is_b2b, math_tolerance=self.math_tolerance, require_complete=True
+        )
         canon_t1 = _canonicalize_tier1_fields(t1_out)
+        filled = _fill_thermal_fields(canon_t1, ocr_tokens, self.is_b2b)
+        boxes = dict(t1_out.get("grounding_bboxes") or t1_out.get("entities_bbox") or {})
+        for key in filled:
+            boxes.pop(key, None)
+        sources = {key: "thermal_ocr" if key in filled else "tier1" for key in canon_t1}
+        tier2_error = None
+        if should_call and self.tier2_extractor is not None:
+            try:
+                t2_out = self.tier2_extractor.extract(image, ocr_tokens)
+            except Exception as exc:
+                tier2_error = f"{type(exc).__name__}: {str(exc)[:180]}"
+            else:
+                merged = merge_tier1_and_tier2(
+                    {**t1_out, "fields": canon_t1, "grounding_bboxes": boxes, "entities_bbox": {}},
+                    t2_out, ocr_tokens, trigger_reasons=reasons,
+                    is_b2b=self.is_b2b, math_tolerance=self.math_tolerance,
+                )
+                for key in filled:
+                    if merged["field_sources"][key] == "tier1":
+                        merged["field_sources"][key] = "thermal_ocr"
+                return merged
+
         upstream_flags = _extract_upstream_blocking_flags(t1_out)
         t1_check = dict(canon_t1)
         t1_check["_parse_ok"] = True
@@ -334,43 +527,17 @@ class HybridCascadedExtractor(BaseExtractor):
             verify_vlm_output(t1_check, math_tolerance=self.math_tolerance, is_b2b=self.is_b2b),
             upstream_flags,
         )
-        should_call, reasons = should_trigger_tier2(
-            t1_out, is_b2b=self.is_b2b, math_tolerance=self.math_tolerance
-        )
-        if not should_call or self.tier2_extractor is None:
-            return {
-                "engine": "hybrid_tier1_only",
-                "tier2_triggered": False,
-                "trigger_reasons": reasons,
-                "fields": canon_t1,
-                "grounding_bboxes": dict(t1_out.get("grounding_bboxes") or t1_out.get("entities_bbox") or {}),
-                "field_sources": {k: "tier1" for k in canon_t1.keys()},
-                "tier_conflict_fields": [],
-                "final_verification": t1_verif,
-                "requires_human_review": True,
-            }
-
-        try:
-            t2_out = self.tier2_extractor.extract(image, ocr_tokens)
-        except Exception as exc:
-            return {
-                "engine": "hybrid_tier1_fallback_t2_error",
-                "tier2_triggered": True,
-                "trigger_reasons": reasons,
-                "tier2_error": f"{type(exc).__name__}: {str(exc)[:180]}",
-                "fields": canon_t1,
-                "grounding_bboxes": dict(t1_out.get("grounding_bboxes") or t1_out.get("entities_bbox") or {}),
-                "field_sources": {k: "tier1" for k in canon_t1.keys()},
-                "tier_conflict_fields": [],
-                "final_verification": t1_verif,
-                "requires_human_review": True,
-            }
-
-        return merge_tier1_and_tier2(
-            t1_out,
-            t2_out,
-            ocr_tokens,
-            trigger_reasons=reasons,
-            is_b2b=self.is_b2b,
-            math_tolerance=self.math_tolerance,
-        )
+        result = {
+            "engine": "hybrid_tier1_fallback_t2_error" if tier2_error else "hybrid_tier1_only",
+            "tier2_triggered": tier2_error is not None,
+            "trigger_reasons": reasons,
+            "fields": canon_t1,
+            "grounding_bboxes": boxes,
+            "field_sources": sources,
+            "tier_conflict_fields": [],
+            "final_verification": t1_verif,
+            "requires_human_review": True,
+        }
+        if tier2_error:
+            result["tier2_error"] = tier2_error
+        return result

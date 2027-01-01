@@ -1,0 +1,16 @@
+{
+  "id": "phanphat/vnextract-phase2-2-qlora-7b-t4",
+  "title": "VNExtract Phase2 2 Qlora 7B T4",
+  "code_file": "train_qlora_qwen25vl_7b_multidomain.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": [
+    "phanphat/vnextract-multidomain-v2-dev",
+    "phanphat/vnextract-multidomain-v2-train"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

@@ -1,0 +1,13 @@
+{
+  "id": "phanphat/vnextract-phase2-2-multidomain-t4",
+  "title": "VNExtract Phase2 2 Multidomain T4",
+  "code_file": "benchmark_phase2_2_multidomain_receipts.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": true,
+  "dataset_sources": ["phanphat/vnextract-multidomain-v2-dev"],
+  "competition_sources": [],
+  "kernel_sources": []
+}

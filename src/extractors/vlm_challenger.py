@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from PIL import Image
 
 from src.models.base_extractor import BaseExtractor
+from src.utils.invoice_dates import normalize_invoice_date
 
 SUPPORTED_VLM_MODELS = (
     "Qwen/Qwen2.5-VL-3B-Instruct",
@@ -79,6 +80,17 @@ VN_INVOICE_VLM_PROMPT = (
     '  "line_items": [{"description": "...", "unit": "...", "quantity": 1, "unit_price": 0, "vat_rate": "...", "line_tax": 0, "total": 0}]\n'
     "}\n"
     "Lưu ý: Phân biệt rõ KCT (không chịu thuế) với 0%. Chỉ ghi discount_amount > 0 khi có dòng chữ giảm trừ thật sự trên ảnh và trích lại vào discount_evidence. Không tự bịa số không nhìn thấy trên ảnh."
+)
+
+VN_RECEIPT_FULL_PROMPT = (
+    "Đọc hóa đơn hoặc biên lai Việt Nam. Chỉ trả về một đối tượng JSON theo mẫu:\n"
+    '{"seller_name": null, "invoice_date": null, "invoice_number": null, '
+    '"receipt_id": null, "total_amount": null, "line_items": ['
+    '{"description": null, "quantity": null, "unit_price": null, "discount": null, "total": null}]}\n'
+    "Ghi ngày YYYY-MM-DD, giữ số 0 đầu của số hóa đơn và mã giao dịch (Số GD). "
+    "Gộp tên và giá ở hai dòng của cùng mặt hàng. Ghi tiền VND, giảm giá từng dòng "
+    "và thành tiền như in trên phiếu. Không suy đoán, dùng null cho trường thiếu "
+    "và [] nếu không thấy mặt hàng."
 )
 
 DEFAULT_MIN_PIXELS = 3136
@@ -734,9 +746,54 @@ def _extract_json_object(raw_text: str) -> Dict[str, Any]:
     return {}
 
 
-def parse_vlm_json_response(raw_text: str) -> Dict[str, Any]:
+def _receipt_date(value: Any) -> Optional[str]:
+    """Extract a calendar date independently of the time printed beside it."""
+    match = re.search(r"\b(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{4})\b", str(value or ""))
+    if not match:
+        return None
+    normalized = normalize_invoice_date(match.group().replace(".", "/"))
+    try:
+        return datetime.fromisoformat(normalized).date().isoformat()
+    except ValueError:
+        return None
+
+
+def _receipt_text(value: Any) -> Optional[str]:
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return None
+    text = str(value).strip()
+    return None if text.lower() in ("", "null", "none", "n/a", "unknown") else text
+
+
+def _parse_receipt_fields(obj: Dict[str, Any]) -> Dict[str, Any]:
+    items = obj.get("line_items")
+    return {
+        "_parse_ok": bool(obj),
+        "seller_name": _receipt_text(obj.get("seller_name")) or _receipt_text(obj.get("vendor_name")),
+        "invoice_date": _receipt_date(obj.get("invoice_date")),
+        "invoice_number": _receipt_text(obj.get("invoice_number")),
+        "receipt_id": _receipt_text(obj.get("receipt_id")),
+        "total_amount": _parse_money(obj.get("total_amount")),
+        "line_items": [
+            {
+                "description": _receipt_text(item.get("description") or item.get("name")),
+                "quantity": _parse_money(item.get("quantity")),
+                "unit_price": _parse_money(item.get("unit_price")),
+                "discount": _parse_money(item.get("discount")),
+                "total": _parse_money(item.get("total", item.get("total_amount"))),
+            }
+            for item in items if isinstance(item, dict)
+        ] if isinstance(items, list) else [],
+    }
+
+
+def parse_vlm_json_response(raw_text: str, *, prompt_mode: str = "invoice") -> Dict[str, Any]:
     """Parse and normalize a raw VLM JSON string into canonical VNExtract fields."""
     obj = _extract_json_object(raw_text)
+    if prompt_mode == "receipt_full":
+        return _parse_receipt_fields(obj)
+    if prompt_mode != "invoice":
+        raise ValueError(f"Unsupported prompt_mode: {prompt_mode!r}")
     if not obj:
         return {"_parse_ok": False, "line_items": []}
 
@@ -788,6 +845,21 @@ def parse_vlm_json_response(raw_text: str) -> Dict[str, Any]:
         "total_amount": _parse_money(obj.get("total_amount")),
         "line_items": norm_items,
     }
+
+
+def _line_items_sum(items: Any) -> Optional[float]:
+    """Abstain if even one printed amount is missing or malformed."""
+    if not isinstance(items, (list, tuple)) or not items:
+        return None
+    amounts = []
+    for item in items:
+        if not isinstance(item, dict):
+            return None
+        amount = _parse_money(item.get("total", item.get("total_amount")))
+        if amount is None:
+            return None
+        amounts.append(amount)
+    return math.fsum(amounts)
 
 
 def verify_vlm_output(
@@ -879,14 +951,13 @@ def verify_vlm_output(
 
     # 4. Adjustment-aware line-item sum consistency check
     items = parsed.get("line_items") or []
-    item_totals = [it["total"] for it in items if isinstance(it, dict) and isinstance(it.get("total"), (int, float))]
-    if items and len(item_totals) == len(items):
-        items_sum = sum(item_totals)
-        sub_ok = sub is not None and abs(items_sum - sub) <= math_tolerance
-        tot_ok = tot is not None and abs(items_sum - tot) <= math_tolerance
-        disc_sub_ok = disc > 0 and disc_ev and sub is not None and abs((items_sum - disc) - sub) <= math_tolerance
-        disc_tot_ok = disc > 0 and disc_ev and tot is not None and abs((items_sum - disc) - tot) <= math_tolerance
-        if not (sub_ok or tot_ok or disc_sub_ok or disc_tot_ok):
+    if items:
+        items_sum = _line_items_sum(items)
+        targets = (_parse_money(sub), _parse_money(tot))
+        if items_sum is None or not any(
+            abs(items_sum - adjustment - target) <= math_tolerance
+            for target in targets if target is not None for adjustment in (0, disc)
+        ):
             warnings.append("LINE_ITEMS_SUM_MISMATCH")
 
     blocking_warnings = {
@@ -990,7 +1061,7 @@ def ground_fields_to_ocr_bboxes(
     if parsed.get("invoice_date"):
         target_date = str(parsed["invoice_date"]).strip()
         for txt, bb in valid_tokens:
-            if _normalize_date(txt) == target_date:
+            if _normalize_date(txt) == target_date or ("-" in target_date and _receipt_date(txt) == target_date):
                 grounded["invoice_date"] = bb
                 break
 
@@ -1020,6 +1091,7 @@ class VLMChallengerExtractor(BaseExtractor):
         load_in_4bit: bool = False,
         compact_mode: bool = False,
         device_map: Optional[Any] = None,
+        prompt_mode: str = "invoice",
     ):
         super().__init__(model_name=model_name, device=device)
         build_qwen_image_size(max_pixels, min_pixels)
@@ -1030,6 +1102,9 @@ class VLMChallengerExtractor(BaseExtractor):
         self.revision = revision
         self.load_in_4bit = bool(load_in_4bit)
         self.compact_mode = bool(compact_mode)
+        if prompt_mode not in ("invoice", "receipt_full") or (compact_mode and prompt_mode != "invoice"):
+            raise ValueError("Use either compact_mode=True or prompt_mode='receipt_full' for receipts")
+        self.prompt_mode = prompt_mode
         self.device_map = device_map
         self._loaded_in_4bit: bool = False
         self._quant_type: Optional[str] = None
@@ -1308,8 +1383,10 @@ class VLMChallengerExtractor(BaseExtractor):
     def extract(self, image: Image.Image, ocr_tokens: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Run VLM extraction, fail-closed deterministic verification, and OCR BBox grounding."""
         prompt = VN_INVOICE_COMPACT_HEADER_PROMPT if self.compact_mode else VN_INVOICE_VLM_PROMPT
+        if self.prompt_mode == "receipt_full":
+            prompt = VN_RECEIPT_FULL_PROMPT
         raw_text = self._run_model(image, prompt)
-        parsed = parse_vlm_json_response(raw_text)
+        parsed = parse_vlm_json_response(raw_text, prompt_mode=self.prompt_mode)
         verification = verify_vlm_output(parsed)
         grounding_bboxes = ground_fields_to_ocr_bboxes(parsed, ocr_tokens)
         return {
