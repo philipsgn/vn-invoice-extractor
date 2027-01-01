@@ -348,17 +348,15 @@
         <!-- Role-Scoped Invite Links (Phase 3 / M07) -->
         <div id="invite-links-section" style="padding-top:14px; border-top:1px solid var(--border-subtle);">
           <div style="font-size:0.74rem; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px; letter-spacing:0.4px;">
-            Liên kết mời theo vai trò (Chief / Admin)
+            Liên kết mời cộng tác
           </div>
           <div style="font-size:0.73rem; color:var(--text-muted); margin-bottom:10px;">
-            Giới hạn lượt dùng, thời hạn và có thể thu hồi bất cứ lúc nào. Không cấp quyền Admin qua liên kết.
+            Giới hạn lượt dùng, thời hạn và có thể thu hồi bất cứ lúc nào.
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
             <select id="invite-link-role" class="form-control" style="height:32px; font-size:0.76rem; flex:1; min-width:120px;">
-              <option value="accountant" selected>Kế toán viên</option>
-              <option value="viewer">Người xem</option>
-              <option value="auditor">Kiểm toán nội bộ</option>
-              <option value="chief">Kế toán trưởng</option>
+              <option value="chief" selected>Kế toán</option>
+              <option value="viewer">Chỉ xem</option>
             </select>
             <input type="number" id="invite-link-max-uses" class="form-control" min="1" max="500" value="10" style="width:76px; height:32px; font-size:0.76rem;" title="Số lượt dùng tối đa" />
             <input type="number" id="invite-link-hours" class="form-control" min="1" max="720" value="72" style="width:76px; height:32px; font-size:0.76rem;" title="Hiệu lực (giờ)" />
@@ -820,13 +818,18 @@
           const sel = document.createElement('select');
           sel.className = 'form-control';
           sel.style.cssText = 'font-size:0.74rem; padding:2px 6px; height:28px;';
-          [
-            ['admin', 'Quản trị viên', m.role === 'admin' || m.role === 'director'],
-            ['chief', 'Kế toán trưởng', m.role === 'chief'],
-            ['auditor', 'Kiểm toán viên', m.role === 'auditor'],
-            ['accountant', 'Kế toán viên', m.role === 'accountant'],
-            ['viewer', 'Người xem', m.role === 'viewer'],
-          ].forEach(([val, lbl, isSel]) => {
+          const roleOpts = [
+            ['chief', 'Kế toán', m.role === 'chief'],
+            ['viewer', 'Chỉ xem', m.role === 'viewer'],
+          ];
+          if (m.role === 'admin' || m.role === 'director') {
+            roleOpts.unshift(['admin', 'Quản trị', true]);
+          } else if (m.role === 'auditor') {
+            roleOpts.push(['auditor', 'Kiểm toán viên', true]);
+          } else if (m.role === 'accountant') {
+            roleOpts.push(['accountant', 'Kế toán viên', true]);
+          }
+          roleOpts.forEach(([val, lbl, isSel]) => {
             const opt = document.createElement('option');
             opt.value = val;
             opt.textContent = lbl;

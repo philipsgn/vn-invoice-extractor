@@ -433,3 +433,22 @@ def test_copilot_aggregate_routing_and_vi_labels_polish():
 
     qs_html = (PROJECT_ROOT / "inference/web_app/templates/quick_scan.html").read_text(encoding="utf-8")
     assert ".qs-nav a:not(.qs-btn)" in qs_html
+
+
+def test_accountant_minimal_ui_collapses_governance_and_simplifies_roles():
+    dash_html = (PROJECT_ROOT / "inference/web_app/templates/dashboard_workspace.html").read_text(encoding="utf-8")
+    assert 'id="p2-governance-details"' in dash_html
+    assert 'id="p2-governance-grid"' in dash_html
+    assert "Tùy chọn nâng cao: Chốt kỳ" in dash_html
+    assert "Yêu cầu Chief" not in dash_html
+    assert "Chief+" not in dash_html
+    assert "(Kế toán trưởng)" not in dash_html
+
+    insp_html = (PROJECT_ROOT / "inference/web_app/templates/workspaces/inspector.html").read_text(encoding="utf-8")
+    assert "(Kế toán trưởng)" not in insp_html
+    assert "Chief+" not in insp_html
+
+    base_html = (PROJECT_ROOT / "inference/web_app/templates/base.html").read_text(encoding="utf-8")
+    assert 'id="invite-link-role"' in base_html
+    assert '<option value="chief" selected>Kế toán</option>' in base_html
+    assert '<option value="viewer">Chỉ xem</option>' in base_html

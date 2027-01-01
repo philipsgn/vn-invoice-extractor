@@ -528,7 +528,7 @@
           </div>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-primary" id="btn-approve-coa-rule">
-              <span>Duyệt quy tắc NCC (Kế toán trưởng)</span>
+              <span>Lưu quy tắc định khoản</span>
             </button>
             <span id="coa-approve-feedback" style="font-size:0.74rem; color:var(--text-secondary);"></span>
           </div>
@@ -723,7 +723,7 @@
           } else {
             if (feedback) {
               feedback.style.color = 'var(--color-danger)';
-              feedback.textContent = (json && json.error && json.error.message) || 'Không đủ quyền duyệt (yêu cầu Chief+).';
+              feedback.textContent = (json && json.error && json.error.message) || 'Không đủ quyền lưu quy tắc định khoản.';
             }
           }
         } catch (err) {
