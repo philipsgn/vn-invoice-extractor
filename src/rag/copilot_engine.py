@@ -38,6 +38,22 @@ def _sanitize_citation(citation: Any) -> Any:
     return redact_payload(citation)
 
 
+_RECONCILE_STATUS_VI = {
+    ": unmatched": ": Chưa đối soát",
+    ": matched": ": Đã khớp sao kê",
+    ": manual_matched": ": Khớp thủ công",
+    ": suggested": ": Gợi ý khớp",
+    ": ignored": ": Bỏ qua",
+}
+
+
+def _format_chunk_content_vi(text: str) -> str:
+    formatted = str(text or "")
+    for raw_tok, vi_label in _RECONCILE_STATUS_VI.items():
+        formatted = formatted.replace(raw_tok, vi_label)
+    return formatted
+
+
 def _sanitize_rag_output(answer_text: str, citations: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, Any]]]:
     safe_answer = redact_sensitive_text(answer_text or "")
     safe_citations = [_sanitize_citation(c) for c in (citations or [])]
@@ -250,6 +266,17 @@ class CopilotEngine:
             if not hits:
                 answer_text = "Không tìm thấy thông tin trong kho tài liệu của workspace."
             else:
+                deduped_hits = []
+                seen_hit_keys = set()
+                for h in hits:
+                    norm_content = " ".join(_format_chunk_content_vi(redact_sensitive_text(h.get("content") or "")).split()).lower()
+                    hit_key = (str(h.get("document_id") or ""), norm_content)
+                    if hit_key in seen_hit_keys:
+                        continue
+                    seen_hit_keys.add(hit_key)
+                    deduped_hits.append(h)
+                hits = deduped_hits
+
                 llm = self._get_llm()
                 if llm is not None and _LLM_SEMAPHORE.acquire(blocking=False):
                     try:
@@ -258,7 +285,7 @@ class CopilotEngine:
                         prompt_system = "Bạn là trợ lý kế toán chuyên nghiệp. Chỉ trả lời dựa trên ngữ cảnh được cung cấp. Nếu không có thông tin, hãy trả lời 'không tìm thấy trong kho'."
                         prompt_full = f"<|im_start|>system\n{prompt_system}<|im_end|>\n<|im_start|>user\nNgữ cảnh:\n{context_passages}\n\nCâu hỏi: {user_prompt}<|im_end|>\n<|im_start|>assistant\n"
                         resp = llm(prompt_full, max_tokens=512, stop=["<|im_end|>"], temperature=0.2)
-                        answer_text = redact_sensitive_text(resp["choices"][0]["text"].strip())
+                        answer_text = _format_chunk_content_vi(redact_sensitive_text(resp["choices"][0]["text"].strip()))
                     finally:
                         _LLM_SEMAPHORE.release()
                 else:
@@ -268,7 +295,7 @@ class CopilotEngine:
                         safe_inv_no = redact_sensitive_text(str(h["metadata"].get("invoice_number", "Chứng từ")))
                         safe_title = redact_sensitive_text(str(h.get("title") or ""))
                         page = h["metadata"].get("page", 1)
-                        safe_content = redact_sensitive_text(h.get("content") or "")
+                        safe_content = _format_chunk_content_vi(redact_sensitive_text(h.get("content") or ""))
                         formatted_hits.append(f"- **[p.{page} · Hóa đơn #{safe_inv_no}] {safe_title}**:\n  {safe_content}")
                     answer_text = (
                         f"Dựa trên các tài liệu tìm thấy trong kho:\n\n"
@@ -285,7 +312,7 @@ class CopilotEngine:
                         "page": page,
                         "field": h["metadata"].get("field_ref", ""),
                         "label": f"p.{page} · Hóa đơn #{safe_inv_no}",
-                        "excerpt": redact_sensitive_text((h.get("content") or "")[:240]),
+                        "excerpt": _format_chunk_content_vi(redact_sensitive_text((h.get("content") or "")[:240])),
                         "similarity": h.get("score"),
                     })
 

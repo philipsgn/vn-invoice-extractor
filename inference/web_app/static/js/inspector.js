@@ -553,7 +553,11 @@ function renderSemanticAdvisory() {
   const list = document.getElementById('advisory-notes-list');
 
   if (pill) {
-    pill.textContent = audit.statutory_framework || 'Luật Thuế GTGT 2024 & TT 69/2025';
+    const fullFramework = audit.statutory_framework || 'Luật Thuế GTGT 2024 & TT 69/2025';
+    pill.title = fullFramework;
+    pill.textContent = fullFramework.length > 34
+      ? 'Luật 48/2024 · NĐ 181/2025'
+      : fullFramework;
   }
 
   if (list) {
@@ -630,6 +634,12 @@ function renderLineItems() {
 const RULE_LABELS_VI = {
   Kiem_Tra_Dinh_Dang_MST: 'Kiểm tra mã số thuế',
   Kiem_Tra_Toan_Hoc_Hoa_Don: 'Kiểm tra phép tính tổng tiền',
+  Kiem_Tra_Thue_Suat_GTGT: 'Kiểm tra thuế suất GTGT',
+  Thanh_Toan_Khong_Dung_Tien_Mat_RulePack_2026: 'Điều kiện thanh toán không dùng tiền mặt',
+  Phat_Hien_Trung_Lap_Tuyet_Doi: 'Phát hiện trùng lặp tuyệt đối',
+  Nghi_Van_Trung_Lap_Hoa_Don: 'Nghi ngờ trùng lặp hóa đơn',
+  Kiem_Tra_Duy_Nhat: 'Kiểm tra tính duy nhất hóa đơn',
+  Kiem_Tra_Chi_Trung_Thanh_Toan: 'Kiểm tra chi trùng thanh toán',
   RULE_MATH_001: 'Kiểm tra phép tính',
   RULE_MST_001: 'Kiểm tra mã số thuế',
   RULE_DUP_EXACT: 'Phát hiện hóa đơn trùng',
@@ -637,6 +647,26 @@ const RULE_LABELS_VI = {
   DUPLICATE_CHECK: 'Kiểm tra trùng lặp',
   RULE_NON_CASH_5M: 'Ngưỡng thanh toán không dùng tiền mặt',
   RULE_VAT_RATE: 'Kiểm tra thuế suất GTGT',
+};
+
+const AUDIT_ACTION_LABELS_VI = {
+  REVIEW_APPROVE: 'Phê duyệt',
+  REVIEW_REJECT: 'Từ chối',
+  REVIEW_EDIT: 'Chỉnh sửa dữ liệu',
+  EXTRACTION_EDIT: 'Chỉnh sửa dữ liệu',
+  EDIT_EXTRACTION: 'Chỉnh sửa dữ liệu',
+  REVIEW_REOPEN: 'Mở lại rà soát',
+  DOCUMENT_UPLOAD: 'Tải lên chứng từ',
+  UPLOAD: 'Tải lên chứng từ',
+  EXPORT_BATCH_CREATED: 'Xuất dữ liệu',
+  RECONCILE_MATCH: 'Đối soát sao kê',
+};
+
+const AUDIT_DIFF_LABELS_VI = {
+  comment: 'Ghi chú',
+  status: 'Trạng thái',
+  version: 'Phiên bản',
+  reason: 'Lý do',
 };
 
 function renderValidations() {
@@ -677,13 +707,17 @@ async function loadAuditTrail() {
       container.innerHTML = json.data.map(item => {
         const timeStr = item.created_at ? new Date(item.created_at).toLocaleString('vi-VN') : 'Vừa xong';
         const user = escapeHtml(item.user_name || 'Hệ thống');
-        const action = escapeHtml(item.action || 'Chỉnh sửa');
+        const rawAction = String(item.action || '').trim();
+        const action = escapeHtml(AUDIT_ACTION_LABELS_VI[rawAction] || rawAction || 'Chỉnh sửa');
         let diffDesc = '';
         if (item.diff) {
           if (typeof item.diff === 'object') {
             const keys = Object.keys(item.diff);
             if (keys.length > 0) {
-              diffDesc = keys.map(k => `<strong>${escapeHtml(k)}</strong>: ${escapeHtml(String(item.diff[k]))}`).join(', ');
+              diffDesc = keys.map(k => {
+                const label = AUDIT_DIFF_LABELS_VI[k] || k;
+                return `<strong>${escapeHtml(label)}</strong>: ${escapeHtml(String(item.diff[k]))}`;
+              }).join(', ');
             }
           } else {
             diffDesc = escapeHtml(String(item.diff));

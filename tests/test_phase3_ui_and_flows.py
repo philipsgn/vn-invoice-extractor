@@ -407,3 +407,29 @@ def test_minimal_invoice_flow_scan_alias_login_and_inspector_failed_state(monkey
     )
     assert r_reject.status_code == 200
     assert r_reject.get_json()["success"] is True
+
+
+def test_copilot_aggregate_routing_and_vi_labels_polish():
+    from src.rag.router import IntentRouter
+
+    routed = IntentRouter.route_query(
+        "Tổng số hóa đơn và tổng giá trị trong workspace hiện tại là bao nhiêu?"
+    )
+    assert routed["primary_intent"] == "ANALYTICS_SQL"
+    assert routed["sub_type"] == "TOTAL_EXPENSE"
+
+    insp_js = (PROJECT_ROOT / "inference/web_app/static/js/inspector.js").read_text(encoding="utf-8")
+    for token in (
+        "Kiem_Tra_Thue_Suat_GTGT",
+        "Thanh_Toan_Khong_Dung_Tien_Mat_RulePack_2026",
+        "Kiem_Tra_Duy_Nhat",
+        "Kiem_Tra_Chi_Trung_Thanh_Toan",
+        "REVIEW_APPROVE",
+    ):
+        assert token in insp_js
+
+    dash_html = (PROJECT_ROOT / "inference/web_app/templates/dashboard_workspace.html").read_text(encoding="utf-8")
+    assert "warn: 'Cảnh báo'" in dash_html
+
+    qs_html = (PROJECT_ROOT / "inference/web_app/templates/quick_scan.html").read_text(encoding="utf-8")
+    assert ".qs-nav a:not(.qs-btn)" in qs_html

@@ -124,8 +124,15 @@ class IntentRouter:
                 "params": {},
             }
 
-        # Check tổng chi tiêu / tháng này chi bao nhiêu / tiền trước thuế / vat
-        if any(p in q for p in ["chi bao nhiêu", "tổng chi", "tổng tiền", "hết bao nhiêu", "chi tiêu", "chi phí", "bao nhiêu tiền", "tiền trước thuế", "tiền thuế"]):
+        # Check tổng chi tiêu / tổng giá trị / số lượng hóa đơn / tiền trước thuế / vat
+        if any(p in q for p in [
+            "chi bao nhiêu", "tổng chi", "tổng tiền", "tổng giá trị",
+            "tổng số hóa đơn", "bao nhiêu hóa đơn", "số lượng hóa đơn",
+            "tổng hóa đơn", "tổng thanh toán", "tổng cộng",
+            "tổng số chứng từ", "bao nhiêu chứng từ",
+            "hết bao nhiêu", "chi tiêu", "chi phí", "bao nhiêu tiền",
+            "tiền trước thuế", "tiền thuế",
+        ]):
             m_month = re.search(r"tháng\s*(\d{1,2})", q)
             m_year = re.search(r"năm\s*(\d{4})", q)
             month = int(m_month.group(1)) if m_month else None

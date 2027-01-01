@@ -438,7 +438,14 @@
           : '--';
 
         const tdAct = document.createElement('td');
-        tdAct.textContent = String(p.action_on_exceed || '');
+        const actionLabels = {
+          warn: 'Cảnh báo',
+          block: 'Chặn duyệt',
+          require_approval: 'Cần duyệt',
+          info: 'Lưu ý',
+        };
+        const rawAct = String(p.action_on_exceed || '').trim().toLowerCase();
+        tdAct.textContent = actionLabels[rawAct] || String(p.action_on_exceed || '');
 
         tr.appendChild(tdCode);
         tr.appendChild(tdKw);

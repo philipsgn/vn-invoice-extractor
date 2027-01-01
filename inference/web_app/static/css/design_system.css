@@ -167,7 +167,7 @@ html, body {
 .breadcrumb-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 0.8rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -193,6 +193,7 @@ html, body {
   color: var(--text-muted);
   font-size: 0.72rem;
   flex-shrink: 0;
+  margin: 0 2px;
 }
 
 .breadcrumb-active,

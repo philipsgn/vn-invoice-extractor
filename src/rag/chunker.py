@@ -57,7 +57,15 @@ class DocumentChunker:
         total_amt = invoice_doc.get("total_amount") or (float(net_amt) + float(vat_amt))
         total_words = invoice_doc.get("total_in_words") or ""
         payment_method = invoice_doc.get("payment_method") or "TM/CK"
-        rec_status = invoice_doc.get("reconcile_status") or "unmatched"
+        raw_rec_status = str(invoice_doc.get("reconcile_status") or "unmatched").strip().lower()
+        rec_status_vi = {
+            "unmatched": "Chưa đối soát",
+            "matched": "Đã khớp sao kê",
+            "manual_matched": "Khớp thủ công",
+            "suggested": "Gợi ý khớp",
+            "ignored": "Bỏ qua",
+        }.get(raw_rec_status, raw_rec_status)
+        rec_status = rec_status_vi
 
         # ── 1. HEADER CHUNK ──
         header_text = (
