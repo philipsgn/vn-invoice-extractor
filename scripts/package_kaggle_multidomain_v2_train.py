@@ -15,6 +15,7 @@ from pathlib import Path
 
 CORPUS = Path(__file__).resolve().parents[1] / "data/research_corpus/multidomain_v2"
 SYNTHETIC = CORPUS / "synthetic_vn_thermal/train_synthetic.jsonl"
+PHOTOREAL_V3 = CORPUS / "photoreal_v3/photoreal_v3.jsonl"
 PREDICTIONS = CORPUS.parent / "kaggle_phase2_2_output/vnextract_phase2_2_predictions.jsonl"
 DEFAULT_OUTPUT = CORPUS.parent / "kaggle_pkg_v2_train_sup"
 METADATA = {
@@ -24,6 +25,7 @@ METADATA = {
 }
 IDENTITY = ("id", "sha256", "merchant_key")
 TRAIN_FIELDS = ("seller_name", "invoice_date", "invoice_number", "receipt_id", "total_amount")
+PHOTOREAL_COHORTS = ("vn_synthetic_photoreal_retail", "vn_synthetic_photoreal_b2b")
 
 
 def read_jsonl(path):
@@ -110,7 +112,7 @@ def balanced_synthetic(rng, limit):
     return selected
 
 
-def select_train(seed, max_vn_retail, max_synthetic, max_cord, include_partial_b2b=False):
+def select_train(seed, max_vn_retail, max_synthetic, max_cord, include_partial_b2b=False, v3_photoreal=False):
     if min(max_vn_retail, max_synthetic, max_cord) < 0:
         raise ValueError("Cohort limits must be non-negative")
     rng = random.Random(seed)
@@ -118,19 +120,31 @@ def select_train(seed, max_vn_retail, max_synthetic, max_cord, include_partial_b
     for row in sorted(read_split(CORPUS / "train.jsonl", "train"), key=lambda r: r["id"]):
         pools[row["doc_cohort"]].append(row)
     selected = []
-    for cohort, expected in (("vn_vat_b2b", 12), ("vn_sales_einvoice", 3)):
-        if len(pools[cohort]) != expected:
-            raise ValueError(f"Expected {expected} rows for {cohort}")
-        for row in pools[cohort]:
-            if include_partial_b2b or (row["line_items"] and all(
-                populated(row["fields"].get(key)) for key in ("seller_name", "invoice_date")
-            )):
-                selected.append(row)
+    if not v3_photoreal:
+        for cohort, expected in (("vn_vat_b2b", 12), ("vn_sales_einvoice", 3)):
+            if len(pools[cohort]) != expected:
+                raise ValueError(f"Expected {expected} rows for {cohort}")
+            for row in pools[cohort]:
+                if include_partial_b2b or (row["line_items"] and all(
+                    populated(row["fields"].get(key)) for key in ("seller_name", "invoice_date")
+                )):
+                    selected.append(row)
     retail, cord = pools["vn_retail_receipt"], pools["cord_v2_receipt"]
     rng.shuffle(retail)
     rng.shuffle(cord)
+    if v3_photoreal:
+        retail = [r for r in retail if iso_invoice_date(r["fields"].get("invoice_date")) is not None]
     selected.extend(sorted(retail, key=richness, reverse=True)[:max_vn_retail])
-    selected.extend(balanced_synthetic(rng, max_synthetic))
+    if v3_photoreal:
+        photoreal_rows = sorted(read_split(PHOTOREAL_V3, "train"), key=lambda r: r["id"])
+        for row in photoreal_rows:
+            if row["doc_cohort"] not in PHOTOREAL_COHORTS or not row["merchant_key"].startswith("syn_v3:"):
+                raise ValueError(f"Unexpected photoreal v3 row: {row['id']}")
+            if not populated(row["fields"].get("invoice_number")):
+                raise ValueError(f"Photoreal v3 row missing invoice_number: {row['id']}")
+        selected.extend(photoreal_rows)
+    else:
+        selected.extend(balanced_synthetic(rng, max_synthetic))
     selected.extend(sorted(cord, key=lambda r: not r["line_items"])[:max_cord])
     for row in selected:
         fields = row["fields"]
@@ -140,29 +154,49 @@ def select_train(seed, max_vn_retail, max_synthetic, max_cord, include_partial_b
     return selected
 
 
+def _dhash_hamming(a, b):
+    if not a or not b or len(a) != len(b):
+        return 64
+    return (int(a, 16) ^ int(b, 16)).bit_count()
+
+
 def check_leakage(rows):
     train = {key: {r[key] for r in rows} for key in IDENTITY}
+    train_dhashes = [r.get("dhash64") for r in rows if r.get("dhash64")]
     if any(len(train[key]) != len(rows) for key in ("id", "sha256")):
         raise ValueError("Duplicate training ID or image digest")
     overlaps = {}
     for prefix, split in (("val", "val"), ("sealed", "sealed_test_v2")):
         # Read identities only. Holdout images and labels never enter selection or packaging.
         held_out = {key: set() for key in IDENTITY}
+        held_dhashes = []
         for row in read_split(CORPUS / f"{split}.jsonl", split):
             for key in IDENTITY:
                 held_out[key].add(row[key])
+            if row.get("dhash64"):
+                held_dhashes.append(row["dhash64"])
         if not held_out["id"]:
             raise ValueError(f"Empty holdout: {split}")
         for key in IDENTITY:
             label = "merchant" if key == "merchant_key" else key
             overlaps[f"{prefix}_{label}_overlap"] = len(train[key] & held_out[key])
+        dhash_hits = sum(
+            any(_dhash_hamming(th, hh) <= 4 for hh in held_dhashes)
+            for th in train_dhashes
+        )
+        overlaps[f"{prefix}_dhash_overlap"] = dhash_hits
     if any(overlaps.values()):
         raise ValueError(f"Refusing to package overlapping splits: {overlaps}")
     return overlaps
 
 
 def copy_image(row, stage):
-    base = SYNTHETIC.parent if row["doc_cohort"] == "vn_synthetic_thermal" else CORPUS
+    if row["doc_cohort"] == "vn_synthetic_thermal":
+        base = SYNTHETIC.parent
+    elif row["doc_cohort"] in PHOTOREAL_COHORTS:
+        base = CORPUS
+    else:
+        base = CORPUS
     source = (base / row["image_path"].replace("\\", "/")).resolve(strict=True)
     suffix = source.suffix.lower()
     if not source.is_relative_to(CORPUS.parent) or suffix not in {
@@ -184,8 +218,8 @@ def write_jsonl(path, rows):
 
 
 def build_package(output: Path, seed=2026, max_vn_retail=600, max_synthetic=200, max_cord=0,
-                  include_partial_b2b=False):
-    rows = select_train(seed, max_vn_retail, max_synthetic, max_cord, include_partial_b2b)
+                  include_partial_b2b=False, v3_photoreal=False):
+    rows = select_train(seed, max_vn_retail, max_synthetic, max_cord, include_partial_b2b, v3_photoreal)
     overlaps = check_leakage(rows)
     baseline = [r for r in read_jsonl(PREDICTIONS) if r["arm"] == "qwen25vl_7b_1280"]
     if len(baseline) != 74 or len({r["id"] for r in baseline}) != 74:
@@ -209,12 +243,19 @@ def build_package(output: Path, seed=2026, max_vn_retail=600, max_synthetic=200,
         counts = Counter(r["doc_cohort"] for r in packaged)
         for cohort in ("cord_v2_receipt", "vn_vat_b2b", "vn_sales_einvoice"):
             counts.setdefault(cohort, 0)
+        syn_inv_num = (
+            coverage.get("vn_synthetic_photoreal_retail", {}).get("invoice_number", 0)
+            + coverage.get("vn_synthetic_photoreal_b2b", {}).get("invoice_number", 0)
+            if v3_photoreal
+            else coverage.get("vn_synthetic_thermal", {}).get("invoice_number", 0)
+        )
         manifest = {
             "seed": seed, "total_rows": len(rows),
+            "package_mode": "v3_photoreal" if v3_photoreal else "v2_clean",
             "iso_date_count": iso_date_count, "non_iso_date_count": non_iso_date_count,
             "unparseable_dates_count": parsed.count(None),
             "counts_by_cohort": counts,
-            "synthetic_invoice_number_populated": coverage.get("vn_synthetic_thermal", {}).get("invoice_number", 0),
+            "synthetic_invoice_number_populated": syn_inv_num,
             "field_coverage_by_cohort": coverage,
             "baseline_rows": len(baseline), "missing_images": missing, **overlaps,
             "all_checks_passed": (non_iso_date_count == 0 and not missing
@@ -238,7 +279,10 @@ if __name__ == "__main__":
     parser.add_argument("--max-cord", type=int, default=0)
     parser.add_argument("--include-partial-b2b", action="store_true",
                         help="Include VAT and sales e-invoices missing seller, date or items for ablations")
+    parser.add_argument("--v3-photoreal", action="store_true",
+                        help="Use 600 20-layout photoreal v3 rows instead of 200 PIL thermal rows")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
     print(json.dumps(build_package(args.output_dir, args.seed, args.max_vn_retail,
-                                   args.max_synthetic, args.max_cord, args.include_partial_b2b), indent=2))
+                                   args.max_synthetic, args.max_cord, args.include_partial_b2b,
+                                   args.v3_photoreal), indent=2))
