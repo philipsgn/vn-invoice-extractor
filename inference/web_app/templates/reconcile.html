@@ -56,6 +56,13 @@
   .acct-input:focus {
     border-color: var(--primary-color);
   }
+  .segmented-control { max-width: 100%; }
+  .segmented-btn { min-height: 36px; transition: color var(--fg-motion-fast), background-color var(--fg-motion-fast), transform var(--fg-motion-fast); }
+  .content-container > .bento-card { min-width: 0; }
+  .content-container .bento-card[style*="overflow:hidden"] { border-radius: 18px; }
+  .content-container .bento-card > .table-wrapper, .content-container .bento-card > .table-wrap { overflow-x: auto; }
+  @media (max-width: 820px) { .segmented-control { display: flex; } .segmented-btn { flex: 1 1 auto; } }
+  @media (max-width: 480px) { .segmented-control { width: 100%; } .segmented-btn { padding: 8px; } }
 </style>
 {% endblock %}
 

@@ -15,8 +15,8 @@
       --glass: #FFFFFF;
       --glass-strong: rgba(255, 255, 255, 0.94);
       --ink: #111827;
-      --muted: #525B6B;
-      --quiet: #8C95A6;
+      --muted: #46515E;
+      --quiet: #53606B;
       --line: rgba(15, 23, 42, 0.08);
       --green: #0D7A6D;
       --green-dark: #095E54;
@@ -30,6 +30,9 @@
       --success-bg: #ECFDF5;
       --success-border: #A7F3D0;
       --success-text: #065F46;
+      --glass-line: rgba(255,255,255,.85);
+      --spring-settle: cubic-bezier(0.22, 1.3, 0.4, 1);
+      --spring-motion: cubic-bezier(0.22, 1.65, 0.33, 1);
       --sans: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     }
     *, *::before, *::after { box-sizing: border-box; }
@@ -40,7 +43,8 @@
       width: 100%;
       overflow-x: clip;
       background:
-        radial-gradient(880px 380px at 50% -40px, rgba(13, 122, 109, 0.06), transparent 65%),
+        radial-gradient(900px 430px at 8% -80px, rgba(13,122,109,.055), transparent 70%),
+        radial-gradient(760px 420px at 96% 0, rgba(186,230,253,.16), transparent 68%),
         var(--paper);
       color: var(--ink);
       font-family: var(--sans);
@@ -52,7 +56,8 @@
     .qs-shell {
       max-width: 1180px;
       margin: 0 auto;
-      padding: 0 20px 48px;
+      padding: 0 20px 92px;
+      min-width: 0;
     }
     .qs-header {
       display: flex;
@@ -61,7 +66,9 @@
       gap: 12px;
       padding: 18px 0;
       border-bottom: 1px solid var(--line);
+      min-width: 0;
       flex-wrap: wrap;
+      row-gap: 8px;
     }
     .qs-brand-wrap {
       display: flex;
@@ -112,10 +119,11 @@
       font-weight: 500;
       cursor: pointer;
       text-decoration: none;
-      transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+      box-shadow: inset 0 1px 0 var(--glass-line), 0 2px 8px rgba(15,23,42,.04);
+      transition: background 180ms var(--spring-settle), border-color 180ms var(--spring-settle), transform 260ms var(--spring-motion), box-shadow 180ms var(--spring-settle);
     }
     .qs-btn:hover { border-color: var(--green); }
-    .qs-btn:active { transform: translateY(1px); }
+    .qs-btn:active { transform: scale(.97); }
     .qs-btn-primary {
       background: var(--green);
       border-color: var(--green);
@@ -534,7 +542,7 @@
       width: 100%;
       border-collapse: collapse;
       font-size: 0.78rem;
-      table-layout: auto;
+      table-layout: fixed;
     }
     .qs-table th, .qs-table td {
       padding: 8px 8px;
@@ -555,6 +563,8 @@
       overflow-wrap: anywhere;
     }
     .qs-table th:nth-child(3), .qs-table td:nth-child(3) { width: 42px; }
+    .qs-table th:nth-child(4), .qs-table td:nth-child(4),
+    .qs-table th:nth-child(5), .qs-table td:nth-child(5) { width: 18%; }
     .qs-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .qs-empty {
       padding: 28px 14px;
@@ -573,6 +583,25 @@
       .qs-btn { width: 100%; }
       .qs-claim-controls { width: 100%; }
       .qs-select { width: 100%; }
+      .qs-table { min-width: 620px; }
+      .qs-table-wrap { overflow-x: auto; border-radius: 14px; }
+      .qs-header { align-items: flex-start; }
+      .qs-nav { justify-content: flex-end; }
+    }
+    .qs-dropzone, .qs-card, .qs-panel, .qs-result-card {
+      border-color: rgba(15,23,42,.08);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.85), 0 10px 28px rgba(15,23,42,.055);
+      border-radius: 20px;
+    }
+    .qs-table-wrap { border-radius: 16px; background: rgba(255,255,255,.82); }
+    .qs-table th { color: #46515E; background: #F4F7F6; }
+    .qs-table tbody tr:hover { background: rgba(13,122,109,.055); }
+    .qs-nav a:not(.qs-btn) { color: var(--muted); }
+    .qs-nav a.qs-btn-primary { color: #FFFFFF; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+      *, *:hover, *:active { transform: none !important; }
+      :is(a, button, input, select, textarea):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
     }
   </style>
 </head>
