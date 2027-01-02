@@ -53,6 +53,8 @@ def _format_chunk_content_vi(text: str) -> str:
     formatted = str(text or "")
     for raw_tok, vi_label in _RECONCILE_STATUS_VI.items():
         formatted = formatted.replace(raw_tok, vi_label)
+    formatted = formatted.replace("Thuế suất GTGT: ,", "Thuế suất GTGT: Chưa xác định,")
+    formatted = formatted.replace("Thuế suất: ,", "Thuế suất: Chưa xác định,")
     return formatted
 
 

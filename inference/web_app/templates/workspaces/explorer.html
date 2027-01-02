@@ -417,6 +417,7 @@ async function uploadFiles(files) {
 
   let totalUploaded = 0;
   let totalFastDone = 0;
+  let totalDeferred = 0;
   let totalSkipped = 0;
   try {
     if (zipFiles.length > 0) {
@@ -439,6 +440,7 @@ async function uploadFiles(files) {
           }
           totalUploaded += Number((zRes.data && zRes.data.uploaded_count) || 0);
           totalFastDone += Number((zRes.data && zRes.data.fast_lane_done_count) || 0);
+          totalDeferred += Number((zRes.data && zRes.data.deferred_extract_count) || 0);
           totalSkipped += Number((zRes.data && zRes.data.skipped_count) || 0);
         }
       } else {
@@ -477,13 +479,19 @@ async function uploadFiles(files) {
     }
 
     const parts = [];
-    if (totalFastDone > 0) parts.push(`${totalFastDone} fast-lane xong ngay`);
+    if (totalFastDone > 0) parts.push(`${totalFastDone} trích xuất ngay`);
+    if (totalDeferred > 0) parts.push(`${totalDeferred} chờ trích xuất`);
     if (totalSkipped > 0) parts.push(`bỏ qua ${totalSkipped}`);
     const detail = parts.length > 0 ? ` (${parts.join(', ')})` : '';
     showToast(`Đã tải lên ${totalUploaded} chứng từ!${detail}`, totalSkipped > 0 ? 'warn' : 'success');
   } catch (err) {
     const partialPrefix = totalUploaded > 0 ? `Đã tải trước đó ${totalUploaded} chứng từ. ` : '';
-    showToast(`${partialPrefix}Lỗi khi tải tệp: ${err.message}`, 'danger');
+    const errMsg = String((err && err.message) || err || '');
+    showToast(`${partialPrefix}Lỗi khi tải tệp: ${errMsg}`, 'danger');
+    if (errMsg.includes('504') || errMsg.toLowerCase().includes('hết thời gian chờ')) {
+      loadDocuments();
+      loadFolders();
+    }
   } finally {
     if (totalUploaded > 0 || totalSkipped > 0) {
       loadDocuments();

@@ -271,16 +271,61 @@
       if (typeof onProgress === 'function') {
         onProgress({ stage: 'uploading_zip', filename: resolvedZipFile.name });
       }
+      const parseJsonSafe = async (response, fallbackMsg) => {
+        if (typeof response.text === 'function') {
+          const rawText = await response.text();
+          if (!rawText) {
+            if (response.status === 504) {
+              throw new Error('Máy chủ hết thời gian chờ (HTTP 504) khi giải nén gói ZIP. Vui lòng tải lại trang để kiểm tra chứng từ đã được lưu.');
+            }
+            return null;
+          }
+          try {
+            return JSON.parse(rawText);
+          } catch (_e) {
+            if (response.status === 504) {
+              throw new Error('Máy chủ hết thời gian chờ (HTTP 504) khi giải nén gói ZIP. Vui lòng tải lại trang để kiểm tra chứng từ đã được lưu.');
+            }
+            throw new Error(fallbackMsg || `Phản hồi không hợp lệ từ máy chủ (HTTP ${response.status || 'unknown'}).`);
+          }
+        }
+        return response.json();
+      };
+
       const res = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-zip`, {
         method: 'POST',
         body: formData,
       });
-      const json = await res.json();
+      const json = await parseJsonSafe(res, 'Tải tệp ZIP thất bại.');
       if (!res.ok || !json || !json.success) {
+        if (res.status === 504) {
+          throw new Error('Máy chủ hết thời gian chờ (HTTP 504) khi giải nén gói ZIP. Vui lòng tải lại trang để kiểm tra chứng từ đã được lưu.');
+        }
         throw new Error((json && json.error && json.error.message) || 'Tải tệp ZIP thất bại.');
       }
       return json;
     }
+
+    const parseJsonSafe = async (response, fallbackMsg) => {
+      if (typeof response.text === 'function') {
+        const rawText = await response.text();
+        if (!rawText) {
+          if (response.status === 504) {
+            throw new Error('Máy chủ hết thời gian chờ (HTTP 504) khi giải nén gói ZIP. Vui lòng tải lại trang để kiểm tra chứng từ đã được lưu.');
+          }
+          return null;
+        }
+        try {
+          return JSON.parse(rawText);
+        } catch (_e) {
+          if (response.status === 504) {
+            throw new Error('Máy chủ hết thời gian chờ (HTTP 504) khi giải nén gói ZIP. Vui lòng tải lại trang để kiểm tra chứng từ đã được lưu.');
+          }
+          throw new Error(fallbackMsg || `Phản hồi không hợp lệ từ máy chủ (HTTP ${response.status || 'unknown'}).`);
+        }
+      }
+      return response.json();
+    };
 
     if (typeof onProgress === 'function') {
       onProgress({ stage: 'hashing_zip', filename: resolvedZipFile.name });
@@ -297,7 +342,7 @@
         purpose: 'zip_batch',
       }),
     });
-    const urlJson = await urlRes.json();
+    const urlJson = await parseJsonSafe(urlRes, 'Không thể xin đường dẫn tải ZIP thẳng.');
     if (!urlRes.ok || !urlJson || !urlJson.success || !urlJson.data) {
       throw new Error((urlJson && urlJson.error && urlJson.error.message) || 'Không thể xin đường dẫn tải ZIP thẳng.');
     }
@@ -330,8 +375,11 @@
         auto_extract: Boolean(autoExtract),
       }),
     });
-    const unpackJson = await unpackRes.json();
+    const unpackJson = await parseJsonSafe(unpackRes, 'Giải nén và xử lý tệp ZIP thất bại.');
     if (!unpackRes.ok || !unpackJson || !unpackJson.success) {
+      if (unpackRes.status === 504) {
+        throw new Error('Máy chủ hết thời gian chờ (HTTP 504) khi giải nén gói ZIP. Vui lòng tải lại trang để kiểm tra chứng từ đã được lưu.');
+      }
       throw new Error((unpackJson && unpackJson.error && unpackJson.error.message) || 'Giải nén và xử lý tệp ZIP thất bại.');
     }
     return unpackJson;

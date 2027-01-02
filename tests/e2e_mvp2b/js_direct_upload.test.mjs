@@ -356,3 +356,38 @@ test("JS-UPL-09: explorer snapshots selected files before clearing input and use
   assert.match(template, /uploadZipArchive\(\{[\s\S]*?zipFile: zf,/);
   assert.match(explorer, /uploadZipArchive\(\{[\s\S]*?zipFile: zf,/);
 });
+
+test("JS-UPL-10: uploadZipArchive handles non-JSON HTTP 504 cleanly without SyntaxError", async () => {
+  const zipFile = makeFakeFile("big.zip", "PK\x03\x04BIGZIP", "application/zip");
+  const expectedSha = crypto.createHash("sha256").update("PK\x03\x04BIGZIP", "utf8").digest("hex");
+  const storageUri = `supabase://vnextract-docs/ws_504/${expectedSha.slice(0, 2)}/${expectedSha}.zip`;
+  const fakeFetch = async (url) => {
+    if (url.endsWith("/documents/upload-config")) {
+      return makeJsonResponse({ success: true, data: { mode: "direct_signed", max_file_size_bytes: 1024 * 1024, max_batch_files: 50 } });
+    }
+    if (url.endsWith("/documents/upload-url")) {
+      return makeJsonResponse({ success: true, data: { mode: "direct_signed", signed_url: "https://supa.local/put", storage_uri: storageUri } });
+    }
+    if (url === "https://supa.local/put") {
+      return makeJsonResponse({}, 200);
+    }
+    if (url.endsWith("/documents/upload-zip")) {
+      return {
+        ok: false,
+        status: 504,
+        text: async () => "<html><body>504 Gateway Timeout</body></html>",
+        json: async () => { throw new SyntaxError("Unexpected token '<'"); },
+      };
+    }
+    throw new Error(`Unexpected ${url}`);
+  };
+  await assert.rejects(
+    () => VNExtractUpload.uploadZipArchive({
+      workspaceId: "ws_504",
+      zipFile,
+      fetchImpl: fakeFetch,
+      cryptoImpl: globalThis.crypto,
+    }),
+    /HTTP 504/
+  );
+});

@@ -52,8 +52,18 @@ class DocumentChunker:
         buyer_addr = invoice_doc.get("buyer_address") or ""
         
         net_amt = invoice_doc.get("net_amount") or invoice_doc.get("total_amount_before_tax") or 0.0
-        vat_rate = invoice_doc.get("vat_rate") or ""
         vat_amt = invoice_doc.get("vat_amount") or 0.0
+        raw_vat_rate = str(invoice_doc.get("vat_rate") or "").strip()
+        line_items = invoice_doc.get("line_items") or []
+        if not raw_vat_rate:
+            item_rates = {str(it.get("vat_rate") or "").strip() for it in line_items if str(it.get("vat_rate") or "").strip()}
+            if len(item_rates) == 1:
+                raw_vat_rate = next(iter(item_rates))
+            elif float(net_amt or 0.0) > 0 and float(vat_amt or 0.0) > 0:
+                pct = round((float(vat_amt) / float(net_amt)) * 100)
+                if pct in (5, 8, 10):
+                    raw_vat_rate = f"{pct}%"
+        vat_rate = raw_vat_rate or "Chưa xác định"
         total_amt = invoice_doc.get("total_amount") or (float(net_amt) + float(vat_amt))
         total_words = invoice_doc.get("total_in_words") or ""
         payment_method = invoice_doc.get("payment_method") or "TM/CK"
@@ -96,7 +106,6 @@ class DocumentChunker:
         })
 
         # ── 2. LINE ITEM CHUNKS ──
-        line_items = invoice_doc.get("line_items") or []
         for idx, item in enumerate(line_items, start=1):
             line_no = item.get("line_no") or idx
             item_name = item.get("description") or item.get("name") or f"Mặt hàng {line_no}"
@@ -104,7 +113,7 @@ class DocumentChunker:
             qty = item.get("quantity") or 1
             u_price = item.get("unit_price") or 0
             item_total = item.get("total_amount") or item.get("total_before_tax") or (float(qty) * float(u_price))
-            item_vat_r = item.get("vat_rate") or vat_rate
+            item_vat_r = str(item.get("vat_rate") or "").strip() or vat_rate
             item_vat_a = item.get("vat_amount") or 0
 
             line_text = (

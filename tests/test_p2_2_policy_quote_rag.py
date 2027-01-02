@@ -730,3 +730,36 @@ def test_phase_c_content_vector_abstains_out_of_domain_and_keeps_invoice_citatio
     assert inside["abstained"] is False
     assert inside["citation_count"] == 1
     assert inside["citations"][0]["document_id"] == ctx["doc_ok"]
+
+
+def test_stage2_chunker_and_copilot_never_emit_empty_vat_rate():
+    from src.rag.chunker import DocumentChunker
+    from src.rag.copilot_engine import _format_chunk_content_vi
+
+    chunks = DocumentChunker.chunk_invoice(
+        invoice_doc={
+            "id": "doc_vat",
+            "invoice_number": "0000101",
+            "invoice_date": "2026-11-10",
+            "net_amount": 3000000,
+            "vat_rate": "",
+            "vat_amount": 300000,
+            "total_amount": 3300000,
+            "line_items": [{"line_no": 1, "description": "Giấy in A4", "quantity": 1, "unit_price": 3000000, "total_amount": 3000000}],
+        },
+        workspace_id="ws_vat",
+        kb_id="kb_vat",
+    )
+    footer = next(c for c in chunks if c["chunk_type"] == "footer")
+    assert "Thuế suất GTGT: 10%," in footer["content"]
+    assert "Thuế suất GTGT: ," not in footer["content"]
+
+    unknown_chunks = DocumentChunker.chunk_invoice(
+        invoice_doc={"id": "doc_vat2", "invoice_number": "0000102", "net_amount": 0, "vat_rate": "", "vat_amount": 0, "total_amount": 0, "line_items": []},
+        workspace_id="ws_vat",
+        kb_id="kb_vat",
+    )
+    unknown_footer = next(c for c in unknown_chunks if c["chunk_type"] == "footer")
+    assert "Thuế suất GTGT: Chưa xác định," in unknown_footer["content"]
+    assert _format_chunk_content_vi("- Thuế suất GTGT: , Tiền thuế GTGT: 300,000 VNĐ") == "- Thuế suất GTGT: Chưa xác định, Tiền thuế GTGT: 300,000 VNĐ"
+    assert _format_chunk_content_vi("Thuế suất: , Tiền thuế: 0") == "Thuế suất: Chưa xác định, Tiền thuế: 0"

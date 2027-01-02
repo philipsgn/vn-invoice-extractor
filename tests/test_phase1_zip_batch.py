@@ -1042,3 +1042,40 @@ def test_n08_signed_url_failure_preserves_approved_and_exported_status(monkeypat
         statuses = {r["id"]: r["status"] for r in cur.fetchall()}
     assert statuses[doc1["id"]] == "approved"
     assert statuses[doc2["id"]] == "exported"
+
+
+def test_stage2_zip_ingest_caps_inline_fast_lane_and_reports_deferred(monkeypatch):
+    ctx = _seed_workspace()
+    xml_bytes = SAMPLE_XML_PATH.read_bytes()
+    entries = {
+        f"inv_{i}.xml": xml_bytes.replace(b"0000101", f"00002{i:02d}".encode("ascii"))
+        for i in range(4)
+    }
+    zip_bytes = _make_zip(entries)
+    submitted: list[list[str]] = []
+
+    def fake_submit(self, workspace_id, doc_ids, **kwargs):
+        submitted.append(list(doc_ids))
+        return {
+            "jobs": [{"id": f"job_{i}", "status": "done"} for i in range(len(doc_ids))],
+            "fast_lane_done_count": len(doc_ids),
+            "queued_gpu_count": 0,
+        }
+
+    from src.services.zip_batch_service import ZipBatchService
+
+    monkeypatch.setattr(queue_mod.PersistentJobQueue, "submit_batch_jobs", fake_submit)
+    res = ZipBatchService.ingest_zip_bytes(
+        workspace_id=ctx["ws_id"],
+        user_id=ctx["acct"],
+        zip_bytes=zip_bytes,
+        auto_extract=True,
+        max_sync_fast_lane=2,
+    )
+    assert res["uploaded_count"] == 4
+    assert res["fast_lane_done_count"] == 2
+    assert res["deferred_extract_count"] == 2
+    assert len(submitted) == 1 and len(submitted[0]) == 2
+    with db_mod.get_db_cursor(commit=False) as cur:
+        cur.execute("SELECT COUNT(*) AS cnt FROM documents WHERE workspace_id = ? AND deleted_at IS NULL", (ctx["ws_id"],))
+        assert cur.fetchone()["cnt"] == 4
