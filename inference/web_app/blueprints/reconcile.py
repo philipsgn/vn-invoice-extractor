@@ -13,7 +13,7 @@ from src.services.workspace_service import WorkspaceService, WorkspaceError
 from src.reconcile.bank_matcher import BankMatcher
 from src.reconcile.quote_comparator import QuoteComparator, QuoteError
 from src.reconcile.three_way_matcher import ThreeWayMatcher
-from src.rules.rule_pack import evaluate_workspace_same_day_non_cash
+from src.rules.rule_pack import evaluate_workspace_same_day_non_cash_batch
 
 reconcile_bp = Blueprint("reconcile_bp", __name__)
 
@@ -52,34 +52,43 @@ def list_reconciliations(workspace_id):
         with get_db_cursor(commit=False) as cur:
             cur.execute(query, tuple(params))
             rows = [dict(r) for r in cur.fetchall()]
-            
-            # Fetch validations and live Rule Pack 2026 evaluation for each document
-            for item in rows:
-                if not item.get("reconcile_status"):
-                    item["reconcile_status"] = "unmatched"
-                if not item.get("accounting_debit"):
-                    item["accounting_debit"] = "642"
-                try:
-                    rp_eval = evaluate_workspace_same_day_non_cash(workspace_id, item["document_id"])
-                except Exception:
-                    rp_eval = {}
-                item["rule_evaluation"] = rp_eval
-                item["requires_non_cash"] = bool(rp_eval.get("requires_non_cash", False))
-                item["non_cash_verified"] = bool(rp_eval.get("non_cash_verified", False))
-                item["rule_threshold_vnd"] = rp_eval.get("threshold_vnd")
-                item["rule_legal_basis"] = rp_eval.get("legal_basis", "")
-                item["rule_status"] = rp_eval.get("status", "NEEDS_REVIEW")
-                item["rule_trigger"] = rp_eval.get("trigger", "")
-                if not item.get("accounting_credit"):
-                    item["accounting_credit"] = "112" if (item["requires_non_cash"] or item["reconcile_status"] in ("matched", "manual_matched")) else "111"
-                    
-                cur.execute("""
-                    SELECT rule_id, rule_name, category, status, message 
-                    FROM validations 
-                    WHERE extraction_id = ?
-                """, (item.get("extraction_id"),))
-                item["validations"] = [dict(v) for v in cur.fetchall()]
+            extraction_ids = [item["extraction_id"] for item in rows if item.get("extraction_id")]
+            validations_by_extraction = {eid: [] for eid in extraction_ids}
+            if extraction_ids:
+                placeholders = ",".join(["?"] * len(extraction_ids))
+                cur.execute(f"""
+                    SELECT v.extraction_id, v.rule_id, v.rule_name, v.category, v.status, v.message
+                    FROM validations v
+                    JOIN extractions e ON e.id = v.extraction_id
+                    JOIN documents d ON d.id = e.document_id
+                    WHERE d.workspace_id = ? AND v.extraction_id IN ({placeholders})
+                """, tuple([workspace_id] + extraction_ids))
+                for validation in cur.fetchall():
+                    validations_by_extraction.setdefault(validation["extraction_id"], []).append({
+                        key: validation[key] for key in ("rule_id", "rule_name", "category", "status", "message")
+                    })
+
+        rule_results = evaluate_workspace_same_day_non_cash_batch(
+            workspace_id, [item["document_id"] for item in rows]
+        )
+        for item in rows:
+            if not item.get("reconcile_status"):
+                item["reconcile_status"] = "unmatched"
+            if not item.get("accounting_debit"):
+                item["accounting_debit"] = "642"
+            rp_eval = rule_results.get(item["document_id"], {})
+            item["rule_evaluation"] = rp_eval
+            item["requires_non_cash"] = bool(rp_eval.get("requires_non_cash", False))
+            item["non_cash_verified"] = bool(rp_eval.get("non_cash_verified", False))
+            item["rule_threshold_vnd"] = rp_eval.get("threshold_vnd")
+            item["rule_legal_basis"] = rp_eval.get("legal_basis", "")
+            item["rule_status"] = rp_eval.get("status", "NEEDS_REVIEW")
+            item["rule_trigger"] = rp_eval.get("trigger", "")
+            if not item.get("accounting_credit"):
+                item["accounting_credit"] = "112" if (item["requires_non_cash"] or item["reconcile_status"] in ("matched", "manual_matched")) else "111"
                 
+            item["validations"] = validations_by_extraction.get(item.get("extraction_id"), [])
+
         return jsonify({"success": True, "data": {"items": rows, "count": len(rows)}, "error": None})
     except WorkspaceError as we:
         return jsonify({"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": str(we)}}), 403

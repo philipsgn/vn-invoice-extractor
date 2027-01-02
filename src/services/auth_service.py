@@ -184,11 +184,12 @@ class AuthService:
         if not raw_token:
             return None
         token_hash = cls._hash_token(raw_token)
-        now_str = datetime.utcnow().isoformat()
+        now = datetime.now(timezone.utc)
+        now_str = now.replace(tzinfo=None).isoformat()
 
-        with get_db_cursor(commit=True) as cur:
+        with get_db_cursor(commit=False) as cur:
             cur.execute("""
-                SELECT s.id as session_id, s.user_id, s.csrf_token, s.expires_at,
+                SELECT s.id as session_id, s.user_id, s.csrf_token, s.expires_at, s.last_seen_at,
                        u.email, u.full_name, u.avatar_url, u.role, u.is_active
                 FROM user_sessions s
                 JOIN users u ON s.user_id = u.id
@@ -198,10 +199,21 @@ class AuthService:
             if not row:
                 return None
             
-            # Touch last seen
-            cur.execute("UPDATE user_sessions SET last_seen_at = ? WHERE id = ?", (now_str, row["session_id"]))
-            
-            return {
+            last_seen = row["last_seen_at"]
+            if isinstance(last_seen, str):
+                try:
+                    last_seen = datetime.fromisoformat(last_seen.replace("Z", "+00:00"))
+                except ValueError:
+                    last_seen = None
+            if last_seen is not None:
+                if last_seen.tzinfo is None:
+                    last_seen = last_seen.replace(tzinfo=timezone.utc)
+                else:
+                    last_seen = last_seen.astimezone(timezone.utc)
+            should_touch = False
+            if last_seen is None or (now - last_seen).total_seconds() >= 300:
+                should_touch = True
+            session_user = {
                 "session_id": row["session_id"],
                 "user_id": row["user_id"],
                 "email": row["email"],
@@ -212,6 +224,15 @@ class AuthService:
                 "csrf_token": row["csrf_token"],
                 "expires_at": row["expires_at"].isoformat() if isinstance(row["expires_at"], datetime) else row["expires_at"]
             }
+
+        if should_touch:
+            with get_db_cursor(commit=True) as wcur:
+                wcur.execute(
+                    "UPDATE user_sessions SET last_seen_at = ? WHERE id = ?",
+                    (now_str, session_user["session_id"]),
+                )
+
+        return session_user
 
     @classmethod
     def revoke_session(cls, raw_token: str) -> bool:

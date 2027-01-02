@@ -1143,6 +1143,22 @@ def evaluate_workspace_same_day_non_cash(
     return res
 
 
+def evaluate_workspace_same_day_non_cash_batch(workspace_id: str, document_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Evaluate workspace invoices with one shared same-day context read."""
+    from src.database import get_db_cursor
+    with get_db_cursor(commit=False) as cur:
+        rows = load_workspace_non_cash_rows(cur, workspace_id)
+    results = {}
+    for document_id in document_ids:
+        try:
+            results[document_id] = evaluate_workspace_same_day_non_cash(
+                workspace_id, document_id, _rows=rows
+            )
+        except Exception:
+            results[document_id] = {}
+    return results
+
+
 def load_workspace_non_cash_rows(cur, workspace_id: str) -> List[Dict[str, Any]]:
     cur.execute("""
         SELECT d.id, d.workspace_id, d.doc_type, d.status,

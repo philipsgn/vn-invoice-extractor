@@ -4067,6 +4067,11 @@ def _before():
     g.request_id = uuid.uuid4().hex[:8]
     g.t_start    = time.monotonic()
 
+    if request.path.startswith("/static/") or request.path == "/favicon.ico":
+        g.user_id = None
+        g.user = None
+        return None
+
     # Session token authentication
     token = request.cookies.get("vninvoice_session")
     auth_header = request.headers.get("Authorization", "")
@@ -4136,24 +4141,19 @@ def inject_user_context():
                 "initials": "KH",
             }
         }
+    session_user = getattr(g, "user", None) or {}
     user_info = {
         "id": user_id,
-        "full_name": "Kế toán viên",
-        "email": "",
-        "role": "admin",
-        "role_label": "Quản trị viên",
+        "full_name": session_user.get("full_name") or "Accountant",
+        "email": session_user.get("email", ""),
+        "role": session_user.get("role", "admin"),
+        "role_label": "Administrator",
         "initials": "KT",
     }
     try:
-        from src.database import get_db_cursor
         from inference.web_app.blueprints.workspaces import ROLE_LABELS, _compute_initials
-        with get_db_cursor(commit=False) as cur:
-            cur.execute("SELECT id, full_name, email, role FROM users WHERE id = ?", (user_id,))
-            row = cur.fetchone()
-            if row:
-                user_info = dict(row)
-                user_info["role_label"] = ROLE_LABELS.get(user_info.get("role", ""), "Kế toán viên")
-                user_info["initials"] = _compute_initials(user_info.get("full_name", ""))
+        user_info["role_label"] = ROLE_LABELS.get(user_info.get("role", ""), "Accountant")
+        user_info["initials"] = _compute_initials(user_info.get("full_name", ""))
     except Exception:
         pass
     return {"current_user": user_info}
@@ -4167,6 +4167,10 @@ def _after(response):
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if request.path.startswith("/static/") and response.status_code in (200, 304):
+        response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+    else:
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 

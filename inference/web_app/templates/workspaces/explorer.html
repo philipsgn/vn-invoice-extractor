@@ -345,9 +345,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     currentFilterType = initialFilter;
     updateSidebarActiveState();
   }
-  await loadWorkspaceSettingsIntoMemory();
-  await loadFolders();
-  await loadDocuments();
+  await Promise.allSettled([
+    loadWorkspaceSettingsIntoMemory(),
+    loadFolders(),
+    loadDocuments()
+  ]);
 });
 
 async function loadWorkspaceSettingsIntoMemory() {
