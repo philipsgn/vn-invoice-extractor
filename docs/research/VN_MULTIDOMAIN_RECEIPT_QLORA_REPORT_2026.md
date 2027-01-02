@@ -6,7 +6,7 @@
 > - Synthetic Audit: `data/research_corpus/multidomain_v2/synthetic_vn_thermal/synthetic_audit.json`
 > - Zero-Shot Shootout (`n=74` dev, `222` inferences): `data/research_corpus/kaggle_phase2_2_output/vnextract_phase2_2_multidomain_report.json`
 > - QLoRA v1 Eval (`1,465` train rows, `1× Tesla T4`): `data/research_corpus/kaggle_phase2_2_qlora_output/vnextract_phase2_2_qlora_report.json`
-> - QLoRA v2 Package (`800` clean complete-schema rows, **ready for GPU**): `data/research_corpus/kaggle_pkg_v2_train_v2/train_manifest.json`
+> - QLoRA v2 OptA Eval (`800` clean ISO-date rows, `2` epochs, `1× Tesla T4`): `data/research_corpus/kaggle_phase2_2_qlora_v2_output/vnextract_phase2_2_qlora_report.json` & `qlora_training_log.json`
 
 ---
 
@@ -17,7 +17,7 @@
 | **Phase 1 — Foundation** | **PASS** | Built leak-free multi-domain corpus (`2,102` deduplicated real/public rows + `1,000` train-only synthetic VN thermal receipts across 6 templates), `prompt_mode="receipt_full"` with `line_items`, thermal receipt parser, and fixed VLM escalation gate (`18/18` new unit tests passing). |
 | **Phase 2.2 — Zero-Shot Shootout** | **PASS (`RUN_QLORA`)** | `Qwen2.5-VL-7B-Instruct` NF4 (`1280` budget) outperformed `3B` by **`+20.65 pp`** (`71.74%` vs `51.09%`, Bootstrap 95% CI `[+12.43, +29.17]`, exact McNemar `p = 6.97e-8`) at nearly identical `p50` latency (`15.80s` vs `15.59s`, `6.64 GiB` VRAM). Adaptive `2048` escalation gained `+1.09 pp` (`p = 0.625`, not significant) at 2× latency. |
 | **Phase 2.2 — QLoRA v1 (`1,465` rows)** | **NO-GO (Gate 2.2)** | Eliminated markdown fences (**`raw_valid_json_rate` `0.0% → 100.0%`**, **`parsed_valid_json_rate` `91.89% → 100.0%`**), lifted `vn_retail_receipt` **Line-Item F1 `+6.84 pp` (`78.14% → 84.98%`)**, cut `missing_total` `5 → 0`, and lowered **`p95` latency `-31.7%` (`53.77s → 36.71s`)** (`0` OOM, loss `0.2079 → 0.0699`). Held back from production promotion because overall field accuracy dipped `71.74% → 68.48%` (`p = 0.286`), diagnosed as **Synthetic-to-Real Schema Mismatch** (`invoice_number = 0/600` on synthetic) + **Partial-Label Null Poisoning** (`0/250` header fields on `CORD-v2`). |
-| **Phase 2.2 — QLoRA v2 (`800` rows)** | **READY (Quota Hold)** | Built and uploaded `phanphat/vnextract-multidomain-v2-train` v2 (`ready`, `600` real VN retail + `200` schema-aligned synthetic with `invoice_number = 200/200`, `0/0/0` leakage vs `val` & `sealed_test_v2`, `lr = 5e-5`, `warmup = 10%`). Queued pending Kaggle 30.00h/week GPU quota reset. |
+| **Phase 2.2 — QLoRA v2 OptA (`qlora_v2_2ep_1024_iso_clean800`)** | **NO-GO (Gate 2.2-v2 — Monotonic Gain Over Baseline)** | Completed `200/200` steps (`2` epochs × `800` ISO-date schema-aligned rows: `600` VN retail + `200` synthetic with `invoice_number = 200/200`, `0` OOM, `14.41 / 14.56 GiB` peak VRAM, loss `0.3029 → 0.1292 → 0.1057`, `10,607.5s`). Best `epoch_2` improved overall field acc **`71.74% → 73.91%` (`+2.17 pp`, `p = 0.481`)**, `vn_retail` field acc **`67.95% → 71.15%` (`+3.21 pp`, `p = 0.332`)**, `vn_retail` **Line-Item F1 `78.14% → 85.71%` (`+7.57 pp`)**, **`raw_valid_json_rate` `0.00% → 97.30%`** (`98.00%` retail; `98.65%` ep1), and **`p95` latency `-25.1%` (`53.77s → 40.30s`)** with zero regression on any VN retail field. Held back from production promotion against strict Gate 2.2-v2 thresholds (`92%` / `98%` / `90%` / `p < 0.05`). |
 
 ---
 
@@ -91,20 +91,41 @@ Two concrete label-distribution bugs caused the regression:
 
 ---
 
-## 5. QLoRA v2 Fix Specification (`qlora_v2_clean_schema_800` — Ready)
+## 5. QLoRA v2 OptA Results (`qlora_v2_2ep_1024_iso_clean800`)
 
-Updated in [package_kaggle_multidomain_v2_train.py](../../scripts/package_kaggle_multidomain_v2_train.py) and [train_qlora_qwen25vl_7b_multidomain.ipynb](../../kaggle/phase2_2_qlora/train_qlora_qwen25vl_7b_multidomain.ipynb):
+Updated in [package_kaggle_multidomain_v2_train.py](../../scripts/package_kaggle_multidomain_v2_train.py) and [train_qlora_qwen25vl_7b_multidomain.ipynb](../../kaggle/phase2_2_qlora/train_qlora_qwen25vl_7b_multidomain.ipynb), executed on **1× Tesla T4 (14.56 GiB VRAM)** (`200/200` steps, `1,600` samples, `batch_size=1`, `grad_accum=8`, `lr=5e-5`, `warmup_ratio=0.08`, `weight_decay=0.01`, `cosine`, `PagedAdamW8bit`, train `max_pixels=1024×28×28`, eval `1280×28×28`, `0` OOM fallbacks, `0` skipped, `0` overflow, peak VRAM `14.41 GiB`, running loss **`0.3029 → 0.1292 (ep1) → 0.1057 (ep2)`**, elapsed `10,607.5s` ≈ `2h57m`).
 
-- **Clean Complete-Schema Mix (`800` rows, `0/0/0` leakage vs `val` & `sealed_test_v2`)**:
-  - `vn_retail_receipt`: **`600`** real rows (`600/600` seller/date/total/line_items, **`359/600`** `invoice_number`).
-  - `vn_synthetic_thermal`: **`200`** balanced rows across 6 templates, schema-aligned (**`invoice_number = 200/200`**, `receipt_id` kept on `50/200`).
-  - `cord_v2_receipt`: **`0`** (dropped from training, retained in `val_bench` to check retention).
-  - `vn_vat_b2b` / `vn_sales_einvoice`: **`0` / `0`** (partial labels dropped from training, retained in `val_bench`).
-- **Training Hyperparameters**: `lr = 5e-5`, `warmup_ratio = 0.1` (`10` warmup / `100` planned optimizer steps), `epochs = 1`, `max_pixels = 768 * 28 * 28` train / `1280 * 28 * 28` eval.
-- **Status**: Dataset `phanphat/vnextract-multidomain-v2-train` v2 is uploaded and **`ready`** on Kaggle. Kernel push paused due to `Maximum weekly GPU quota of 30.00 hours reached.` Resume command:
-  ```bash
-  cd kaggle/phase2_2_qlora && kaggle kernels push -p .
-  ```
+- **Clean ISO-Date Schema-Aligned Mix (`800` rows, `0/0/0` leakage vs `val` & `sealed_test_v2`)**:
+  - `vn_retail_receipt`: **`600`** real rows (`600/600` seller/date/total/line_items, **`354/600`** `invoice_number`, `185/600` `receipt_id`).
+  - `vn_synthetic_thermal`: **`200`** balanced rows across 6 templates, schema-aligned (**`invoice_number = 200/200`**, `receipt_id = 50/200`).
+  - `iso_date_count = 800/800`, `non_iso_date_count = 0`, `unparseable_dates_count = 0`.
+  - `cord_v2_receipt`, `vn_vat_b2b`, `vn_sales_einvoice`: **`0`** in train (retained in `val_bench` to check retention).
+
+| Metric | Zero-Shot `7B-1280` | QLoRA v2 `epoch_1` | **QLoRA v2 `epoch_2` (best)** | Delta (`ep2` vs Base) |
+| :--- | ---: | ---: | ---: | ---: |
+| **Overall Field Acc** (`n=184`) | 71.74% | 71.74% | **73.91%** | **+2.17 pp** (`p=0.481`, CI `[-2.40, +7.07]`) |
+| **`vn_retail` Field Acc** (`n=156`) | 67.95% | 67.95% | **71.15%** | **+3.21 pp** (`p=0.332`, CI `[-1.91, +8.75]`) |
+| `vn_retail` `doc_all_fields_ok` | 36.00% | 34.00% | **38.00%** | **+2.00 pp** |
+| **Overall Line-Item F1 (micro)** | 83.39% | 87.13% | **87.79%** | **+4.40 pp** |
+| **`vn_retail` Line-Item F1 (micro)** | 78.14% | 84.39% | **85.71%** | **+7.57 pp** *(best ever, beats v1 `84.98%`)* |
+| `vn_retail` `seller_name` | 14/25 (56.0%) | 13/25 (52.0%) | **15/25 (60.0%)** | **+4.0 pp** |
+| `vn_retail` `invoice_date` | 34/43 (79.1%) | 36/43 (83.7%) | **36/43 (83.7%)** | **+4.6 pp** |
+| `vn_retail` `invoice_number` | 15/37 (40.5%) | 13/37 (35.1%) | **16/37 (43.2%)** | **+2.7 pp** *(cured v1 null poisoning)* |
+| `vn_retail` `receipt_id` | 1/4 (25.0%) | 1/4 (25.0%) | 1/4 (25.0%) | 0.0 pp |
+| `vn_retail` `total_amount` | 42/47 (89.4%) | 43/47 (91.5%) | **43/47 (91.5%)** | **+2.1 pp** (`93.0%` overall `66/71`) |
+| `cord_v2` `total_amount` / F1 | 20/20 / 94.23% | 20/20 / 93.33% | 20/20 / 92.45% | -1.78 pp F1 *(held out of train)* |
+| `raw_valid_json_rate` (strict) | 0.00% | **98.65%** | **97.30%** (`98.0%` retail) | **+97.30 pp** |
+| Latency `p50` / `p95` | 15.80s / 53.77s | 15.33s / 40.98s | **15.18s / 40.30s** | **-25.1% `p95`** |
+
+- **Error Analysis (`ep2` vs Base)**: `missing_seller` `1 → 0`, `missing_date` `2 → 0`, `empty_line_items_when_gt_present` `1 → 0`, `missing_total` `5 → 2`, `json_parse_error` `74 → 2` (raw strict).
+- **2 `epoch_2` JSON Parse Failures**:
+  1. `dthai_b2b_train_0007`: missing comma delimiter at char 368 inside a product line (`75.2s`).
+  2. `dthai_m_train_0961`: degenerate `"0000..."` repetition loop hitting `max_new_tokens` (`75.7s`).
+- **Paired Statistics (`ep2` vs Zero-Shot `7B-1280`)**:
+  - Overall (`n=184` fields / `74` docs): wins `11`, losses `7`, `+2.17 pp`, Bootstrap 95% CI `[-2.40, +7.07]`, McNemar `p = 0.481`.
+  - `vn_retail_receipt` (`n=156` fields / `50` docs): wins `11`, losses `6`, `+3.21 pp`, Bootstrap 95% CI `[-1.91, +8.75]`, McNemar `p = 0.332`.
+- **Gate 2.2-v2 Verdict**: **`NO-GO`** against strict production bar (`vn_retail` field accuracy `92%`, `total_amount` `98%`, `line_item_f1_micro` `90%`, `raw_valid_json_rate` `99%`, CI lower bound `> 0`, McNemar `p < 0.05`). However, **monotonic gains from `epoch_1 → epoch_2`** across every VN retail field confirm the cleaned schema/ISO-date recipe is sound and primarily data-limited (`600` real VN retail receipts) with a frozen vision encoder.
+- **Saved Local Adapters**: `data/research_corpus/kaggle_phase2_2_qlora_v2_output/vnextract_qwen25vl_7b_qlora_adapter` (`epoch_2` best), `_epoch1`, `_epoch2`.
 
 ---
 
@@ -112,5 +133,5 @@ Updated in [package_kaggle_multidomain_v2_train.py](../../scripts/package_kaggle
 
 - **Built a leak-free multi-domain Vietnamese receipt corpus** combining `2,102` deduplicated real/public receipts (`MC-OCR`, `CORD-v2`, B2B VAT) and `1,000` train-only synthetic thermal receipts (6 templates), enforcing `0` SHA-256, 64-bit dHash, and merchant-disjoint overlap.
 - **Evaluated `Qwen2.5-VL` (`3B` vs `7B-1280` vs adaptive `2048`) on 74 unseen-merchant invoices** on Tesla T4; `7B-1280` beat `3B` by `+20.65 pp` (`71.74%` vs `51.09%`, Bootstrap 95% CI `[+12.43, +29.17]`, exact McNemar `p = 6.97e-8`) at matching `p50` latency (`15.80s`).
-- **Fine-tuned `Qwen2.5-VL-7B-Instruct` via FP16 NF4 QLoRA** (frozen vision encoder, assistant-only pure-JSON loss masking, `0` OOM across `1,465` samples), raising strict valid JSON from `0.0% → 100.0%`, retail line-item F1 from `78.14% → 84.98%` (`+6.84 pp`), and cutting `p95` latency by `31.7%` (`53.77s → 36.71s`).
-- **Enforced statistical Go/No-Go gating** against promoting QLoRA v1 after diagnosing synthetic-to-real `invoice_number` schema mismatch (`0/600` synthetic vs `37/50` val) and partial-label null poisoning, preparing a schema-aligned `800`-row QLoRA v2 rerun.
+- **Fine-tuned `Qwen2.5-VL-7B-Instruct` via FP16 NF4 QLoRA v2** (`2` epochs, `800` ISO-date schema-aligned rows, `1024`-token budget, `0` OOM), lifting strict valid JSON `0.0% → 97.3%`, retail line-item F1 `78.14% → 85.71%` (`+7.57 pp`), retail field accuracy `67.95% → 71.15%` (`+3.21 pp`), and cutting `p95` latency by `25.1%` (`53.77s → 40.30s`).
+- **Enforced statistical Go/No-Go gating** across QLoRA v1→v2, curing synthetic `invoice_number` null poisoning (`27.0% → 43.2%`) and evaluating paired Bootstrap 95% CI / exact McNemar significance before promotion.

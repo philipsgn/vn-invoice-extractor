@@ -10,6 +10,7 @@ import re
 import shutil
 import tempfile
 from collections import Counter, defaultdict
+from datetime import datetime
 from pathlib import Path
 
 CORPUS = Path(__file__).resolve().parents[1] / "data/research_corpus/multidomain_v2"
@@ -46,13 +47,28 @@ def populated(value):
     return value is not None and bool(str(value).strip())
 
 
+def iso_invoice_date(value):
+    """Parse calendar dates on receipts, ignoring only a recognized time suffix."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%d/%m/%Y-%H:%M",
+                "%d-%m-%y", "%d.%m.%y", "%d/%m/%y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(text, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return None
+
+
 def richness(row):
     fields = row["fields"]
     completeness = bool(row["line_items"]) + sum(
         populated(fields.get(key))
         for key in ("seller_name", "invoice_date", "total_amount")
     )
-    return completeness, populated(fields.get("invoice_number"))
+    valid_date = iso_invoice_date(fields.get("invoice_date")) is not None
+    return valid_date, completeness, populated(fields.get("invoice_number"))
 
 
 def field_coverage(rows):
@@ -116,6 +132,11 @@ def select_train(seed, max_vn_retail, max_synthetic, max_cord, include_partial_b
     selected.extend(sorted(retail, key=richness, reverse=True)[:max_vn_retail])
     selected.extend(balanced_synthetic(rng, max_synthetic))
     selected.extend(sorted(cord, key=lambda r: not r["line_items"])[:max_cord])
+    for row in selected:
+        fields = row["fields"]
+        normalized = iso_invoice_date(fields.get("invoice_date"))
+        if normalized is not None:
+            fields["invoice_date"] = normalized
     return selected
 
 
@@ -181,16 +202,23 @@ def build_package(output: Path, seed=2026, max_vn_retail=600, max_synthetic=200,
         write_jsonl(stage / "baseline_7b_1280_predictions.jsonl", baseline)
         missing = sum(not (stage / r["image_path"]).is_file() for r in packaged)
         coverage = field_coverage(packaged)
+        dates = [r["fields"].get("invoice_date") for r in packaged]
+        parsed = [iso_invoice_date(value) for value in dates]
+        iso_date_count = sum(iso is not None and value == iso for value, iso in zip(dates, parsed))
+        non_iso_date_count = len(dates) - iso_date_count
         counts = Counter(r["doc_cohort"] for r in packaged)
         for cohort in ("cord_v2_receipt", "vn_vat_b2b", "vn_sales_einvoice"):
             counts.setdefault(cohort, 0)
         manifest = {
             "seed": seed, "total_rows": len(rows),
+            "iso_date_count": iso_date_count, "non_iso_date_count": non_iso_date_count,
+            "unparseable_dates_count": parsed.count(None),
             "counts_by_cohort": counts,
             "synthetic_invoice_number_populated": coverage.get("vn_synthetic_thermal", {}).get("invoice_number", 0),
             "field_coverage_by_cohort": coverage,
             "baseline_rows": len(baseline), "missing_images": missing, **overlaps,
-            "all_checks_passed": not missing and not any(overlaps.values()) and len(baseline) == 74,
+            "all_checks_passed": (non_iso_date_count == 0 and not missing
+                                  and not any(overlaps.values()) and len(baseline) == 74),
         }
         if not manifest["all_checks_passed"]:
             raise ValueError(f"Package checks failed: {manifest}")
