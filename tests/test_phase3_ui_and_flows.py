@@ -452,3 +452,45 @@ def test_accountant_minimal_ui_collapses_governance_and_simplifies_roles():
     assert 'id="invite-link-role"' in base_html
     assert '<option value="chief" selected>Kế toán</option>' in base_html
     assert '<option value="viewer">Chỉ xem</option>' in base_html
+
+
+def test_phase_c_ui_preview_and_sidebar_regressions(monkeypatch):
+    uid, ws_id, _ = _seed_user_and_ws()
+    monkeypatch.setattr(app, "testing", True)
+    client = app.test_client()
+
+    workspaces_html = client.get("/workspaces", headers={"X-User-ID": uid}).get_data(as_text=True)
+    assert workspaces_html.count('id="ws-account-mode"') == 1
+
+    root = PROJECT_ROOT
+    css = (root / "inference/web_app/static/css/design_system.css").read_text(encoding="utf-8")
+    fab_z = int(__import__("re").search(r"\.copilot-fab\s*\{[^}]*z-index:\s*(\d+)", css, __import__("re").S).group(1))
+    modal_z = int(__import__("re").search(r"\.modal-overlay\s*\{[^}]*z-index:\s*(\d+)", css, __import__("re").S).group(1))
+    assert modal_z > fab_z
+
+    inspector_js = (root / "inference/web_app/static/js/inspector.js").read_text(encoding="utf-8")
+    preview_fn = inspector_js[inspector_js.index("async function loadDocumentPreview"):inspector_js.index("async function loadDocumentPreview") + 900]
+    assert "if (isCurrentDocXml())" in preview_fn
+    assert preview_fn.index("showXmlPreviewPlaceholder(img, 0)") < preview_fn.index("fetch(url)")
+
+    from inference.web_app.blueprints import documents as documents_blueprint
+    monkeypatch.setattr(documents_blueprint.DocumentService, "get_document", lambda workspace_id, document_id: {
+        "id": document_id, "workspace_id": workspace_id, "filename": "invoice.xml",
+        "file_path": f"supabase://vnextract-docs/{workspace_id}/invoice.xml", "mime_type": "text/xml",
+    })
+    monkeypatch.setattr(storage_mod.StorageService, "create_signed_download_url", lambda *args, **kwargs: "https://storage.test/signed")
+    preview = client.get(f"/api/v1/workspaces/{ws_id}/documents/doc_xml/preview?page=0", headers={"X-User-ID": uid})
+    assert preview.status_code == 415
+    assert preview.is_json and preview.get_json()["error"]["code"] == "PREVIEW_NOT_SUPPORTED"
+    download = client.get(f"/api/v1/workspaces/{ws_id}/documents/doc_xml/file", headers={"X-User-ID": uid})
+    assert download.status_code == 302
+    assert download.headers["Location"] == "https://storage.test/signed"
+
+    documents_source = (root / "inference/web_app/blueprints/documents.py").read_text(encoding="utf-8")
+    assert '"code": "PREVIEW_NOT_SUPPORTED"' in documents_source and "}), 415" in documents_source
+    dashboard = (root / "inference/web_app/templates/dashboard_workspace.html").read_text(encoding="utf-8")
+    assert dashboard.count('<table class="data-table"') == 2
+    assert dashboard.count('<div class="table-wrap"') >= 2
+    splitter = (root / "inference/web_app/static/js/splitter.js").read_text(encoding="utf-8")
+    assert "!document.getElementById('app-sidebar')" in splitter
+    assert "base.html owns Ctrl+B" in splitter

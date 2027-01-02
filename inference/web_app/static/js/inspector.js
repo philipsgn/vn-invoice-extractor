@@ -963,6 +963,10 @@ async function loadDocumentPreview(pageOverride = null) {
     : InspectorState.currentPage;
   const img = document.getElementById('active-doc-img');
   if (!docId) return false;
+  if (isCurrentDocXml()) {
+    showXmlPreviewPlaceholder(img, 0);
+    return false;
+  }
   const previewRequest = ++InspectorState.previewRequest;
 
   try {

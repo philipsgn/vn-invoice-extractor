@@ -2,10 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import path from "node:path";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
+const EXPLORER_TEMPLATE = path.join(REPO_ROOT, "inference", "web_app", "templates", "workspaces", "explorer.html");
+const EXPLORER_JS = path.join(REPO_ROOT, "inference", "web_app", "static", "js", "explorer.js");
 const DIRECT_UPLOAD_JS = path.join(
   REPO_ROOT,
   "inference",
@@ -243,6 +246,28 @@ test("JS-UPL-05: uploadZipArchive uses direct_signed zip_batch flow and multipar
   assert.deepEqual(stages, ["hashing_zip", "direct_put_zip", "unpacking_zip"]);
   assert.equal(calls.length, 4);
 
+  // Backward-compatible legacy option name still uploads the same ZIP bytes.
+  const legacyCalls = [];
+  const legacyFetch = async (url, opts = {}) => {
+    legacyCalls.push({ url, method: opts.method || "GET", body: opts.body });
+    if (url.endsWith("/documents/upload-config")) {
+      return makeJsonResponse({ success: true, data: { mode: "direct_signed", max_file_size_bytes: 1024 * 1024, max_batch_files: 50 } });
+    }
+    if (url.endsWith("/documents/upload-url")) {
+      return makeJsonResponse({ success: true, data: { mode: "direct_signed", signed_url: "https://supa.local/legacy-put", storage_uri: storageUri } });
+    }
+    if (url === "https://supa.local/legacy-put") {
+      assert.equal(opts.body, zipFile);
+      return makeJsonResponse({}, 200);
+    }
+    if (url.endsWith("/documents/upload-zip")) {
+      return makeJsonResponse({ success: true, data: { uploaded_count: 1 } }, 201);
+    }
+    throw new Error(`Unexpected ${url}`);
+  };
+  const legacyRes = await VNExtractUpload.uploadZipArchive({ workspaceId: "ws_legacy", file: zipFile, fetchImpl: legacyFetch, cryptoImpl: globalThis.crypto });
+  assert.equal(legacyRes.data.uploaded_count, 1);
+
   // Multipart fallback
   const origFormData = globalThis.FormData;
   globalThis.FormData = class FakeFormData {
@@ -319,4 +344,15 @@ test("JS-UPL-06: uploadFiles runs bounded concurrency and preserves document ord
     res.data.documents.map((d) => d.id),
     ["doc_a.xml", "doc_b.xml", "doc_c.xml", "doc_d.xml"]
   );
+});
+
+test("JS-UPL-09: explorer snapshots selected files before clearing input and uses zipFile option", () => {
+  const template = fs.readFileSync(EXPLORER_TEMPLATE, "utf8");
+  const explorer = fs.readFileSync(EXPLORER_JS, "utf8");
+  const snapshot = template.indexOf("const fileArr = Array.from(event.target.files || []);");
+  const reset = template.indexOf("event.target.value = '';", snapshot);
+  const upload = template.indexOf("uploadFiles(fileArr);", reset);
+  assert.ok(snapshot >= 0 && reset > snapshot && upload > reset);
+  assert.match(template, /uploadZipArchive\(\{[\s\S]*?zipFile: zf,/);
+  assert.match(explorer, /uploadZipArchive\(\{[\s\S]*?zipFile: zf,/);
 });

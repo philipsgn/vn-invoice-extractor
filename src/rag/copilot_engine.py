@@ -16,9 +16,11 @@ import json
 import logging
 import threading
 import time
+import unicodedata
 import uuid
 from datetime import datetime
 from pathlib import Path
+import re
 from typing import Any, Dict, Generator, List, Optional, Tuple
 
 from src.database import get_db_cursor
@@ -52,6 +54,31 @@ def _format_chunk_content_vi(text: str) -> str:
     for raw_tok, vi_label in _RECONCILE_STATUS_VI.items():
         formatted = formatted.replace(raw_tok, vi_label)
     return formatted
+
+
+_RAG_QUERY_STOPWORDS = {
+    "la", "bao", "nhieu", "hom", "nay", "cua", "co", "khong", "nao", "da",
+    "cac", "gi", "duoc", "trong", "nay", "voi", "cho", "hoac", "mot",
+    "nhung", "hoi", "xem", "the", "sao",
+}
+
+def _has_lexical_relevance(query: str, hit: Dict[str, Any]) -> bool:
+    def tokens(value: str) -> set[str]:
+        normalized = unicodedata.normalize("NFC", str(value or "")).lower()
+        return set(re.findall(r"[^\W_]+", normalized, flags=re.UNICODE))
+
+    def fold_diacritics(token: str) -> str:
+        decomposed = unicodedata.normalize("NFD", token)
+        return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+    meaningful = {
+        token for token in tokens(query)
+        if len(token) >= 2 and fold_diacritics(token) not in _RAG_QUERY_STOPWORDS
+    }
+    if not meaningful:
+        return False
+    source = tokens(f"{hit.get('title') or ''} {hit.get('content') or ''}")
+    return bool(meaningful & source)
 
 
 def _sanitize_rag_output(answer_text: str, citations: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, Any]]]:
@@ -275,7 +302,10 @@ class CopilotEngine:
                         continue
                     seen_hit_keys.add(hit_key)
                     deduped_hits.append(h)
-                hits = deduped_hits
+                hits = [
+                    h for h in deduped_hits
+                    if float(h.get("score") or 0.0) >= 0.45 or _has_lexical_relevance(user_prompt, h)
+                ]
 
                 llm = self._get_llm()
                 if llm is not None and _LLM_SEMAPHORE.acquire(blocking=False):
@@ -321,6 +351,8 @@ class CopilotEngine:
         if primary_intent in ("CONTENT_VECTOR", "LEGAL_COMPLIANCE") and not citations:
             abstained = True
             abstain_reason = "INSUFFICIENT_SOURCE_EVIDENCE"
+            if primary_intent == "CONTENT_VECTOR":
+                answer_text = "Không tìm thấy thông tin phù hợp trong kho tài liệu của workspace."
         evidence_verified = not abstained
 
         answer_text, citations = _sanitize_rag_output(answer_text, citations)

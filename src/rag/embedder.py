@@ -90,7 +90,7 @@ class LocalCPUEmbedder:
         self.load()
         if self._hf_model is not None:
             return 0.78 if mode == "legal" else 0.80
-        return 0.15 if mode == "legal" else 0.20
+        return 0.15 if mode == "legal" else 0.26
 
     def embed_texts(self, texts: List[str]) -> np.ndarray:
         """

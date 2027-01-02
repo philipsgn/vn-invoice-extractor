@@ -400,9 +400,9 @@ function setupDragAndDrop() {
 }
 
 function handleFileSelect(event) {
-  const files = event.target.files;
-  if (files && files.length > 0) uploadFiles(files);
+  const fileArr = Array.from(event.target.files || []);
   event.target.value = '';
+  if (fileArr.length > 0) uploadFiles(fileArr);
 }
 
 async function uploadFiles(files) {
@@ -424,13 +424,14 @@ async function uploadFiles(files) {
         for (const zf of zipFiles) {
           const zRes = await window.VNExtractUpload.uploadZipArchive({
             workspaceId: WS_ID,
-            file: zf,
+            zipFile: zf,
             folderId: currentFolderId,
             categoryHint,
             autoExtract,
             onProgress: ({ stage }) => {
-              if (stage === 'direct_put') showToast(`Đang tải gói ${zf.name}...`);
-              else if (stage === 'verifying') showToast(`Đang giải nén & xử lý ${zf.name}...`);
+              if (stage === 'hashing_zip') showToast(`Đang kiểm tra gói ${zf.name}...`);
+              else if (stage === 'direct_put_zip' || stage === 'uploading_zip') showToast(`Đang tải gói ${zf.name}...`);
+              else if (stage === 'unpacking_zip') showToast(`Đang giải nén & xử lý ${zf.name}...`);
             },
           });
           if (!zRes || !zRes.success) {

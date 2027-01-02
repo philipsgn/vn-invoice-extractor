@@ -112,13 +112,15 @@
       toggleSidebar(true);
     }
 
-    // Ctrl+B shortcut to toggle sidebar
-    window.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
-        e.preventDefault();
-        toggleSidebar();
-      }
-    });
+    // base.html owns Ctrl+B when #app-sidebar is present.
+    if (document.getElementById('workstation-sidebar') && !document.getElementById('app-sidebar')) {
+      window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
+          e.preventDefault();
+          toggleSidebar();
+        }
+      });
+    }
   });
 
   // ── 3. COLLAPSIBLE SECTION CONTROLLER (ACCORDION) ──
@@ -194,9 +196,11 @@
     if (modal) modal.style.display = 'none';
   }
 
-  // Expose to window
+  // Expose the legacy controller only on pages that own workstation-sidebar.
   window.initSplitter = initSplitter;
-  window.toggleSidebar = toggleSidebar;
+  if (document.getElementById('workstation-sidebar') && !document.getElementById('app-sidebar')) {
+    window.toggleSidebar = toggleSidebar;
+  }
   window.toggleSection = toggleSection;
   window.expandLineItemsModal = expandLineItemsModal;
   window.closeLineItemsModal = closeLineItemsModal;

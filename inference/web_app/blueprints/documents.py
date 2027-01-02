@@ -460,6 +460,14 @@ def get_document_file(workspace_id, document_id):
                 ext in ("png", "jpg", "jpeg", "bmp", "webp", "gif", "tiff", "tif")
                 or mime_type.startswith("image/")
             )
+            is_xml = (ext == "xml" or "xml" in mime_type) and not is_pdf and not is_image
+            if is_preview and is_xml:
+                return jsonify({
+                    "success": False,
+                    "data": None,
+                    "error": {"code": "PREVIEW_NOT_SUPPORTED", "message": "Không hỗ trợ xem trước tệp XML. Vui lòng tải tệp xuống."},
+                    "request_id": _req_id(),
+                }), 415
 
             if is_pdf and is_preview:
                 try:

@@ -468,7 +468,7 @@
   function toggleSidebar() {
     const sidebar = document.getElementById('app-sidebar');
     if (!sidebar) return;
-    if (window.innerWidth <= 768) {
+    if (window.innerWidth <= 820) {
       sidebar.classList.remove('collapsed');
       sidebar.classList.toggle('mobile-open');
       return;
@@ -507,8 +507,8 @@
     if (localStorage.getItem('vninvoice_sidebar_collapsed') === '1') {
       sb.classList.add('collapsed');
     }
-    const syncSidebarForViewport = () => {
-      if (window.innerWidth > 768) {
+    const syncSidebarForViewport = (isInitial = false) => {
+      if (window.innerWidth > 820) {
         sb.classList.remove('mobile-open');
         if (localStorage.getItem('vninvoice_sidebar_collapsed') === '1') {
           sb.classList.add('collapsed');
@@ -517,10 +517,11 @@
         }
       } else {
         sb.classList.remove('collapsed');
+        if (isInitial) sb.classList.remove('mobile-open');
       }
     };
-    syncSidebarForViewport();
-    window.addEventListener('resize', syncSidebarForViewport);
+    syncSidebarForViewport(true);
+    window.addEventListener('resize', () => syncSidebarForViewport(false));
     document.querySelectorAll('.sidebar-section[data-section]').forEach(sec => {
       const key = sec.getAttribute('data-section');
       if (localStorage.getItem(`vninvoice_sec_${key}`) === '1') {

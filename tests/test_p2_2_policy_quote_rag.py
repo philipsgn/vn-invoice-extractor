@@ -703,3 +703,30 @@ def test_p1_p2_ui_panels_and_github_pages_render():
     assert "https://philipsgn.github.io/vn-invoice-extractor/" in login_html
     for forbidden_login in ("Supabase", "ZeroGPU", "ProMax", "family=Inter"):
         assert forbidden_login not in login_html
+
+
+def test_phase_c_content_vector_abstains_out_of_domain_and_keeps_invoice_citations(monkeypatch):
+    from src.rag.vector_store import LocalInvoiceVectorStore
+
+    ctx = _seed_two_workspaces()
+    client = app.test_client()
+    base = f"/api/v1/workspaces/{ctx['ws_a']}"
+
+    def scoped_search(self, workspace_id, query, top_k=4, document_id=None, exclude_chunk_types=None):
+        return [{
+            "workspace_id": workspace_id, "document_id": ctx["doc_ok"],
+            "title": "\u0056\u0103n ph\u00f2ng ph\u1ea9m", "content": "\u0043\u00e1c m\u1eb7t h\u00e0ng gi\u1ea5y in ho\u1eb7c v\u0103n ph\u00f2ng ph\u1ea9m \u0111\u00e3 mua.",
+            "score": 0.31, "metadata": {"invoice_number": "000001", "page": 1, "field_ref": "line_items"},
+        }]
+
+    monkeypatch.setattr(LocalInvoiceVectorStore, "search", scoped_search)
+    headers = {"X-User-ID": ctx["viewer_id"]}
+    outside = client.post(f"{base}/copilot/query", headers=headers, json={"prompt": "\u0047i\u00e1 c\u1ed5 phi\u1ebfu Vinamilk h\u00f4m nay l\u00e0 bao nhi\u00eau?"}).get_json()["data"]
+    assert outside["abstained"] is True
+    assert outside["abstain_reason"] == "INSUFFICIENT_SOURCE_EVIDENCE"
+    assert outside["citations"] == []
+
+    inside = client.post(f"{base}/copilot/query", headers=headers, json={"prompt": "\u0043\u00e1c m\u1eb7t h\u00e0ng gi\u1ea5y in ho\u1eb7c v\u0103n ph\u00f2ng ph\u1ea9m n\u00e0o \u0111\u00e3 mua?"}).get_json()["data"]
+    assert inside["abstained"] is False
+    assert inside["citation_count"] == 1
+    assert inside["citations"][0]["document_id"] == ctx["doc_ok"]

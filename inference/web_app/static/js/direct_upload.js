@@ -235,13 +235,14 @@
       fetchImpl = null,
       cryptoImpl = null,
     } = options || {};
+    const resolvedZipFile = zipFile || (options && options.file) || null;
 
     const f = fetchImpl || (typeof globalThis !== 'undefined' ? globalThis.fetch : null);
     const c = cryptoImpl || (typeof globalThis !== 'undefined' ? globalThis.crypto : null);
     if (!workspaceId) {
       throw new Error('Thiếu workspaceId khi tải tệp ZIP.');
     }
-    if (!zipFile) {
+    if (!resolvedZipFile) {
       throw new Error('Chưa chọn tệp ZIP.');
     }
     if (typeof f !== 'function') {
@@ -250,10 +251,10 @@
 
     const config = await getUploadConfig(workspaceId, f);
     const maxBytes = Number(config.max_file_size_bytes) || DEFAULT_MAX_FILE_SIZE_BYTES;
-    if (!zipFile.size || zipFile.size <= 0) {
-      throw new Error(`Tệp '${zipFile.name}' rỗng (0 bytes).`);
+    if (!resolvedZipFile.size || resolvedZipFile.size <= 0) {
+      throw new Error(`Tệp '${resolvedZipFile.name}' rỗng (0 bytes).`);
     }
-    if (zipFile.size > maxBytes) {
+    if (resolvedZipFile.size > maxBytes) {
       const maxMb = Math.round(maxBytes / (1024 * 1024));
       throw new Error(`Tệp ZIP vượt quá giới hạn tối đa ${maxMb} MB.`);
     }
@@ -263,12 +264,12 @@
 
     if (!useDirectSigned) {
       const formData = new FormData();
-      formData.append('file', zipFile);
+      formData.append('file', resolvedZipFile);
       if (cleanFolderId) formData.append('folder_id', cleanFolderId);
       formData.append('category_hint', categoryHint || 'auto');
       formData.append('auto_extract', autoExtract ? 'true' : 'false');
       if (typeof onProgress === 'function') {
-        onProgress({ stage: 'uploading_zip', filename: zipFile.name });
+        onProgress({ stage: 'uploading_zip', filename: resolvedZipFile.name });
       }
       const res = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-zip`, {
         method: 'POST',
@@ -282,16 +283,16 @@
     }
 
     if (typeof onProgress === 'function') {
-      onProgress({ stage: 'hashing_zip', filename: zipFile.name });
+      onProgress({ stage: 'hashing_zip', filename: resolvedZipFile.name });
     }
-    const sha256 = await computeFileSha256Hex(zipFile, c);
+    const sha256 = await computeFileSha256Hex(resolvedZipFile, c);
 
     const urlRes = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-url`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        filename: zipFile.name,
-        size_bytes: zipFile.size,
+        filename: resolvedZipFile.name,
+        size_bytes: resolvedZipFile.size,
         sha256,
         purpose: 'zip_batch',
       }),
@@ -303,25 +304,25 @@
 
     const urlData = urlJson.data;
     if (typeof onProgress === 'function') {
-      onProgress({ stage: 'direct_put_zip', filename: zipFile.name });
+      onProgress({ stage: 'direct_put_zip', filename: resolvedZipFile.name });
     }
     const putRes = await f(urlData.signed_url, {
       method: 'PUT',
-      headers: { 'Content-Type': zipFile.type || 'application/zip' },
-      body: zipFile,
+      headers: { 'Content-Type': resolvedZipFile.type || 'application/zip' },
+      body: resolvedZipFile,
     });
     if (!putRes || !putRes.ok) {
       throw new Error(`Tải tệp ZIP lên Supabase Storage thất bại (HTTP ${putRes ? putRes.status : 'unknown'}).`);
     }
 
     if (typeof onProgress === 'function') {
-      onProgress({ stage: 'unpacking_zip', filename: zipFile.name });
+      onProgress({ stage: 'unpacking_zip', filename: resolvedZipFile.name });
     }
     const unpackRes = await f(`/api/v1/workspaces/${workspaceId}/documents/upload-zip`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        filename: zipFile.name,
+        filename: resolvedZipFile.name,
         sha256,
         storage_uri: urlData.storage_uri,
         folder_id: cleanFolderId,

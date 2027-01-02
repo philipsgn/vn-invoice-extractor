@@ -355,7 +355,7 @@ async function uploadFilesToActiveFolder(files) {
         if (text) text.textContent = `Đang giải nén & xử lý gói ${zf.name}...`;
         const zRes = await window.VNExtractUpload.uploadZipArchive({
           workspaceId: ExplorerState.currentWorkspaceId,
-          file: zf,
+          zipFile: zf,
           folderId: activeFolderId,
           autoExtract: true,
         });
